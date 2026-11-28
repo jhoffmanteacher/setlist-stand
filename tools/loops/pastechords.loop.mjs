@@ -16,6 +16,7 @@
 import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, ROOT} from './harness.mjs';
 import {openShareMenu} from './harness.mjs';
 import path from 'node:path';
+import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const C = await import(pathToFileURL(path.join(ROOT, 'js', 'chordtext.js')).href);
@@ -26,19 +27,21 @@ const CHORD_LINES = [
   ['(Am)  Dsus4  A7sus4  N.C.', true], ['C#m7b5  F#7(b9)  Bbmaj7  Ebadd9  Gsus2', true],
   ['A man walks down the street', false], ['Today is gonna be the day', false], ['A', true], ['Am I wrong', false],
   ['[Chorus]', false], ['e|---3---2---0---|', false], ['', false],
-  ['C6/9  G*  D', true], ['Go Do it', false], ['Key: Em', false], ['Tuning: E A D G B E', false],
+  ['C6/9  G*  D', true], ['G  D  Em  C  (repeat)', true], ['Em7 G Dsus4 A7sus4 ×2', true], ['G D Em C  x 2', true], ['| G . . . | C . . . |', true],
+  ['|G   |D   |Em  |C   |', true], ['Cmi7 F7  C7/9', true], ['To be or not', false], ['I was a fool', false], ['Go Do it', false], ['Key: Em', false], ['Tuning: E A D G B E', false],
 ];
 const MOVES = [
   ['G', 2, false, 'A'], ['Em7', 2, false, 'F#m7'], ['G/B', 2, false, 'A/C#'], ['Bb', 2, false, 'C'], ['F#m', -2, false, 'Em'],
   ['C', 1, true, 'Db'], ['C', 1, false, 'C#'], ['Dsus4', 5, false, 'Gsus4'], ['A7sus4', 5, false, 'D7sus4'], ['(Am)', 3, false, '(Cm)'],
   ['Ebmaj7', -1, false, 'Dmaj7'], ['C', 5, true, 'F'], ['G', 3, true, 'Bb'], ['C6/9', 2, false, 'D6/9'], ['G*', 2, false, 'A*'], ['B', 1, false, 'C'], ['Cadd9', 0, true, 'Cadd9'],
 ];
-const KEYS = [['G', 2, 'A'], ['G', -6, 'Db'], ['Em', 2, 'F#m'], ['Em', 1, 'Fm'], ['C', 3, 'Eb'], ['D', 4, 'F#'], ['Am', -2, 'Gm'], ['F', 1, 'F#']];
+const KEYS = [['F#', 0, 'F#'], ['F#', 5, 'B'], ['C#', 0, 'C#'], ['C#', -1, 'C'], ['G', 2, 'A'], ['G', -6, 'Db'], ['Em', 2, 'F#m'], ['Em', 1, 'Fm'], ['C', 3, 'Eb'], ['D', 4, 'F#'], ['Am', -2, 'Gm'], ['F', 1, 'F#']];
 const TITLES = [
   ['WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com', 'Wonderwall', 'Oasis'],
   ['Hallelujah (ver 2) Chords by Leonard Cohen @ Ultimate-Guitar.Com', 'Hallelujah', 'Leonard Cohen'],
   ['Wonderwall Chords - Oasis | E-Chords', 'Wonderwall', 'Oasis'],
   ['Free Fallin’ ukulele chords by Tom Petty', 'Free Fallin’', 'Tom Petty'],
+  ['STAND BY ME CHORDS by Ben E. King @ Ultimate-Guitar.Com', 'Stand By Me', 'Ben E. King'],
   ['', '', ''],
 ];
 
@@ -60,6 +63,8 @@ function unitLoop(){
   const ug = C.readChart('[Verse]\n[ch]G[/ch]       [ch]D[/ch]\nToday is gonna\n[tab]e|--0--|[/tab]');
   const ugRows = ug.rows.map(r => r.kind + ':' + r.text);
   if(JSON.stringify(ugRows) !== JSON.stringify(['section:[Verse]', 'chords:G       D', 'words:Today is gonna', 'tab:e|--0--|'])) bad.push('UG markup rows: ' + JSON.stringify(ugRows));
+  /* a sharp key keeps its sharp */
+  if(C.readChart('F#  B  C#  D#m').key !== 'F#' || C.readChart('{key: C#}\nC#').key !== 'C#') bad.push('a sharp key lost its sharp');
   /* a flat key with no "b" in its name still spells with flats; a Key: line sets the key and is not a chord line */
   if(!C.useFlats('C', 5) || !C.useFlats('Am', 5)) bad.push('F and Dm do not spell with flats');
   const kt = C.readChart('Key: Em\nTuning: E A D G B E\nG  D');
@@ -68,6 +73,11 @@ function unitLoop(){
   const sc = C.readChart('{title: WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com}\nEm7  G\nToday is');
   const scName = C.nameFromTitle(sc.title);
   if(scName.song !== 'Wonderwall' || scName.artist !== 'Oasis' || sc.rows.length !== 2) bad.push('the Shortcut\'s text: ' + JSON.stringify({scName, rows: sc.rows}));
+  /* the chords Shortcut's script: the app's Copy script (js/importhelp.js) and docs/SHARE-AND-PASTE.md hold the same text */
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'importhelp.js'), 'utf8').match(/CHORDS_SCRIPT = `([\s\S]*?)`;/);
+  const script = src && src[1].replace(/\\\\n/g, '\\n');
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'SHARE-AND-PASTE.md'), 'utf8').replace(/\n   /g, '\n');
+  if(!script || !doc.includes(script)) bad.push('docs/SHARE-AND-PASTE.md does not hold the Copy script of js/importhelp.js word for word');
   /* what a browser shares with a selection */
   if(C.sharedText('“G  D\nHello”\nhttps://example.com/x') !== 'G  D\nHello') bad.push('sharedText: ' + JSON.stringify(C.sharedText('“G  D\nHello”\nhttps://example.com/x')));
   assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));

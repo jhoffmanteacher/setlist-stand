@@ -14,17 +14,17 @@
    transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at. */
 
 const ROOT = '[A-G](?:#|b|♯|♭)?';
-const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|m|M|°|ø|\\+|-|6/9|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
+const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|mi|m|M|°|ø|\\+|-|6/9|/\\d{1,2}|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
 const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\*{0,2})$`);
 /* Tokens that sit on a chord line without being chords: bar lines, repeat marks, "N.C.", "x2", arrows, dots. */
-const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.{2,}|%|\*+|x\d{1,2}|\(?x\d{1,2}\)?|\d{1,2}x|\(\d{1,2}x\)|N\.?C\.?|\(N\.?C\.?\)|→|->|>|\(|\)|\[|\]|,)$/i;
+const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.+|%|\*+|[x×]|[x×]?\d{1,2}[x×]?|[([{]?[x×]\s?\d{1,2}[)\]}]?|\(\d{1,2}[x×]\)|\(?\d{1,2}|times\)?|\(?repeat\)?|N\.?C\.?|\(N\.?C\.?\)|→|-+>|>|\(|\)|\[|\]|,)$/i;
 const LABEL = /^(?!(?:key|tuning|capo|tempo|bpm)\b)[A-Za-z][A-Za-z\-]{1,15}\d?:$/i;   // "Intro:", "Riff:" in front of the chords (never "Key:" or "Tuning:")
 const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
 const SECTION = new RegExp(`^(?:${SECTION_WORDS})\\b[^a-z]{0,12}$`, 'i');
 const TAB = /^\s*[A-Ga-g]?[#b]?\s*[|:][-0-9hpbrsx/\\|~^().*\s]{6,}$/;
 
 /* Strip surrounding brackets or punctuation a chord may wear on a chord line: "(G)", "G,". */
-const bare = t => t.replace(/^[([{]+/, '').replace(/[)\]},.]+$/, '');
+const bare = t => t.replace(/^[([{|]+/, '').replace(/[)\]},.|]+$/, '');
 export const isChord = t => CHORD.test(t);
 const isChordToken = t => isChord(t) || (bare(t) !== t && bare(t) !== '' && isChord(bare(t)));
 
@@ -138,7 +138,7 @@ function firstKey(rows){
   return '';
 }
 function normKey(k){
-  const m = String(k || '').trim().match(/^([A-G](?:#|b|♯|♭)?)\s*(m|min|minor)?\b/i);
+  const m = String(k || '').trim().match(/^([A-G](?:#|b|♯|♭)?)\s*(m|min|minor)?(?![A-Za-z0-9])/i);
   if(!m) return '';
   const root = m[1][0].toUpperCase() + norm(m[1].slice(1));
   return noteIndex(root) < 0 ? '' : root + (m[2] ? 'm' : '');
@@ -147,6 +147,7 @@ function normKey(k){
 /* The key `steps` semitones away, spelled the usual way ("Bb", not "A#"; "F#m" and "C#m", not flats). */
 export function moveKey(key, steps){
   const k = normKey(key); if(!k) return '';
+  if(steps % 12 === 0) return k;                                 // not moved: the chart's own spelling
   const minor = k.endsWith('m'), i = noteIndex(minor ? k.slice(0, -1) : k), j = ((i + steps) % 12 + 12) % 12;
   const sharp = SHARPS[j] + (minor ? 'm' : ''), flat = FLATS[j] + (minor ? 'm' : '');
   if(sharp === flat) return sharp;
@@ -163,7 +164,7 @@ export function useFlats(key, steps){
 const moveNote = (r, steps, flats) => { const i = noteIndex(r); return i < 0 ? r : (flats ? FLATS : SHARPS)[((i + steps) % 12 + 12) % 12]; };
 export function moveChord(t, steps, flats){
   if(!steps) return t;
-  const pre = t.match(/^[([{]*/)[0], post = t.slice(pre.length).match(/[)\]},.]*$/)[0];
+  const pre = t.match(/^[([{|]*/)[0], post = t.slice(pre.length).match(/[)\]},.|]*$/)[0];
   const core = t.slice(pre.length, t.length - post.length), m = core.match(CHORD);
   if(!m) return t;
   return pre + moveNote(m[1], steps, flats) + m[2] + (m[3] ? '/' + moveNote(m[3], steps, flats) : '') + (m[4] || '') + post;
@@ -197,7 +198,7 @@ export function nameFromTitle(title){
   t = t.replace(/\s*[@|]\s*[^@|]*$/, '').replace(/\s+-\s+[^-]*(?:\.com|\.net|\.org|guitar|chords?)\s*$/i, '');
   const KIND = /\s*\b(?:(?:ukulele|uke|guitar|bass|piano)\s+)?(?:chords?|tabs?|tablature|lyrics?)\b\s*|\s*\(ver(?:sion)?\s*\d+\)\s*/ig;
   let song = t, artist = '';
-  const by = t.match(/^(.*?)\s+by\s+(.+)$/i);
+  const by = t.match(/^(.*)\s+by\s+(.+)$/i);           // the last "by": "Stand By Me Chords by Ben E. King"
   if(by){ song = by[1]; artist = by[2]; }
   else{
     const dash = t.lastIndexOf(' - ');

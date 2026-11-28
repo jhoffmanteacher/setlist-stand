@@ -7,7 +7,7 @@ pages. ChartShark works with what **you** copy or share from the page you are lo
 ## Paste chords (every tablet and phone)
 
 1. On the chord site, select the chords and words (touch and hold, then drag the handles), and tap **Copy**.
-2. In ChartShark: Library → **Share / Import** → **Paste chords**.
+2. In ChartShark: Library → **Import** → **Paste chords**.
 3. Tap **Paste** (an iPad shows a small "Paste" bubble: tap it). Or touch and hold in the box and tap Paste.
 4. Check the **Song** and **Artist** names, then set the **Key** with − and + and pick a **Text size** (Fit picks the
    biggest size that keeps every line on the page). The pages below the settings show the chart exactly as it will be
@@ -43,7 +43,7 @@ There are three routes, best first:
 
 ### 1. Copy and Paste (no setup)
 
-Select the chords on the page, **Copy**, switch to ChartShark, Share / Import → Paste chords → **Paste**. This is the
+Select the chords on the page, **Copy**, switch to ChartShark, Import → Paste chords → **Paste**. This is the
 same on every site.
 
 ### 2. A Shortcut in Safari's Share sheet (set up once, about 3 minutes)
@@ -72,10 +72,10 @@ the page's chord block if you selected nothing) together with the song's name, r
    ```
 
 5. Add the action **Copy to Clipboard**.
-6. Add the action **Show Notification** and type: *Chords copied. In ChartShark: Share / Import, Paste chords, Paste.*
+6. Add the action **Show Notification** and type: *Chords copied. In ChartShark: Import, Paste chords, Paste.*
 
 To use it: on a chord page in Safari, tap **Share** → **Chords to ChartShark** (the first time, tap **Allow**). Then
-open ChartShark → Share / Import → Paste chords → **Paste**. The song and artist fill themselves in from the page's
+open ChartShark → Import → Paste chords → **Paste**. The song and artist fill themselves in from the page's
 title.
 
 The Shortcut can't open ChartShark for you. A Shortcut can only open a web address in Safari, and Safari keeps its own
@@ -86,4 +86,25 @@ It sends nothing anywhere.
 
 ### 3. PDFs
 
-Share → **Save to Files**, then in ChartShark tap **Add PDFs** and pick the file.
+No setup: Share → **Save to Files**, then in ChartShark: Import → **PDFs from Files** (or Add PDFs) and pick it.
+
+Or set up the **PDF to ChartShark** Shortcut once, so a PDF goes to one folder in one tap:
+
+1. In the **Files** app (iCloud Drive or On My iPad), make a folder named **ChartShark Inbox**.
+2. Shortcuts app → **+**. Name it **PDF to ChartShark**. In its details turn on **Show in Share Sheet**, and tick only
+   **PDFs** and **Files**.
+3. Add the action **Save File**. Turn **Ask Where to Save** off and pick the **ChartShark Inbox** folder.
+4. Add the action **Show Notification**: *Saved. In ChartShark: Import, PDFs from Files.*
+
+To use it: open the PDF in Safari (or Mail, or Files) → Share → **PDF to ChartShark**. Then ChartShark → Import →
+**PDFs from Files** → ChartShark Inbox, and pick them (Select lets you take several). ChartShark can't empty that folder:
+delete the PDFs in Files once they are added, or leave them, because a PDF already in your library is skipped.
+
+**Why not Google Drive?** ChartShark's Google Drive permission lets it see only the files it saved there itself. That
+keeps the rest of your Drive private from the app, but it also means a PDF a Shortcut saves into the ChartShark folder in
+Drive would never reach a sync. Files is the drop-off that works.
+
+## In the app
+
+Library → **Import** → **From a website or another app** shows these same steps, with a **Copy script** button for the
+chords Shortcut.

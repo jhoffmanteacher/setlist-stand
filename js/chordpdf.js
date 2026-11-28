@@ -16,9 +16,11 @@ const PAGE = [612, 792], MARGIN = 40, CHAR = 0.6;               // Courier: ever
 const INK = [0.08, 0.08, 0.1], CHORD = [0.05, 0.2, 0.55], MUTE = [0.38, 0.38, 0.4];
 
 const cols = size => Math.floor((PAGE[0] - 2 * MARGIN) / (size * CHAR));
-/* "fit": the largest size whose line length holds every chord, words and tab line. */
+/* "fit": the largest size whose line length holds every chord and tab line and the words under a chord line. A words line
+   on its own (a credit, a comment) wraps instead of shrinking the whole chart. */
 export function fitSize(rows){
-  const widest = Math.max(0, ...rows.filter(r => r.kind !== 'blank').map(r => r.text.length));
+  const counts = (r, i) => r.kind === 'chords' || r.kind === 'tab' || (r.kind === 'words' && rows[i - 1] && rows[i - 1].kind === 'chords');
+  const widest = Math.max(0, ...rows.filter(counts).map(r => r.text.length));
   for(const s of [16, 14, 13, 12, 11, 10]) if(widest <= cols(s)) return s;
   return 10;
 }
@@ -92,12 +94,19 @@ export async function makeChartPdf({song = '', artist = '', version = '', key = 
   const newPage = () => { page = doc.addPage(PAGE); pages.push(page); y = PAGE[1] - MARGIN; };
   newPage();
   /* the heading, on the first page only */
-  const title = safe(song + (version ? ` (${version})` : '')) || 'Untitled';
-  let hs = 22; while(hs > 12 && f.head.widthOfTextAtSize(title, hs) > PAGE[0] - 2 * MARGIN - 90) hs--;
-  page.drawText(title, {x:MARGIN, y:y - hs, size:hs, font:f.head, color:colour(INK), maxWidth:PAGE[0] - 2 * MARGIN - 90});
+  /* one line always: smaller down to 12 pt, then cut with "..." (a wrapped title would run over the chart) */
+  const room = PAGE[0] - 2 * MARGIN - 90, fits = (t, s, font = f.head) => font.widthOfTextAtSize(t, s) <= room;
+  let title = safe(song + (version ? ` (${version})` : '')) || 'Untitled', hs = 22;
+  while(hs > 12 && !fits(title, hs)) hs--;
+  if(!fits(title, hs)){ while(title.length > 1 && !fits(title + '...', hs)) title = title.slice(0, -1); title = title.trimEnd() + '...'; }
+  page.drawText(title, {x:MARGIN, y:y - hs, size:hs, font:f.head, color:colour(INK)});
   if(key){ const k = 'Key: ' + safe(key), ks = 13; page.drawText(k, {x:PAGE[0] - MARGIN - f.head.widthOfTextAtSize(k, ks), y:y - hs, size:ks, font:f.head, color:colour(CHORD)}); }
   y -= hs + 6;
-  if(artist){ page.drawText(safe(artist), {x:MARGIN, y:y - 13, size:13, font:f.sub, color:colour(MUTE), maxWidth:PAGE[0] - 2 * MARGIN}); y -= 19; }
+  if(artist){
+    let a = safe(artist); const wide = t => f.sub.widthOfTextAtSize(t, 13) > PAGE[0] - 2 * MARGIN;
+    if(wide(a)){ while(a.length > 1 && wide(a + '...')) a = a.slice(0, -1); a = a.trimEnd() + '...'; }
+    page.drawText(a, {x:MARGIN, y:y - 13, size:13, font:f.sub, color:colour(MUTE)}); y -= 19;
+  }
   y -= 14;
 
   const bottom = MARGIN + 14, bl = blocks(rows, w);

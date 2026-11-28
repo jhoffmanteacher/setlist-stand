@@ -1662,7 +1662,7 @@ async function stepShare(t){
      one copy of a PDF, so the next step would rightly count them as one song. */
   const tick = async (...names) => { for(const n of names) await page.locator('.modal .pick label', {hasText: new RegExp('^' + n)}).locator('input').check(); };
   await toLibrary(page);
-  await page.click('#view [data-sharemenu]'); await page.click('.modal.menubox [data-item="share"]');
+  await page.click('#view [data-sharelib]');
   await page.locator('.modal .pick input[type=checkbox]').first().waitFor();
   await tick('Three-page', 'Two-page');
   const a = await download(page, () => page.click('.modal [data-ok]'));

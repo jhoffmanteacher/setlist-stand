@@ -1,4 +1,4 @@
-/* One box for every menu on the Library (Share / Import, and the ones after it): a heading, big buttons each with a
+/* One box for every menu on the Library (Import, and the ones after it): a heading, big buttons each with a
    one-line hint under the label, and Cancel. This file only draws the box and says which item was tapped; what an item
    does is up to the caller.
    menuBox({title, items:[{id, label, hint, disabled?}], opener, run}) resolves with the chosen id, or null when the box

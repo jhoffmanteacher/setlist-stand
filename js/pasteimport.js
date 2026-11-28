@@ -1,4 +1,4 @@
-/* Paste chords (Share / Import menu; also where shared text lands, js/sharein.js): chords and words copied from any web page
+/* Paste chords (Import menu; also where shared text lands, js/sharein.js): chords and words copied from any web page
    become a clean chart PDF, added to the library like any other PDF.
 
    The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the
@@ -12,7 +12,7 @@ import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
 import {joinColls} from './collections.js';
 import {explainError} from './errors.js';
 import {askDuplicates} from './library.js';
-import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChordLine, cleanText} from './chordtext.js';
+import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord} from './chordtext.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
 
 export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
@@ -21,8 +21,8 @@ let open = false;
 
 const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
 
-/* Whether the text looks like a chart at all: at least one line of chords. */
-export const hasChords = text => cleanText(text).split('\n').some(isChordLine) || /\[[A-G][^\]\s]{0,10}\]/.test(text);
+/* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
+const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
 
 /* openPaste({text, title, note}): text to start with, a page title to take the song and artist from, a note shown above
    the box (a shared web address). Resolves when the box closes (true when a song was added). */
@@ -87,7 +87,9 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, steps) : '', rows, size:+sizeSel.value});
       made.name = n;
       const chords = chart.rows.filter(x => x.kind === 'chords').length;
-      sum.textContent = `${made.pages} ${made.pages == 1 ? 'page' : 'pages'}, ${made.size} pt.` + (chords ? '' : ' No chord lines found: it will be words only.');
+      const odd = steps ? chart.rows.filter(mixed).length : 0;
+      sum.textContent = `${made.pages} ${made.pages == 1 ? 'page' : 'pages'}, ${made.size} pt.` + (chords ? '' : ' No chord lines found: it will be words only.')
+        + (odd ? ` ${odd == 1 ? 'One line looks' : `${odd} lines look`} like chords mixed with words and ${odd == 1 ? 'was' : 'were'} not moved to the new key: check the pages below.` : '');
       return made;
     }
     /* The picture of the pages: drawn with pdf.js from the very bytes Add would save. A newer change wins over a slower draw. */
@@ -160,9 +162,9 @@ async function addChart({bytes, pages, name}){
   const s = newSong(name, pages, hash, joinColls());
   try{ await putAll([{store:'files', key:s.id, value:new Blob([buf], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); }
   catch(e){ toast(explainError(e)); return false; }
-  await load(); hooks.render();
+  /* the song is saved: a failed redraw must not send the person back to Add (that would make a second copy) */
+  try{ await load(); hooks.render(); }catch(e){ toast(`Added ${s.title}. Reload the page to see it.`); return true; }
   toast(`Added ${s.title}.`);
   const row = document.querySelector(`#libList [data-open="${CSS.escape(s.id)}"]`); if(row) row.scrollIntoView({block:'center'});
   return true;
 }
-export const pasteOpen = () => open;

@@ -1,5 +1,5 @@
 /*
- * Import chart updates (Library -> Share / Import -> Import chart updates; js/chartupdate.js, js/chartfile.js, js/newversion.js).
+ * Import chart updates (Library -> Import -> Import chart updates; js/chartupdate.js, js/chartfile.js, js/newversion.js).
  *
  * chart update 1  the closed loop. A library with marks, crops, a collection, two setlists and an archived song is backed up;
  *                 tools/make-chart-update.mjs builds a file from that backup and new PDFs (one per kind of row); the app imports it
@@ -163,7 +163,7 @@ async function loopClosed(ctx){
     expectSame(before, normalise(await snapshot(page)), 'making the file changed the library');
 
     /* the review screen */
-    await page.click('[data-sharemenu]');
+    await page.click('[data-importmenu]');
     const item = page.locator('.modal [data-item="chartupdate"]');
     assert(/Import chart updates/.test(await item.textContent()) && /cleaned-up versions/.test(await item.textContent()), 'the menu item: ' + await item.textContent());
     const labels = await page.locator('.modal [data-item]').allTextContents();

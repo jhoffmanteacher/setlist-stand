@@ -102,7 +102,7 @@ async function libraryLoop(ctx){
     const {page} = s;
     /* the other screens of the app: the Setlists tab, a menu box: no entry, no handling */
     await page.click('#tSets'); await page.click('#tLib');
-    await page.locator('#view').getByRole('button', {name: 'Share / Import', exact: true}).click();
+    await page.locator('#view').getByRole('button', {name: 'Import', exact: true}).click();
     await page.locator('.modal.menubox').waitFor();
     await page.click('.modal.menubox [data-x]');
     let st = await state(page);
