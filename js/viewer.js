@@ -7,6 +7,7 @@ import {configure as configureReady, kick as kickReady, touch as touchReady, sto
 import {initBackNav} from './backnav.js';
 import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointerMove, inkPointerUp, inkPointerCancel} from './ink.js';
 import {jumpList} from './songjump.js';
+import {isPhone} from './device.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
 /* cache: rendered pages (js/pagecache.js). prep: queue index -> {id, p: Promise of an open pdf.js document} for the songs
@@ -327,7 +328,8 @@ export async function draw(){
 const entryLabel = e => e.type === 'break' ? e.name : (songById(e.id)?.title || '');
 function updateChrome(){
   const nu = $('#nextup'), songs = V.queue.filter(e => e.type === 'song');
-  $('#vAnn').hidden = !!V.brk || V.bad; $('#vCrop').hidden = !!V.brk || V.bad;
+  const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
+  $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
   if(V.brk){
     $('#vTitle').textContent = V.brk.name; $('#vSub').textContent = 'Break';
     nu.hidden = true; return;
@@ -396,10 +398,13 @@ stage.addEventListener('pointerup', e => {
   if(inkPointerUp(e)) return;
   if(!gest || e.pointerId !== gest.id) return;
   const dx = e.clientX - gest.x, dy = e.clientY - gest.y, held = e.timeStamp - gest.ts; gest = null;      // the browser's own times of the two events: a long task between the two handlers must not turn a quick tap into a hold
-  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3){ dx < 0 ? next() : prev(); return; }
+  /* On a phone the top bar covers a large part of the chart, so a turn made on the page itself (a swipe or an edge tap)
+     tucks it away; a tap in the middle brings it back. A tablet keeps the bar until that tap, as before. */
+  const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };
+  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3){ tuck(); dx < 0 ? next() : prev(); return; }
   if(Math.hypot(dx, dy) < 12 && held < TAP_MS){
     const f = e.clientX / innerWidth;
-    if(f < .3) prev(); else if(f > .7) next(); else if(!V.annot) viewer.classList.toggle('hide');
+    if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot) viewer.classList.toggle('hide');
     /* A finger is ignored while annotating unless "Finger draws" is on (the stylus only, so a resting palm marks nothing):
        with Text chosen, a tap in the middle of the page would otherwise seem to do nothing. Tell the player what to press. */
     else if(V.tool === 'text' && !V.finger && e.pointerType === 'touch') toast('To add a note with your finger, tap "Finger draws" first');

@@ -1,12 +1,16 @@
 # Changelog
 
 ## 2026-11-28: Paste chords, and Share to ChartShark
-- **Paste chords** (Library → Share / Import). Copy the chords and words from Ultimate Guitar or any chord site, paste them in, pick the key with − and + and a text size, and ChartShark makes a clean chart PDF and adds it to your library like any other song. The pages are shown before you add them. Chords above the words, ChordPro and Ultimate Guitar's own markup all work.
+- **Paste chords** (Library → Import). Copy the chords and words from Ultimate Guitar or any chord site, paste them in, pick the key with − and + and a text size, and ChartShark makes a clean chart PDF and adds it to your library like any other song. The pages are shown before you add them. Chords above the words, ChordPro and Ultimate Guitar's own markup all work.
 - **Share to ChartShark (Android).** Once ChartShark is installed, it is in Android's Share list: share chords you selected on a web page (they open in Paste chords, named from the page's title), a PDF (added like Add PDFs) or a share package.
 - **iPad.** An iPad can't list a Home Screen app in its Share sheet, so the iPad routes are Copy then Paste, or a one-time Shortcut in Safari's Share sheet that copies the chords and the song's name for you. Steps: `docs/SHARE-AND-PASTE.md`.
 - **One Import menu.** Library → **Import** now holds every way in: PDFs from Files, Paste chords, From a website or another app (Android and iPad steps), Split a songbook, Import a share package and Import chart updates. **Share** (share songs) is its own button beside it. Add PDFs stays where it was.
 - **iPad PDFs in one tap.** An optional "PDF to ChartShark" Shortcut saves a PDF from Safari, Mail or Files into a ChartShark Inbox folder; then Import → PDFs from Files picks it up. The steps are in Import → From a website or another app.
 - ChartShark never contacts the chord site. It only uses what you copied or shared.
+
+## 2026-11-28: Charts on a phone
+- On a phone the song screen no longer offers Annotate or Crop (as decided on 2026-11-23; they were still showing). Marks and crops made on a tablet still show on the phone. A tablet, also one in Split View, keeps both.
+- On a phone, turning a page by tapping the edge or swiping tucks the top bar away so it no longer covers the top of the chart; tap the middle of the page to bring it back. A tablet keeps its bar until you tap the middle, as before.
 
 ## 2026-11-27: Backup files are named ChartShark
 - A new backup file is named `ChartShark-backup-<date>-<time>.zip`, from Back up everything and from the weekly copy in Google Drive. Backups made earlier keep their `setlist-stand-backup-...` names and still restore; Drive still tidies them up with the rest.

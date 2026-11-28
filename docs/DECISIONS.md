@@ -8,7 +8,7 @@ Running list of what the app must do. Source for the work orders.
 
 ## Platform
 - Web app installed from the browser (PWA), hosted on GitHub Pages. Android and iPad.
-- **Phones** (Jonathan, 2026-11-23): manage the library and view charts in a pinch; Annotate and Crop are not offered on a phone (marks and crops made on a tablet still show). A phone is a device whose screen's shorter side is under 600 px; a tablet in Split View is still a tablet. Every dialog fits a phone: heading and buttons on screen, the rest scrolls.
+- **Phones** (Jonathan, 2026-11-23): manage the library and view charts in a pinch; Annotate and Crop are not offered on a phone (marks and crops made on a tablet still show). A phone is a device whose screen's shorter side is under 600 px; a tablet in Split View is still a tablet. Every dialog fits a phone: heading and buttons on screen, the rest scrolls. On a phone a page turn made on the page (edge tap or swipe) tucks the viewer's top bar away; a tap in the middle brings it back; a tablet keeps the bar (2026-11-28).
 - Must work fully offline: app files, PDF libraries and every chart stored on the tablet. Sync only when online, and only when Jonathan taps Sync (2026-11-21): never on opening the app, never in the background, never while a song is open.
 - Sync: Google Drive with the `drive.file` permission only. The app sees only the files it made itself, in its own "ChartShark" folder (no Google Picker, no script from Google).
 - Repo: `jhoffmanteacher/setlist-stand` (public), code only — no PDFs in the repo.
