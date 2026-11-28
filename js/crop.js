@@ -3,6 +3,7 @@ import {$, toast} from './util.js';
 import {explainError} from './errors.js';
 import {saveSong, cropOf, CROP_MIN} from './store.js';
 import {V, renderPage, draw} from './viewer.js';
+import {isPhone} from './device.js';
 
 const MIN = CROP_MIN;                // the box can't get smaller than 8% of the page
 let loadTok = 0;
@@ -14,6 +15,7 @@ function place(){
   b.style.left = r.x * 100 + '%'; b.style.top = r.y * 100 + '%'; b.style.width = r.w * 100 + '%'; b.style.height = r.h * 100 + '%';
 }
 export async function openCropper(){
+  if(isPhone()) return;                                     // no Crop on a phone (js/device.js)
   if(!V.doc || V.brk) return;
   $('#cropper').hidden = false;
   await showPage(V.page);

@@ -4,6 +4,7 @@ import {$, esc, toast, armed, uid, modal} from './util.js';
 import {explainError} from './errors.js';
 import {putInk, reconcile, liveStrokes, stamp} from './store.js';
 import {V, stage, viewer, draw} from './viewer.js';
+import {isPhone} from './device.js';
 
 const FULL = {x:0, y:0, w:1, h:1};
 const cropOfCv = cv => cv._crop || FULL;
@@ -254,6 +255,7 @@ export function inkPointerCancel(e){
 }
 
 export function setAnnot(on){
+  if(on && isPhone()) return;                               // no Annotate on a phone (js/device.js)
   if(!on){ inkReset(); widthMenu(false); }
   V.annot = on;
   $('#tools').hidden = !on;
