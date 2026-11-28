@@ -15,6 +15,7 @@ import {importChartUpdates} from './chartupdate.js';
 import {takeReturn} from './googleauth.js';
 import {driveClick, announceSignIn, driveSetUp} from './syncui.js';
 import {onClick as collClick, initShown} from './collections.js';
+import {takeShared, handleShared} from './sharein.js';
 
 /* FIRST, before anything else runs: if the page has just come back from Google's sign-in, read the answer and take the
    `#` part (it holds the token) off the address. Nothing else in the app reads the address. */
@@ -121,5 +122,7 @@ if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // ever
   announceSignIn(signIn).catch(() => {});      // only when the page came back from a sign-in the person started
   await applyResume();
   syncHistory();                               // a resume that could not put the song back drops the entry it would have reused
+  /* Something shared to ChartShark from another app (Android): the worker opened ./?shared=1 (js/sharein.js). */
+  takeShared().then(handleShared).catch(err => logProblem('share', explainError(err, 'What was shared could not be read.')));
   ensureHashes().catch(() => {});
 })();

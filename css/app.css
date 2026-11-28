@@ -354,3 +354,18 @@ body.playing #update,body.splitting #update,body.busy #update{display:none}   /*
 .nostart{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:8px 0 12px;padding:10px 10px 10px 14px;border:1px solid var(--acc);border-left-width:6px;border-radius:10px;background:var(--card);color:var(--ink);font-weight:600}
 .nostart p{margin:0}
 /* ---------- end of ready for the gig ---------- */
+/* Paste chords (js/pasteimport.js): a wider box; the text in typewriter letters so the chords stay over their words;
+   the pages as they will be, under the settings. */
+.pastebox .box{width:min(760px,100%);max-height:92vh}
+.pastetop{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pastetext{width:100%;min-height:180px;resize:vertical;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;font:14px/1.35 ui-monospace,Menlo,Consolas,'Courier New',monospace;white-space:pre;overflow-wrap:normal;overflow:auto;-webkit-user-select:text;user-select:text}
+.pastenames{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.pasterow{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+.pastekey{display:flex;align-items:center;gap:8px;font-weight:600}
+.pastekey button{width:48px;padding:0;font-size:22px}
+.pastekey output{min-width:6.5em;text-align:center;font-weight:700;font-size:18px}
+.pastesize{display:flex;align-items:center;gap:8px;font-weight:600}
+.pastesize select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;font:inherit}
+.pasteprev{display:flex;flex-direction:column;gap:8px;align-items:center;flex:none}
+.pasteprev canvas{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:4px}
+.pastebox .btns{position:sticky;bottom:-20px;background:var(--card);padding:8px 0 4px;margin-bottom:-4px}

@@ -7,6 +7,7 @@ import {explainError, getProblems, showProblemLog} from './errors.js';
 import {openViewer} from './viewer.js';
 import {shareSongs} from './share.js';
 import {menuBox} from './menubox.js';
+import {openPaste} from './pasteimport.js';
 import {newVersionOps} from './newversion.js';
 import {deleteOps} from './deleteops.js';
 import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
@@ -27,6 +28,7 @@ function menusRowHtml(){
   return '<div class="bar" id="libMenus"><button data-sharemenu>Share / Import</button><button data-backupmenu>Back up / Sync</button></div>';
 }
 const SHARE_ITEMS = [
+  {id: 'paste', label: 'Paste chords', hint: 'Make a clean chart from chords copied off a web page'},
   {id: 'split', label: 'Split a songbook', hint: 'Cut one big PDF into separate songs'},
   {id: 'import', label: 'Import a share package', hint: 'Add songs from a file someone sent you'},
   {id: 'chartupdate', label: 'Import chart updates', hint: 'Replace charts with cleaned-up versions from one file'},
@@ -146,7 +148,7 @@ export async function addFiles(fileList){
 }
 
 /* One question for every PDF that is already in the library. Resolves true for "Add anyway". */
-function askDuplicates(names){
+export function askDuplicates(names){
   return new Promise(res => {
     const shown = names.slice(0, 8), more = names.length - shown.length;
     const m = modal(`<h2>Already in your library</h2><p>${names.length == 1 ? 'This PDF is' : 'These PDFs are'} already in your library:</p>
@@ -259,6 +261,7 @@ export async function onClick(b, d){
       if(name === 'split') $('#splitFile').click();             // runs inside the tap that chose it: a file chooser needs that
       else if(name === 'import') $('#shareFile').click();
       else if(name === 'chartupdate') $('#chartUpdateFile').click();
+      else if(name === 'paste') return openPaste();
       else return shareSongs();
     }});
     return true;

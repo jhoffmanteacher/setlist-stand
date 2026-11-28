@@ -675,6 +675,7 @@ async function shareMenuLoop(ctx){
       assert(await page.evaluate(() => document.querySelector('#libMenus').previousElementSibling === document.querySelector('#view .bar')), `${at}: row 2 is not right under row 1`);
 
       await checkMenuBox(page, '#view [data-sharemenu]', 'Share / Import', 'Share / Import', [
+        ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
         ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
         ['import', 'Import a share package', 'Add songs from a file someone sent you'],
         ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file'],
@@ -687,6 +688,10 @@ async function shareMenuLoop(ctx){
         assert(await fc.element().evaluate(e => e.id) === id, `${at}: ${item} opened the wrong file chooser`);
         await noModal(page);
       }
+      await openShareMenu(page, 'paste');
+      await page.locator('.modal.pastebox').waitFor();
+      assert(await page.locator('.modal.menubox').count() === 0, `${at}: the Share / Import box is still open behind Paste chords`);
+      await escapeBack(page, '#view [data-sharemenu]', `${at} Paste chords from the box`);
       await openShareMenu(page, 'share');
       await page.locator('.modal .pick').waitFor();
       assert(await page.locator('.modal.menubox').count() === 0, `${at}: the Share / Import box is still open behind the Share songs list`);
@@ -972,7 +977,7 @@ export const loops = [
   {name: 'hygiene: dialogs trap focus, Escape cancels, focus returns, page behind is inert', run: dialogLoop},
   {name: 'hygiene: gig-date dialogs (New setlist with a date, Gig date, the fill-in) trap focus; Escape and Cancel change nothing; Enter in the name saves', run: gigDialogLoop},
   {name: 'hygiene: download dialogs (Download <name>, Download all, its busy box) trap focus; Escape cancels or stops and downloads nothing', run: downloadDialogLoop},
-  {name: 'hygiene-ui share menu: the Library bar has one Share / Import button; its box lists four items, traps focus, closes on Escape and Cancel, and each item starts its action (also on a portrait tablet)', run: shareMenuLoop},
+  {name: 'hygiene-ui share menu: the Library bar has one Share / Import button; its box lists five items, traps focus, closes on Escape and Cancel, and each item starts its action (also on a portrait tablet)', run: shareMenuLoop},
   {name: 'hygiene-ui setlist menu: an open setlist shows Play setlist, Add songs, Add break and More; the box lists Gig date, Download PDF, Share, Duplicate, Rename and Collections with hints, greys Download PDF and Share when empty, traps focus, gives focus back on Escape, Cancel and after Rename or Duplicate, and each item starts its action (also on a portrait tablet)', run: setMenuLoop},
   {name: 'hygiene-ui backup menu: the Library bar has a Back up / Sync button and its bottom only a read-only Drive line; the box lists four items, traps focus, closes on Escape and Cancel, each item starts its action, and the Google Drive box shows not connected, connected and sign-in ended and stays right while open (also on a portrait tablet)', run: backupMenuLoop},
   {name: 'hygiene: setlist rows reorder with arrow keys; tablet CSS (overscroll, touch-action, safe areas)', run: reorderLoop},
