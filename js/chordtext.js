@@ -14,11 +14,11 @@
    transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at. */
 
 const ROOT = '[A-G](?:#|b|♯|♭)?';
-const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|m|M|°|ø|o|\\+|-|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
-const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?$`);
+const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|m|M|°|ø|\\+|-|6/9|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
+const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\*{0,2})$`);
 /* Tokens that sit on a chord line without being chords: bar lines, repeat marks, "N.C.", "x2", arrows, dots. */
 const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.{2,}|%|\*+|x\d{1,2}|\(?x\d{1,2}\)?|\d{1,2}x|\(\d{1,2}x\)|N\.?C\.?|\(N\.?C\.?\)|→|->|>|\(|\)|\[|\]|,)$/i;
-const LABEL = /^[A-Za-z][A-Za-z\-]{1,15}\d?:$/;                 // "Intro:", "Riff:" in front of the chords
+const LABEL = /^(?!(?:key|tuning|capo|tempo|bpm)\b)[A-Za-z][A-Za-z\-]{1,15}\d?:$/i;   // "Intro:", "Riff:" in front of the chords (never "Key:" or "Tuning:")
 const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
 const SECTION = new RegExp(`^(?:${SECTION_WORDS})\\b[^a-z]{0,12}$`, 'i');
 const TAB = /^\s*[A-Ga-g]?[#b]?\s*[|:][-0-9hpbrsx/\\|~^().*\s]{6,}$/;
@@ -46,7 +46,7 @@ export function isChordLine(line){
 /* Text as it comes off a web page: tabs to spaces (8 columns), no-break and odd spaces to plain ones, invisible marks out,
    line ends made one kind, Ultimate Guitar's markup taken off. */
 export function cleanText(text){
-  return String(text ?? '')
+  return String(text ?? '').normalize('NFC')
     .replace(/\r\n?/g, '\n')
     .replace(/[​-‍⁠﻿­]/g, '')
     .replace(/[  -   　]/g, ' ')
@@ -101,9 +101,9 @@ export function readChart(text){
     if(!line.trim()){ push('blank'); continue; }
     if(/^\s*\[[^\]]+\]\s*$/.test(line) && !isChord(line.trim().slice(1, -1))){ push('section', line.trim()); continue; }
     if(TAB.test(line)){ push('tab', line); continue; }
+    const km = line.match(/^\s*key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)\s*$/i);
+    if(km){ if(!out.key) out.key = km[1]; continue; }        // "Key: Em": the heading says the key (moved, when it is)
     if(isChordLine(line)){ push('chords', line); continue; }
-    const km = line.match(/^\s*key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)\b\s*$/i);
-    if(km && !out.key) out.key = km[1];
     if(SECTION.test(line.trim()) || /^\s*[A-Za-z][A-Za-z\- ]{1,20}\d?:\s*$/.test(line) && SECTION.test(line.trim().replace(/:$/, ''))){ push('section', line.trim()); continue; }
     const two = line.includes('[') ? splitInline(line) : null;
     if(two){ if(two[0].trim()) push('chords', two[0]); if(two[1].trim()) push('words', two[1]); continue; }
@@ -156,7 +156,7 @@ export function moveKey(key, steps){
 /* Whether chords moved by `steps` from `key` are written with flats. With no key: flats when the first chord lands on one. */
 export function useFlats(key, steps){
   const to = moveKey(key, steps);
-  if(to) return to.includes('b');
+  if(to) return FLAT_KEYS.has(to) || to.includes('b');
   return false;
 }
 
@@ -166,7 +166,7 @@ export function moveChord(t, steps, flats){
   const pre = t.match(/^[([{]*/)[0], post = t.slice(pre.length).match(/[)\]},.]*$/)[0];
   const core = t.slice(pre.length, t.length - post.length), m = core.match(CHORD);
   if(!m) return t;
-  return pre + moveNote(m[1], steps, flats) + m[2] + (m[3] ? '/' + moveNote(m[3], steps, flats) : '') + post;
+  return pre + moveNote(m[1], steps, flats) + m[2] + (m[3] ? '/' + moveNote(m[3], steps, flats) : '') + (m[4] || '') + post;
 }
 
 /* One chord line moved: each token keeps the column it started at when there is room, else it follows the one before it

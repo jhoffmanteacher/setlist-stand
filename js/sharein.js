@@ -7,9 +7,11 @@
    - a text file (.txt, ChordPro) or shared text: the Paste chords box, filled in, the page's title as the song name;
    - only a web address: the Paste chords box with a note, because ChartShark cannot read a web page by itself.
    Everything in the inbox is treated as untrusted (another site on this address can write into Cache Storage): names and
-   types are checked, sizes capped, and nothing is added without the person's own tap. iPad: Safari cannot share to a
+   types are checked, sizes capped, and nothing is added without the person's own tap: any web page can send a form to
+   share-target, so shared PDFs are named in a question first (Add / Cancel), a package has its own confirm, and text only
+   fills the Paste chords box. iPad: Safari cannot share to a
    Home Screen app, so there this is never reached (docs/SHARE-AND-PASTE.md has the iPad routes). */
-import {toast} from './util.js';
+import {toast, modal, esc} from './util.js';
 import {addFiles} from './library.js';
 import {importPackage} from './shareimport.js';
 import {openPaste, MAX_TEXT} from './pasteimport.js';
@@ -51,6 +53,20 @@ const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isZip = f => /zip/i.test(f.type) || /\.zip$/i.test(f.name);
 const isText = f => /^text\//i.test(f.type) || /\.(txt|cho|chopro|chordpro|crd)$/i.test(f.name);
 
+/* Shared PDFs are named and added only on a tap of Add (Cancel and Escape add nothing). */
+function askAdd(files){
+  return new Promise(res => {
+    const shown = files.slice(0, 8), more = files.length - shown.length;
+    const m = modal(`<h2>Add shared ${files.length == 1 ? 'PDF' : 'PDFs'}?</h2><ul class="duplist">${shown.map(f => `<li>${esc(f.name)}</li>`).join('')}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>
+      <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Add</button></div>`);
+    m.classList.add('shareask');
+    const done = v => { m.remove(); res(v); };
+    m.querySelector('[data-x]').onclick = () => done(false);
+    m.querySelector('[data-ok]').onclick = () => done(true);
+    m.querySelector('[data-ok]').focus();
+  });
+}
+
 /* Hands what was shared to the screen for it. Runs after the library has been read and drawn. */
 export async function handleShared(got){
   if(!got) return;
@@ -58,7 +74,7 @@ export async function handleShared(got){
   if(got.left) toast(`${got.left} shared ${got.left == 1 ? 'file was' : 'files were'} too many or too big and ${got.left == 1 ? 'was' : 'were'} left out.`);
   const pdfs = got.files.filter(isPdf), zips = got.files.filter(f => !isPdf(f) && isZip(f)), texts = got.files.filter(f => !isPdf(f) && !isZip(f) && isText(f));
   const other = got.files.length - pdfs.length - zips.length - texts.length;
-  if(pdfs.length){ await addFiles(pdfs); return; }
+  if(pdfs.length){ if(await askAdd(pdfs)) await addFiles(pdfs); return; }
   if(zips.length){ await importPackage(zips[0]); return; }
   if(texts.length){
     const f = texts[0];

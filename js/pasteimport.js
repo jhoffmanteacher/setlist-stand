@@ -15,7 +15,8 @@ import {askDuplicates} from './library.js';
 import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChordLine, cleanText} from './chordtext.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
 
-export const MAX_TEXT = 200000, MAX_LINES = 3000;
+export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
+const release = c => { c.width = 0; c.height = 0; };
 let open = false;
 
 const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
@@ -78,9 +79,9 @@ export function openPaste({text = '', title = '', note = ''} = {}){
     async function build(){
       const r = read();
       keyOut.textContent = keyText();
-      if(r){ say(r); made = null; prev.textContent = ''; sum.textContent = ''; return null; }
+      if(r){ say(r); made = null; clearPrev(); sum.textContent = ''; return null; }
       say('');
-      if(!chart.rows.length){ made = null; prev.textContent = ''; sum.textContent = 'Paste a song to see the chart here.'; return null; }
+      if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
       const rows = transposeRows(chart.rows, steps, useFlats(chart.key, steps));
       const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
       made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, steps) : '', rows, size:+sizeSel.value});
@@ -94,28 +95,33 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       const mine = ++drawn;
       let b; try{ b = await build(); }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); return; }
       if(!b || mine !== drawn) return;
-      const task = pdfjsLib.getDocument({data:b.bytes.slice(0)});
+      const task = pdfjsLib.getDocument({data:b.bytes.slice(0)}), cs = [];
       try{
-        const doc = await task.promise, cs = [];
+        const doc = await task.promise;
         const width = Math.max(200, prev.clientWidth - 2), dpr = Math.min(2, window.devicePixelRatio || 1);
-        for(let p = 1; p <= doc.numPages; p++){
+        for(let p = 1; p <= Math.min(PREVIEW_PAGES, doc.numPages); p++){
           const page = await doc.getPage(p), vp0 = page.getViewport({scale:1}), vp = page.getViewport({scale:width / vp0.width * dpr});
           const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
           c.style.width = width + 'px';
           await page.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
-          if(mine !== drawn) return;
           cs.push(c);
+          if(mine !== drawn){ cs.forEach(release); return; }
         }
-        prev.replaceChildren(...cs);
-      }catch(e){ /* the picture is a help only: Add still checks the PDF */ }
+        clearPrev();
+        prev.append(...cs);
+        if(doc.numPages > PREVIEW_PAGES){ const more = document.createElement('p'); more.className = 'hint'; more.textContent = `The first ${PREVIEW_PAGES} of ${doc.numPages} pages are shown.`; prev.append(more); }
+      }catch(e){ cs.forEach(release); /* the picture is a help only: Add still checks the PDF */ }
       finally{ task.destroy(); }
     }
-    const later = () => { clearTimeout(timer); timer = setTimeout(draw, 350); };
+    /* A tablet has little memory for pictures (js/pagecache.js keeps a budget): every canvas taken off is emptied at once. */
+    const clearPrev = () => { prev.querySelectorAll('canvas').forEach(release); prev.textContent = ''; };
+    const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(draw, ms); };
     ta.addEventListener('input', later);
     for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', later);
-    sizeSel.onchange = draw;
-    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); draw(); };
-    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); draw(); };
+    sizeSel.onchange = () => later(0);
+    /* the key line changes at once; the pages follow when the taps stop */
+    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); later(250); };
+    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); later(250); };
     clip.onclick = async () => {
       try{
         const t = await navigator.clipboard.readText();
@@ -124,17 +130,21 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       }catch(e){ toast('The browser did not let ChartShark read the clipboard. Touch and hold in the box, then tap Paste.'); ta.focus(); }
     };
     /* Enter in the box makes a new line; Escape is Cancel (modal() presses data-x). */
-    const done = v => { clearTimeout(timer); drawn++; open = false; m.remove(); res(v); };
+    const done = v => { clearTimeout(timer); drawn++; open = false; clearPrev(); m.remove(); res(v); };
     m.querySelector('[data-x]').onclick = () => { if(!saving) done(false); };
     m.querySelector('[data-ok]').onclick = async () => {
       if(saving) return;
+      saving = true;                                             // from the first tap: a second tap or Cancel meanwhile does nothing
       clearTimeout(timer);
-      let b; try{ drawn++; b = await build(); }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); return; }
-      if(!b){ if(!err.textContent) say('Paste the chords and words first.'); ta.focus(); return; }
-      if(!b.name.song){ say('Type the song’s name.'); field('song').focus(); return; }
-      saving = true;
-      const ok = await addChart(b);
-      saving = false;
+      let ok = false;
+      try{
+        drawn++;
+        const b = await build();
+        if(!b){ if(!err.textContent) say('Paste the chords and words first.'); ta.focus(); return; }
+        if(!b.name.song){ say('Type the song’s name.'); field('song').focus(); return; }
+        ok = await addChart(b);
+      }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); }
+      finally{ saving = false; }
       if(ok) done(true); else draw();
     };
     if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }

@@ -26,11 +26,12 @@ const CHORD_LINES = [
   ['(Am)  Dsus4  A7sus4  N.C.', true], ['C#m7b5  F#7(b9)  Bbmaj7  Ebadd9  Gsus2', true],
   ['A man walks down the street', false], ['Today is gonna be the day', false], ['A', true], ['Am I wrong', false],
   ['[Chorus]', false], ['e|---3---2---0---|', false], ['', false],
+  ['C6/9  G*  D', true], ['Go Do it', false], ['Key: Em', false], ['Tuning: E A D G B E', false],
 ];
 const MOVES = [
   ['G', 2, false, 'A'], ['Em7', 2, false, 'F#m7'], ['G/B', 2, false, 'A/C#'], ['Bb', 2, false, 'C'], ['F#m', -2, false, 'Em'],
   ['C', 1, true, 'Db'], ['C', 1, false, 'C#'], ['Dsus4', 5, false, 'Gsus4'], ['A7sus4', 5, false, 'D7sus4'], ['(Am)', 3, false, '(Cm)'],
-  ['Ebmaj7', -1, false, 'Dmaj7'], ['B', 1, false, 'C'], ['Cadd9', 0, true, 'Cadd9'],
+  ['Ebmaj7', -1, false, 'Dmaj7'], ['C', 5, true, 'F'], ['G', 3, true, 'Bb'], ['C6/9', 2, false, 'D6/9'], ['G*', 2, false, 'A*'], ['B', 1, false, 'C'], ['Cadd9', 0, true, 'Cadd9'],
 ];
 const KEYS = [['G', 2, 'A'], ['G', -6, 'Db'], ['Em', 2, 'F#m'], ['Em', 1, 'Fm'], ['C', 3, 'Eb'], ['D', 4, 'F#'], ['Am', -2, 'Gm'], ['F', 1, 'F#']];
 const TITLES = [
@@ -59,6 +60,10 @@ function unitLoop(){
   const ug = C.readChart('[Verse]\n[ch]G[/ch]       [ch]D[/ch]\nToday is gonna\n[tab]e|--0--|[/tab]');
   const ugRows = ug.rows.map(r => r.kind + ':' + r.text);
   if(JSON.stringify(ugRows) !== JSON.stringify(['section:[Verse]', 'chords:G       D', 'words:Today is gonna', 'tab:e|--0--|'])) bad.push('UG markup rows: ' + JSON.stringify(ugRows));
+  /* a flat key with no "b" in its name still spells with flats; a Key: line sets the key and is not a chord line */
+  if(!C.useFlats('C', 5) || !C.useFlats('Am', 5)) bad.push('F and Dm do not spell with flats');
+  const kt = C.readChart('Key: Em\nTuning: E A D G B E\nG  D');
+  if(kt.key !== 'Em' || JSON.stringify(kt.rows.map(r => r.kind)) !== '["words","chords"]') bad.push('Key and Tuning lines: ' + JSON.stringify(kt));
   /* what the iPad Shortcut in docs/SHARE-AND-PASTE.md copies: a {title:} line with the page's title, then the chords */
   const sc = C.readChart('{title: WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com}\nEm7  G\nToday is');
   const scName = C.nameFromTitle(sc.title);
@@ -231,7 +236,17 @@ async function shareLoop(ctx){
     const d = await PDFDocument.create(); d.addPage([300, 300]).drawText('Shared chart', {x: 20, y: 150, size: 12});
     const pdf = Buffer.from(await d.save());
     await share(page, {files: [{name: 'Shared Song - Some Band.pdf', type: 'application/pdf', b64: pdf.toString('base64')}]});
+    /* first Cancel: any web page can send a form to share-target, so nothing is added without a tap */
     await page.goto(base + '?shared=1');
+    await page.locator('.modal.shareask').waitFor({timeout: 10000});
+    assert((await page.locator('.modal.shareask').textContent()).includes('Shared Song - Some Band.pdf'), 'the question does not name the PDF');
+    await page.click('.modal.shareask [data-x]');
+    await sleep(500);
+    assert(!(await songs(page)).length, 'Cancel added the shared PDF');
+    await share(page, {files: [{name: 'Shared Song - Some Band.pdf', type: 'application/pdf', b64: pdf.toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    await page.locator('.modal.shareask').waitFor({timeout: 10000});
+    await page.click('.modal.shareask [data-ok]');
     await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 1, null, {timeout: 15000});
     const one = (await songs(page))[0];
     assert(one.title === 'Shared Song - Some Band' && one.hash === sha256(pdf), 'the shared PDF: ' + JSON.stringify(one));

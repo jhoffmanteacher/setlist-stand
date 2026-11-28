@@ -57,6 +57,13 @@ function blocks(rows, w){
       continue;
     }
     if(r.kind === 'blank'){ out.push({lines:[r]}); continue; }
+    if(r.kind === 'tab'){
+      /* the strings of a tab are one block, wrapped all at the same column, so they never interleave */
+      let run = [r.text]; while(rows[i + 1] && rows[i + 1].kind === 'tab') run.push(rows[++i].text);
+      const lines = [];
+      while(run.some(t => t.length)){ lines.push(...run.map(t => ({kind:'tab', text:t.slice(0, w)}))); run = run.map(t => t.slice(w)); if(run.some(t => t.length)) lines.push({kind:'blank', text:''}); }
+      out.push({lines}); continue;
+    }
     const lines = []; let t = r.text;
     while(t.length > w){
       let b = t.lastIndexOf(' ', w); if(b <= w / 2) b = w;
