@@ -26,11 +26,12 @@ Once ChartShark is installed on the Home Screen (Chrome menu → **Add to Home s
 in Android's Share list.
 
 - **Chords from a web page:** select the chords and words, tap **Share**, and pick **ChartShark**. The Paste chords
-  box opens with the text in it, and the song and artist are taken from the page's title. Check them, set the key, and
+  box opens with the text in it (the song and artist come from the page's title when Chrome sends it). Check them, set the key, and
   tap Add to library.
 - **A whole page:** Chrome menu → Share → ChartShark sends only the page's address, and ChartShark can't open web pages,
   so the box opens empty with a note. Select the chords and share them instead.
-- **A PDF** (from Files, Gmail, Drive, a download): Share → ChartShark adds it like Add PDFs.
+- **A PDF** (from Files, Chrome's Downloads, Gmail, or Drive with **Send a copy**): Share → ChartShark names it and
+  adds it when you tap Add. A PDF open in Chrome may share only its address: download it first.
 - **A share package** (`... - ChartShark share.zip`) someone sent you: Share → ChartShark opens Import a share package.
 
 If ChartShark doesn't show up in the Share list, remove it from the Home Screen and install it again. Android adds it
@@ -54,8 +55,8 @@ the page's chord block if you selected nothing) together with the song's name, r
 1. Settings → **Apps** → **Shortcuts** → **Advanced** → turn on **Allow Running Scripts**. (On iPadOS 16 and 17 it is
    Settings → Shortcuts → Advanced.)
 2. Open the **Shortcuts** app and tap **+** to make a new shortcut. Name it **Chords to ChartShark**.
-3. Tap the **ⓘ** button (or the name at the top → Details) and turn on **Show in Share Sheet**. Under
-   the share sheet types, leave only **Safari web pages** ticked.
+3. Tap the **ⓘ** button (or the name at the top → Details) and turn on **Show in Share Sheet**. Then tap the top
+   line of the shortcut (**Receive … from Share Sheet**) and tick only **Safari web pages**.
 4. Add the action **Run JavaScript on Web Page**. Delete the example code in it and paste this in its place:
 
    ```js
@@ -91,14 +92,14 @@ No setup: Share → **Save to Files**, then in ChartShark: Import → **PDFs fro
 Or set up the **PDF to ChartShark** Shortcut once, so a PDF goes to one folder in one tap:
 
 1. In the **Files** app (iCloud Drive or On My iPad), make a folder named **ChartShark Inbox**.
-2. Shortcuts app → **+**. Name it **PDF to ChartShark**. In its details turn on **Show in Share Sheet**, and tick only
-   **PDFs** and **Files**.
+2. Shortcuts app → **+**. Name it **PDF to ChartShark**. In its details (ⓘ) turn on **Show in Share Sheet**. Then tap
+   the top line (**Receive … from Share Sheet**) and tick only **PDFs** and **Files**.
 3. Add the action **Save File**. Turn **Ask Where to Save** off and pick the **ChartShark Inbox** folder.
 4. Add the action **Show Notification**: *Saved. In ChartShark: Import, PDFs from Files.*
 
 To use it: open the PDF in Safari (or Mail, or Files) → Share → **PDF to ChartShark**. Then ChartShark → Import →
 **PDFs from Files** → ChartShark Inbox, and pick them (Select lets you take several). ChartShark can't empty that folder:
-delete the PDFs in Files once they are added, or leave them, because a PDF already in your library is skipped.
+delete the PDFs in Files once they are added (if you pick one again, ChartShark asks before adding it twice).
 
 **Why not Google Drive?** ChartShark's Google Drive permission lets it see only the files it saved there itself. That
 keeps the rest of your Drive private from the app, but it also means a PDF a Shortcut saves into the ChartShark folder in

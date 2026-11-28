@@ -198,7 +198,8 @@ export function nameFromTitle(title){
   t = t.replace(/\s*[@|]\s*[^@|]*$/, '').replace(/\s+-\s+[^-]*(?:\.com|\.net|\.org|guitar|chords?)\s*$/i, '');
   const KIND = /\s*\b(?:(?:ukulele|uke|guitar|bass|piano)\s+)?(?:chords?|tabs?|tablature|lyrics?)\b\s*|\s*\(ver(?:sion)?\s*\d+\)\s*/ig;
   let song = t, artist = '';
-  const by = t.match(/^(.*)\s+by\s+(.+)$/i);           // the last "by": "Stand By Me Chords by Ben E. King"
+  /* the "by" after "chords" or "tab" first ("Stand By Me Chords by Ben E. King", "Brother Chords by Murder By Death"), else the first "by" */
+  const by = t.match(/^(.*?\b(?:chords?|tabs?|tablature|lyrics?)\b(?:\s*\(ver[^)]*\))?)\s+by\s+(.+)$/i) || t.match(/^(.*?)\s+by\s+(.+)$/i);
   if(by){ song = by[1]; artist = by[2]; }
   else{
     const dash = t.lastIndexOf(' - ');

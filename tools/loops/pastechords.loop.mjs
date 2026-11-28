@@ -42,6 +42,7 @@ const TITLES = [
   ['Wonderwall Chords - Oasis | E-Chords', 'Wonderwall', 'Oasis'],
   ['Free Fallin’ ukulele chords by Tom Petty', 'Free Fallin’', 'Tom Petty'],
   ['STAND BY ME CHORDS by Ben E. King @ Ultimate-Guitar.Com', 'Stand By Me', 'Ben E. King'],
+  ['BROTHER CHORDS by Murder By Death @ Ultimate-Guitar.Com', 'Brother', 'Murder By Death'],
   ['', '', ''],
 ];
 
