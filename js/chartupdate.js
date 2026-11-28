@@ -1,4 +1,4 @@
-/* Import chart updates (Share / Import menu): one file of cleaned-up charts (js/chartfile.js reads and checks it), each applied as
+/* Import chart updates (Import menu): one file of cleaned-up charts (js/chartfile.js reads and checks it), each applied as
    the NEW VERSION of its song, the way the New version button does it (the records are built by newVersionOps() in js/newversion.js,
    which both use). The person sees a list first (every update ticked, a chart that matches no song offered as a new song, unticked)
    and can untick any. Then ONE putAll() writes the whole batch: every ticked update and every ticked new song, or nothing.

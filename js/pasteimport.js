@@ -1,0 +1,170 @@
+/* Paste chords (Import menu; also where shared text lands, js/sharein.js): chords and words copied from any web page
+   become a clean chart PDF, added to the library like any other PDF.
+
+   The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the
+   song, artist and version, the key with - and + (transpose by semitones), the text size (Fit, or a size), and a picture
+   of the pages as they will be. Add makes the PDF (js/chordpdf.js) and saves it exactly as Add PDFs saves a file: the
+   duplicate question when the same PDF is already in the library, then the song and its PDF in ONE putAll, in the
+   collection shown (or the default). The PDF is never changed after that (it is the song's chart, marks go on top).
+   Nothing is fetched from any site: the app only sees what was copied or shared to it. */
+import {esc, toast, modal, hooks} from './util.js';
+import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
+import {joinColls} from './collections.js';
+import {explainError} from './errors.js';
+import {askDuplicates} from './library.js';
+import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord} from './chordtext.js';
+import {makeChartPdf, SIZES} from './chordpdf.js';
+
+export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
+const release = c => { c.width = 0; c.height = 0; };
+let open = false;
+
+const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
+
+/* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
+const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
+
+/* openPaste({text, title, note}): text to start with, a page title to take the song and artist from, a note shown above
+   the box (a shared web address). Resolves when the box closes (true when a song was added). */
+export function openPaste({text = '', title = '', note = ''} = {}){
+  if(open){ toast('The Paste chords box is already open.'); return Promise.resolve(false); }
+  open = true;
+  const guess = nameFromTitle(title);
+  return new Promise(res => {
+    const m = modal(`<h2>Paste chords</h2>
+      ${note ? `<p class="warnline" role="note">${esc(note)}</p>` : ''}
+      <p class="hint">Copy the chords and words from a web page, then paste them here. Chords above the words, ChordPro and [ch] markup all work.</p>
+      <div class="pastetop"><button type="button" data-clip>Paste</button><span class="hint" data-cliphint>or touch and hold in the box, then tap Paste</span></div>
+      <textarea class="pastetext" data-text rows="9" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Chords and words" placeholder="[Verse]&#10;G              D&#10;Today is gonna be the day"></textarea>
+      <div class="pastenames">
+        <label class="fld"><span>Song</span><input type="text" maxlength="200" data-k="song"></label>
+        <label class="fld"><span>Artist</span><input type="text" maxlength="200" data-k="artist"></label>
+        <label class="fld"><span>Version</span><input type="text" maxlength="200" data-k="version" placeholder="optional"></label>
+      </div>
+      <div class="pasterow">
+        <span class="pastekey"><span>Key</span><button type="button" data-down aria-label="Down a semitone">−</button><output data-key aria-live="polite">–</output><button type="button" data-up aria-label="Up a semitone">+</button></span>
+        <label class="pastesize"><span>Text size</span><select data-size>${sizeOptions()}</select></label>
+      </div>
+      <p class="hint" data-sum role="status"></p>
+      <p class="hint warnline" role="alert" data-err hidden></p>
+      <div class="pasteprev" data-prev aria-label="How the chart will look"></div>
+      <div class="btns"><button type="button" data-x>Cancel</button><button type="button" class="pri" data-ok>Add to library</button></div>`);
+    m.classList.add('pastebox');
+    const ta = m.querySelector('[data-text]'), prev = m.querySelector('[data-prev]'), sum = m.querySelector('[data-sum]');
+    const err = m.querySelector('[data-err]'), keyOut = m.querySelector('[data-key]'), sizeSel = m.querySelector('[data-size]');
+    const field = k => m.querySelector(`[data-k="${k}"]`);
+    let steps = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '';
+    ta.value = text;
+    field('song').value = guess.song; field('artist').value = guess.artist;
+    const clip = m.querySelector('[data-clip]');
+    if(!(navigator.clipboard && navigator.clipboard.readText)){ clip.hidden = true; m.querySelector('[data-cliphint]').textContent = 'Touch and hold in the box, then tap Paste.'; }
+
+    const say = t => { err.textContent = t; err.hidden = !t; };
+    /* What the text says, read again after every change; the name fields are filled from a {title} line only while empty
+       (or still holding what the last {title} put there). */
+    function read(){
+      const t = ta.value;
+      if(t.length > MAX_TEXT || t.split('\n').length > MAX_LINES){ chart = null; return 'That is too long for one chart. Paste one song at a time.'; }
+      chart = readChart(t);
+      const s = field('song'), a = field('artist');
+      if(chart.title && (!s.value.trim() || s.value === namedFrom)){ const n = nameFromTitle(chart.title); s.value = n.song; namedFrom = n.song; if(n.artist && !a.value.trim()) a.value = n.artist; }
+      if(chart.artist && !a.value.trim()) a.value = chart.artist;
+      return '';
+    }
+    function keyText(){
+      if(!chart || !chart.key) return steps ? (steps > 0 ? '+' : '−') + Math.abs(steps) : '–';
+      const to = moveKey(chart.key, steps);
+      return steps ? `${to} (${steps > 0 ? '+' : '−'}${Math.abs(steps)})` : to;
+    }
+    async function build(){
+      const r = read();
+      keyOut.textContent = keyText();
+      if(r){ say(r); made = null; clearPrev(); sum.textContent = ''; return null; }
+      say('');
+      if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
+      const rows = transposeRows(chart.rows, steps, useFlats(chart.key, steps));
+      const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
+      made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, steps) : '', rows, size:+sizeSel.value});
+      made.name = n;
+      const chords = chart.rows.filter(x => x.kind === 'chords').length;
+      const odd = steps ? chart.rows.filter(mixed).length : 0;
+      sum.textContent = `${made.pages} ${made.pages == 1 ? 'page' : 'pages'}, ${made.size} pt.` + (chords ? '' : ' No chord lines found: it will be words only.')
+        + (odd ? ` ${odd == 1 ? 'One line looks' : `${odd} lines look`} like chords mixed with words and ${odd == 1 ? 'was' : 'were'} not moved to the new key: check the pages below.` : '');
+      return made;
+    }
+    /* The picture of the pages: drawn with pdf.js from the very bytes Add would save. A newer change wins over a slower draw. */
+    async function draw(){
+      const mine = ++drawn;
+      let b; try{ b = await build(); }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); return; }
+      if(!b || mine !== drawn) return;
+      const task = pdfjsLib.getDocument({data:b.bytes.slice(0)}), cs = [];
+      try{
+        const doc = await task.promise;
+        const width = Math.max(200, prev.clientWidth - 2), dpr = Math.min(2, window.devicePixelRatio || 1);
+        for(let p = 1; p <= Math.min(PREVIEW_PAGES, doc.numPages); p++){
+          const page = await doc.getPage(p), vp0 = page.getViewport({scale:1}), vp = page.getViewport({scale:width / vp0.width * dpr});
+          const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          c.style.width = width + 'px';
+          await page.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
+          cs.push(c);
+          if(mine !== drawn){ cs.forEach(release); return; }
+        }
+        clearPrev();
+        prev.append(...cs);
+        if(doc.numPages > PREVIEW_PAGES){ const more = document.createElement('p'); more.className = 'hint'; more.textContent = `The first ${PREVIEW_PAGES} of ${doc.numPages} pages are shown.`; prev.append(more); }
+      }catch(e){ cs.forEach(release); /* the picture is a help only: Add still checks the PDF */ }
+      finally{ task.destroy(); }
+    }
+    /* A tablet has little memory for pictures (js/pagecache.js keeps a budget): every canvas taken off is emptied at once. */
+    const clearPrev = () => { prev.querySelectorAll('canvas').forEach(release); prev.textContent = ''; };
+    const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(draw, ms); };
+    ta.addEventListener('input', later);
+    for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', later);
+    sizeSel.onchange = () => later(0);
+    /* the key line changes at once; the pages follow when the taps stop */
+    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); later(250); };
+    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); later(250); };
+    clip.onclick = async () => {
+      try{
+        const t = await navigator.clipboard.readText();
+        if(!t || !t.trim()){ toast('There is no text on the clipboard. Copy the chords first.'); return; }
+        ta.value = t; ta.scrollTop = 0; draw();
+      }catch(e){ toast('The browser did not let ChartShark read the clipboard. Touch and hold in the box, then tap Paste.'); ta.focus(); }
+    };
+    /* Enter in the box makes a new line; Escape is Cancel (modal() presses data-x). */
+    const done = v => { clearTimeout(timer); drawn++; open = false; clearPrev(); m.remove(); res(v); };
+    m.querySelector('[data-x]').onclick = () => { if(!saving) done(false); };
+    m.querySelector('[data-ok]').onclick = async () => {
+      if(saving) return;
+      saving = true;                                             // from the first tap: a second tap or Cancel meanwhile does nothing
+      clearTimeout(timer);
+      let ok = false;
+      try{
+        drawn++;
+        const b = await build();
+        if(!b){ if(!err.textContent) say('Paste the chords and words first.'); ta.focus(); return; }
+        if(!b.name.song){ say('Type the song’s name.'); field('song').focus(); return; }
+        ok = await addChart(b);
+      }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); }
+      finally{ saving = false; }
+      if(ok) done(true); else draw();
+    };
+    if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }
+  });
+}
+/* Saved like Add PDFs saves a file: the duplicate question, then the song and its PDF in one putAll. */
+async function addChart({bytes, pages, name}){
+  const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const hash = await sha256(buf);
+  await ensureHashes().catch(() => {});
+  const same = state.songs.find(s => !s.deleted && s.hash === hash);
+  if(same && !(await askDuplicates([same.title]))) return false;
+  const s = newSong(name, pages, hash, joinColls());
+  try{ await putAll([{store:'files', key:s.id, value:new Blob([buf], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); }
+  catch(e){ toast(explainError(e)); return false; }
+  /* the song is saved: a failed redraw must not send the person back to Add (that would make a second copy) */
+  try{ await load(); hooks.render(); }catch(e){ toast(`Added ${s.title}. Reload the page to see it.`); return true; }
+  toast(`Added ${s.title}.`);
+  const row = document.querySelector(`#libList [data-open="${CSS.escape(s.id)}"]`); if(row) row.scrollIntoView({block:'center'});
+  return true;
+}

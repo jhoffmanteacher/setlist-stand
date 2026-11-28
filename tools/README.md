@@ -46,7 +46,7 @@ What is different under WebKit (all in `tools/loops/browser.mjs` and `tools/loop
 
 ## Chart update files (`make-chart-update.mjs`)
 
-Builds the file the app's Share / Import -> Import chart updates reads: cleaned-up charts, each to become the New version of a song.
+Builds the file the app's Import -> Import chart updates reads: cleaned-up charts, each to become the New version of a song.
 
     node tools/make-chart-update.mjs --backup <backup.zip> --out <file.zip> [--add-new] <pdf>...
 

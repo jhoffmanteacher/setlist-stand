@@ -244,16 +244,18 @@ export async function onScreen(page, sel){
   throw new Error('the screen kept changing under ' + sel + ' while it was being checked (three tries)');
 }
 
-/* A Library menu box (Share / Import, and the others): tap the menu button whose text is `buttonText`, wait for the box,
+/* A Library menu box (Import, and the others): tap the menu button whose text is `buttonText`, wait for the box,
    and return {box, title, items} (Playwright locators; items are its [data-item] buttons, in order). */
 export async function openMenu(page, buttonText){
   await page.locator('#view').getByRole('button', {name: buttonText, exact: true}).click();
   const box = page.locator('.modal.menubox'); await box.waitFor();
   return {box, title: box.locator('h2'), items: box.locator('[data-item]')};
 }
-/* The Share / Import box: open it and tap one item ('split', 'import' or 'share'). */
+/* The Import box: open it and tap one item ('files', 'paste', 'web', 'split', 'import' or 'chartupdate'). 'share' taps
+   the Library's own Share songs button (it was the last item of the old Share / Import box; Jonathan, 2026-11-28). */
 export async function openShareMenu(page, item){
-  const m = await openMenu(page, 'Share / Import');
+  if(item === 'share'){ await page.locator('#view [data-sharelib]').click(); return; }
+  const m = await openMenu(page, 'Import');
   await m.box.locator(`[data-item="${item}"]`).click();
 }
 /* An open setlist's More box (the Setlists tab, a setlist open): open it and tap one item ('gig', 'print', 'share', 'dup',

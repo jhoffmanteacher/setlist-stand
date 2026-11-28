@@ -60,7 +60,7 @@
 
 /* Only this app's caches are touched: other sites on the same address
    (the github.io account) may keep caches of their own. */
-const SITE_CACHE = /^setlist-stand-/;
+const SITE_CACHE = /^setlist-stand-|^ss-share-inbox$/;      // the offline copy, and anything shared to the app and not yet read
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());

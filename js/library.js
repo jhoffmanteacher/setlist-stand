@@ -7,6 +7,8 @@ import {explainError, getProblems, showProblemLog} from './errors.js';
 import {openViewer} from './viewer.js';
 import {shareSongs} from './share.js';
 import {menuBox} from './menubox.js';
+import {openPaste} from './pasteimport.js';
+import {openImportHelp} from './importhelp.js';
 import {newVersionOps} from './newversion.js';
 import {deleteOps} from './deleteops.js';
 import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
@@ -24,13 +26,16 @@ export const newVersionRunning = () => nvRunning;
 
 /* Row 2 of the Library's top: one button for each menu. A new menu is one more button here and one more case in onClick(). */
 function menusRowHtml(){
-  return '<div class="bar" id="libMenus"><button data-sharemenu>Share / Import</button><button data-backupmenu>Back up / Sync</button></div>';
+  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
 }
-const SHARE_ITEMS = [
+/* Import (Jonathan, 2026-11-28: every way in, in one menu). Share songs is its own button beside it. */
+const IMPORT_ITEMS = [
+  {id: 'files', label: 'PDFs from Files', hint: 'Pick PDF charts on this tablet (the same as Add PDFs)'},
+  {id: 'paste', label: 'Paste chords', hint: 'Make a clean chart from chords copied off a web page'},
+  {id: 'web', label: 'From a website or another app', hint: 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'},
   {id: 'split', label: 'Split a songbook', hint: 'Cut one big PDF into separate songs'},
   {id: 'import', label: 'Import a share package', hint: 'Add songs from a file someone sent you'},
   {id: 'chartupdate', label: 'Import chart updates', hint: 'Replace charts with cleaned-up versions from one file'},
-  {id: 'share', label: 'Share songs', hint: 'Pick songs, or send a setlist, as one file'},
 ];
 /* Back up / Sync (Jonathan, 2026-11-22: these were at the bottom of the Library). The Sync hint depends on whether Drive has been used here. */
 const backupItems = () => [
@@ -146,7 +151,7 @@ export async function addFiles(fileList){
 }
 
 /* One question for every PDF that is already in the library. Resolves true for "Add anyway". */
-function askDuplicates(names){
+export function askDuplicates(names){
   return new Promise(res => {
     const shown = names.slice(0, 8), more = names.length - shown.length;
     const m = modal(`<h2>Already in your library</h2><p>${names.length == 1 ? 'This PDF is' : 'These PDFs are'} already in your library:</p>
@@ -253,16 +258,19 @@ async function deleteSong(id){
 /* Returns true when the click was for the library. */
 export async function onClick(b, d){
   if('add' in d){ $('#file').click(); return true; }
-  if('sharemenu' in d){
+  if('importmenu' in d){
     b.focus();                                                  // Safari does not focus a button that was tapped: the box and the dialogs after it give focus back to it
-    await menuBox({title: 'Share / Import', items: SHARE_ITEMS, opener: b, run: name => {
-      if(name === 'split') $('#splitFile').click();             // runs inside the tap that chose it: a file chooser needs that
+    await menuBox({title: 'Import', items: IMPORT_ITEMS, opener: b, run: name => {
+      if(name === 'files') $('#file').click();                  // runs inside the tap that chose it: a file chooser needs that
+      else if(name === 'split') $('#splitFile').click();
       else if(name === 'import') $('#shareFile').click();
       else if(name === 'chartupdate') $('#chartUpdateFile').click();
-      else return shareSongs();
+      else if(name === 'paste') return openPaste();
+      else if(name === 'web') return openImportHelp();
     }});
     return true;
   }
+  if('sharelib' in d){ b.focus(); await shareSongs(); return true; }
   if('backupmenu' in d){
     b.focus();
     await menuBox({title: 'Back up / Sync', items: backupItems(), opener: b, run: name => {

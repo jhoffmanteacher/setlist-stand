@@ -317,8 +317,8 @@ async function dialogLoop(ctx){
     await page.click('#tLib');
 
     /* library Share songs (checklist), then the package-saved dialog */
-    const sh = '#view [data-sharemenu]';                                     // Share songs sits in the Share / Import box; the dialogs it opens give focus back to this button
-    const openShareSongs = async () => { await page.focus(sh); await page.keyboard.press('Enter'); await page.locator('.modal.menubox [data-item=share]').click(); };
+    const sh = '#view [data-sharelib]';                                      // the Library's Share songs button; the dialogs it opens give focus back to it
+    const openShareSongs = async () => { await page.focus(sh); await page.keyboard.press('Enter'); };
     await openShareSongs();
     await page.locator('.modal .pick').waitFor();
     await checkDialog(page, 'Share songs dialog');
@@ -626,7 +626,7 @@ async function reorderLoop(ctx){
   } finally { await s.close(); }
 }
 
-/* ---------- (e) the Library's menu boxes (Share / Import now; reused for the others) ---------- */
+/* ---------- (e) the Library's menu boxes (Import now; reused for the others) ---------- */
 /* Any menu box: the heading and the items with their one-line hints are exactly `want`, the tap targets are big, the box
    fits the screen, focus is inside and Tab / Shift+Tab never leave it, Escape and Cancel close it and put the focus back
    on the button that opened it. `sel` finds the menu button, `buttonText` is its text. */
@@ -671,27 +671,38 @@ async function shareMenuLoop(ctx){
       const row1 = await page.locator('#view .bar').first().locator('button').allTextContents();
       assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
       const row2 = await page.locator('#view #libMenus button').allTextContents();
-      assert(row2[0] === 'Share / Import' && await page.locator('#view [data-sharemenu]').count() === 1, `${at}: row 2 holds ${JSON.stringify(row2)}`);
+      assert(row2[0] === 'Import' && row2[1] === 'Share' && await page.locator('#view [data-importmenu]').count() === 1, `${at}: row 2 holds ${JSON.stringify(row2)}`);
       assert(await page.evaluate(() => document.querySelector('#libMenus').previousElementSibling === document.querySelector('#view .bar')), `${at}: row 2 is not right under row 1`);
 
-      await checkMenuBox(page, '#view [data-sharemenu]', 'Share / Import', 'Share / Import', [
+      await checkMenuBox(page, '#view [data-importmenu]', 'Import', 'Import', [
+        ['files', 'PDFs from Files', 'Pick PDF charts on this tablet (the same as Add PDFs)'],
+        ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
+        ['web', 'From a website or another app', 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'],
         ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
         ['import', 'Import a share package', 'Add songs from a file someone sent you'],
-        ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file'],
-        ['share', 'Share songs', 'Pick songs, or send a setlist, as one file']], at);
+        ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file']], at);
       assert(await page.locator('#splitter:not([hidden])').count() === 0 && await page.locator('.modal').count() === 0, `${at}: Cancel started something`);
 
       /* each item starts its own action, and the box is gone */
-      for(const [item, id] of [['split', 'splitFile'], ['import', 'shareFile'], ['chartupdate', 'chartUpdateFile']]){
+      for(const [item, id] of [['files', 'file'], ['split', 'splitFile'], ['import', 'shareFile'], ['chartupdate', 'chartUpdateFile']]){
         const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openShareMenu(page, item)]);
         assert(await fc.element().evaluate(e => e.id) === id, `${at}: ${item} opened the wrong file chooser`);
         await noModal(page);
       }
-      await openShareMenu(page, 'share');
+      await openShareMenu(page, 'paste');
+      await page.locator('.modal.pastebox').waitFor();
+      assert(await page.locator('.modal.menubox').count() === 0, `${at}: the Import box is still open behind Paste chords`);
+      await escapeBack(page, '#view [data-importmenu]', `${at} Paste chords from the box`);
+      await openShareMenu(page, 'web');
+      await page.locator('.modal.importhelp').waitFor();
+      const help = await page.locator('.modal.importhelp').innerText();
+      for(const t of ['Android', 'iPad: chords', 'iPad: PDFs', 'Chords to ChartShark', 'PDF to ChartShark', 'ChartShark Inbox']) assert(help.includes(t), `${at}: the help box lacks "${t}"`);
+      await checkDialog(page, `${at} From a website`);
+      await escapeBack(page, '#view [data-importmenu]', `${at} From a website from the box`);
+      await page.click('#view [data-sharelib]');
       await page.locator('.modal .pick').waitFor();
-      assert(await page.locator('.modal.menubox').count() === 0, `${at}: the Share / Import box is still open behind the Share songs list`);
       assert((await page.locator('.modal [role=dialog] h2').first().textContent()).startsWith('Share songs'), `${at}: Share songs did not open its list`);
-      await escapeBack(page, '#view [data-sharemenu]', `${at} Share songs from the box`);
+      await escapeBack(page, '#view [data-sharelib]', `${at} Share songs`);
     } finally { await s.close(); }
   }
 }
@@ -874,7 +885,7 @@ async function backupMenuLoop(ctx){
 
       /* row 2 holds both menu buttons; the old bottom buttons and the old Drive control are gone */
       const row2 = await page.locator('#view #libMenus button').allTextContents();
-      assert(JSON.stringify(row2) === JSON.stringify(['Share / Import', 'Back up / Sync']), `${at}: row 2 holds ${JSON.stringify(row2)}`);
+      assert(JSON.stringify(row2) === JSON.stringify(['Import', 'Share', 'Back up / Sync']), `${at}: row 2 holds ${JSON.stringify(row2)}`);
       for(const gone of ['[data-backup]', '[data-restore]', '#libDrive', '[data-driveconnect]', '[data-drivedisconnect]', '[data-syncnow]'])
         assert(await page.evaluate(sel => [...document.querySelectorAll('#view ' + sel)].filter(e => !e.closest('#libNudge')).length, gone) === 0, `${at}: the Library still has ${gone}`);
       /* the bottom: Show archived, the backup hint, ONE read-only Drive line, then the status lines; nothing else */
@@ -972,7 +983,7 @@ export const loops = [
   {name: 'hygiene: dialogs trap focus, Escape cancels, focus returns, page behind is inert', run: dialogLoop},
   {name: 'hygiene: gig-date dialogs (New setlist with a date, Gig date, the fill-in) trap focus; Escape and Cancel change nothing; Enter in the name saves', run: gigDialogLoop},
   {name: 'hygiene: download dialogs (Download <name>, Download all, its busy box) trap focus; Escape cancels or stops and downloads nothing', run: downloadDialogLoop},
-  {name: 'hygiene-ui share menu: the Library bar has one Share / Import button; its box lists four items, traps focus, closes on Escape and Cancel, and each item starts its action (also on a portrait tablet)', run: shareMenuLoop},
+  {name: 'hygiene-ui share menu: the Library bar has Import and Share songs buttons; the Import box lists six items, traps focus, closes on Escape and Cancel, and each item starts its action (also on a portrait tablet)', run: shareMenuLoop},
   {name: 'hygiene-ui setlist menu: an open setlist shows Play setlist, Add songs, Add break and More; the box lists Gig date, Download PDF, Share, Duplicate, Rename and Collections with hints, greys Download PDF and Share when empty, traps focus, gives focus back on Escape, Cancel and after Rename or Duplicate, and each item starts its action (also on a portrait tablet)', run: setMenuLoop},
   {name: 'hygiene-ui backup menu: the Library bar has a Back up / Sync button and its bottom only a read-only Drive line; the box lists four items, traps focus, closes on Escape and Cancel, each item starts its action, and the Google Drive box shows not connected, connected and sign-in ended and stays right while open (also on a portrait tablet)', run: backupMenuLoop},
   {name: 'hygiene: setlist rows reorder with arrow keys; tablet CSS (overscroll, touch-action, safe areas)', run: reorderLoop},

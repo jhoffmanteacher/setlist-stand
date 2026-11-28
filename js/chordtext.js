@@ -1,0 +1,224 @@
+/* Chord text (Paste chords): reads chords and words pasted from a web page, and transposes them. No screen, no storage:
+   js/pasteimport.js draws the box and js/chordpdf.js makes the PDF from what this file returns.
+
+   What it reads (the three ways chord sites write a chart):
+   - chord-over-lyric text, as almost every site shows it and as it comes off the page when copied: a line of chords
+     above the line of words they belong to, lined up by column;
+   - ChordPro: chords in square brackets inside the words ("[G]Today is [D]gonna be"), and {title: }, {artist: },
+     {key: }, {comment: } and the start/end of chorus lines;
+   - Ultimate Guitar's own markup, [ch]G[/ch] and [tab]...[/tab], if it is in what was pasted.
+   Nothing is fetched: this only sees text the person copied.
+
+   readChart(text) -> {title, artist, key, rows:[{kind, text}]}. kind is 'chords' (a line of chords, columns kept),
+   'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed) or 'blank'.
+   transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at. */
+
+const ROOT = '[A-G](?:#|b|♯|♭)?';
+const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|mi|m|M|°|ø|\\+|-|6/9|/\\d{1,2}|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
+const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\*{0,2})$`);
+/* Tokens that sit on a chord line without being chords: bar lines, repeat marks, "N.C.", "x2", arrows, dots. */
+const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.+|%|\*+|[x×]|[x×]?\d{1,2}[x×]?|[([{]?[x×]\s?\d{1,2}[)\]}]?|\(\d{1,2}[x×]\)|\(?\d{1,2}|times\)?|\(?repeat\)?|N\.?C\.?|\(N\.?C\.?\)|→|-+>|>|\(|\)|\[|\]|,)$/i;
+const LABEL = /^(?!(?:key|tuning|capo|tempo|bpm)\b)[A-Za-z][A-Za-z\-]{1,15}\d?:$/i;   // "Intro:", "Riff:" in front of the chords (never "Key:" or "Tuning:")
+const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
+const SECTION = new RegExp(`^(?:${SECTION_WORDS})\\b[^a-z]{0,12}$`, 'i');
+const TAB = /^\s*[A-Ga-g]?[#b]?\s*[|:][-0-9hpbrsx/\\|~^().*\s]{6,}$/;
+
+/* Strip surrounding brackets or punctuation a chord may wear on a chord line: "(G)", "G,". */
+const bare = t => t.replace(/^[([{|]+/, '').replace(/[)\]},.|]+$/, '');
+export const isChord = t => CHORD.test(t);
+const isChordToken = t => isChord(t) || (bare(t) !== t && bare(t) !== '' && isChord(bare(t)));
+
+/* A line of chords: at least one chord, and nothing else but bar lines and repeat marks (and one label like "Intro:" first). */
+export function isChordLine(line){
+  const toks = line.trim().split(/\s+/).filter(Boolean);
+  if(!toks.length) return false;
+  let chords = 0;
+  for(let i = 0; i < toks.length; i++){
+    const t = toks[i];
+    if(isChordToken(t)) chords++;
+    else if(DECOR.test(t)) continue;
+    else if(i === 0 && LABEL.test(t)) continue;
+    else return false;
+  }
+  return chords > 0;
+}
+
+/* Text as it comes off a web page: tabs to spaces (8 columns), no-break and odd spaces to plain ones, invisible marks out,
+   line ends made one kind, Ultimate Guitar's markup taken off. */
+export function cleanText(text){
+  return String(text ?? '').normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[​-‍⁠﻿­]/g, '')
+    .replace(/[  -   　]/g, ' ')
+    .replace(/\[\/?ch\]/gi, '')
+    .replace(/\[\/?tab\]/gi, '')
+    .split('\n').map(l => {
+      if(!l.includes('\t')) return l.replace(/\s+$/, '');
+      let out = '';
+      for(const c of l) out += c === '\t' ? ' '.repeat(8 - (out.length % 8)) : c;
+      return out.replace(/\s+$/, '');
+    }).join('\n');
+}
+
+/* "[G]Today is [D]gonna be" -> a chord line and a words line, each chord over the letter it was in front of. A chord that
+   would run into the one before it pushes the words along with spaces. Square brackets that hold no chord ("[Chorus]")
+   are left as they are. */
+function splitInline(line){
+  const re = /\[([^\]\s]{1,16})\]/g;
+  let chords = '', words = '', last = 0, m, any = false;
+  while((m = re.exec(line))){
+    if(!isChord(m[1])) continue;
+    any = true;
+    words += line.slice(last, m.index);
+    last = re.lastIndex;
+    if(chords.length && chords.length >= words.length) words += ' '.repeat(chords.length - words.length + 1);
+    chords = chords.padEnd(words.length) + m[1];
+  }
+  if(!any) return null;
+  words += line.slice(last);
+  return [chords, words.replace(/\s+$/, '')];
+}
+
+const DIRECTIVE = /^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i;
+
+export function readChart(text){
+  const out = {title:'', artist:'', key:'', rows:[]};
+  const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:t});
+  for(const raw of cleanText(text).split('\n')){
+    const d = raw.match(DIRECTIVE);
+    if(d){
+      const k = d[1].toLowerCase(), v = (d[2] || '').trim();
+      if(k === 'title' || k === 't'){ if(!out.title) out.title = v; }
+      else if(k === 'artist' || k === 'subtitle' || k === 'st'){ if(!out.artist) out.artist = v; }
+      else if(k === 'key'){ if(!out.key) out.key = v; }
+      else if(k === 'comment' || k === 'c' || k === 'comment_bold' || k === 'cb' || k === 'comment_italic' || k === 'ci'){ if(v) push('section', v); }
+      else if(k === 'start_of_chorus' || k === 'soc') push('section', v || 'Chorus');
+      else if(k === 'start_of_verse' || k === 'sov') push('section', v || 'Verse');
+      else if(k === 'start_of_bridge' || k === 'sob') push('section', v || 'Bridge');
+      continue;                                                  // other directives (end of chorus, capo, tempo...) print nothing
+    }
+    const line = raw.replace(/\s+$/, '');
+    if(!line.trim()){ push('blank'); continue; }
+    if(/^\s*\[[^\]]+\]\s*$/.test(line) && !isChord(line.trim().slice(1, -1))){ push('section', line.trim()); continue; }
+    if(TAB.test(line)){ push('tab', line); continue; }
+    const km = line.match(/^\s*key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)\s*$/i);
+    if(km){ if(!out.key) out.key = km[1]; continue; }        // "Key: Em": the heading says the key (moved, when it is)
+    if(isChordLine(line)){ push('chords', line); continue; }
+    if(SECTION.test(line.trim()) || /^\s*[A-Za-z][A-Za-z\- ]{1,20}\d?:\s*$/.test(line) && SECTION.test(line.trim().replace(/:$/, ''))){ push('section', line.trim()); continue; }
+    const two = line.includes('[') ? splitInline(line) : null;
+    if(two){ if(two[0].trim()) push('chords', two[0]); if(two[1].trim()) push('words', two[1]); continue; }
+    push('words', line);
+  }
+  /* blank lines at the start and the end, and runs of more than two, say nothing */
+  while(rows.length && rows[0].kind === 'blank') rows.shift();
+  while(rows.length && rows[rows.length - 1].kind === 'blank') rows.pop();
+  out.rows = rows.filter((r, i) => !(r.kind === 'blank' && i > 1 && rows[i - 1].kind === 'blank' && rows[i - 2].kind === 'blank'));
+  if(!out.key) out.key = firstKey(out.rows);
+  out.key = normKey(out.key);
+  return out;
+}
+
+/* ---------- keys and transposing ---------- */
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const norm = r => r.replace('♯', '#').replace('♭', 'b');
+export const noteIndex = r => { const n = norm(r); const i = SHARPS.indexOf(n); return i >= 0 ? i : FLATS.indexOf(n) >= 0 ? FLATS.indexOf(n) : ({'Cb':11, 'Fb':4, 'E#':5, 'B#':0})[n] ?? -1; };
+/* Keys written with flats (major, then minor): a chord moved into one of these is spelled with flats. F# rather than Gb. */
+const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm']);
+
+/* The key a chart is in: "G", "Em". Its first chord when nothing says. */
+function firstKey(rows){
+  for(const r of rows){
+    if(r.kind !== 'chords') continue;
+    for(const t of r.text.trim().split(/\s+/)){
+      const m = bare(t).match(CHORD);
+      if(m) return m[1] + (/^m(?!aj)|^min/.test(m[2]) ? 'm' : '');
+    }
+  }
+  return '';
+}
+function normKey(k){
+  const m = String(k || '').trim().match(/^([A-G](?:#|b|♯|♭)?)\s*(m|min|minor)?(?![A-Za-z0-9])/i);
+  if(!m) return '';
+  const root = m[1][0].toUpperCase() + norm(m[1].slice(1));
+  return noteIndex(root) < 0 ? '' : root + (m[2] ? 'm' : '');
+}
+
+/* The key `steps` semitones away, spelled the usual way ("Bb", not "A#"; "F#m" and "C#m", not flats). */
+export function moveKey(key, steps){
+  const k = normKey(key); if(!k) return '';
+  if(steps % 12 === 0) return k;                                 // not moved: the chart's own spelling
+  const minor = k.endsWith('m'), i = noteIndex(minor ? k.slice(0, -1) : k), j = ((i + steps) % 12 + 12) % 12;
+  const sharp = SHARPS[j] + (minor ? 'm' : ''), flat = FLATS[j] + (minor ? 'm' : '');
+  if(sharp === flat) return sharp;
+  if(FLAT_KEYS.has(flat)) return flat;
+  return sharp;                                                  // F#, and the minor keys C#m, F#m, G#m
+}
+/* Whether chords moved by `steps` from `key` are written with flats. With no key: flats when the first chord lands on one. */
+export function useFlats(key, steps){
+  const to = moveKey(key, steps);
+  if(to) return FLAT_KEYS.has(to) || to.includes('b');
+  return false;
+}
+
+const moveNote = (r, steps, flats) => { const i = noteIndex(r); return i < 0 ? r : (flats ? FLATS : SHARPS)[((i + steps) % 12 + 12) % 12]; };
+export function moveChord(t, steps, flats){
+  if(!steps) return t;
+  const pre = t.match(/^[([{|]*/)[0], post = t.slice(pre.length).match(/[)\]},.|]*$/)[0];
+  const core = t.slice(pre.length, t.length - post.length), m = core.match(CHORD);
+  if(!m) return t;
+  return pre + moveNote(m[1], steps, flats) + m[2] + (m[3] ? '/' + moveNote(m[3], steps, flats) : '') + (m[4] || '') + post;
+}
+
+/* One chord line moved: each token keeps the column it started at when there is room, else it follows the one before it
+   after one space (a chord that got longer pushes the next one along; it never touches it). */
+export function moveChordLine(line, steps, flats){
+  if(!steps) return line;
+  let out = '';
+  for(const m of line.matchAll(/\S+/g)){
+    const t = isChordToken(m[0]) ? moveChord(m[0], steps, flats) : m[0];
+    if(out.length < m.index) out = out.padEnd(m.index);
+    else if(out.length) out += ' ';
+    out += t;
+  }
+  return out;
+}
+
+export function transposeRows(rows, steps, flats){
+  return rows.map(r => r.kind === 'chords' ? {kind:'chords', text:moveChordLine(r.text, steps, flats)} : r);
+}
+
+/* ---------- a name from what came with the text ---------- */
+/* A web page's title, as a browser shares it: "WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com", "Wonderwall Chords - Oasis |
+   E-Chords". Gives {song, artist}; the site's name and words like "chords" or "tab" are taken off. Nothing is guessed from
+   the chart itself. */
+export function nameFromTitle(title){
+  let t = String(title ?? '').replace(/\s+/g, ' ').trim();
+  if(!t) return {song:'', artist:''};
+  t = t.replace(/\s*[@|]\s*[^@|]*$/, '').replace(/\s+-\s+[^-]*(?:\.com|\.net|\.org|guitar|chords?)\s*$/i, '');
+  const KIND = /\s*\b(?:(?:ukulele|uke|guitar|bass|piano)\s+)?(?:chords?|tabs?|tablature|lyrics?)\b\s*|\s*\(ver(?:sion)?\s*\d+\)\s*/ig;
+  let song = t, artist = '';
+  /* the "by" after "chords" or "tab" first ("Stand By Me Chords by Ben E. King", "Brother Chords by Murder By Death"), else the first "by" */
+  const by = t.match(/^(.*?\b(?:chords?|tabs?|tablature|lyrics?)\b(?:\s*\(ver[^)]*\))?)\s+by\s+(.+)$/i) || t.match(/^(.*?)\s+by\s+(.+)$/i);
+  if(by){ song = by[1]; artist = by[2]; }
+  else{
+    const dash = t.lastIndexOf(' - ');
+    if(dash > 0){ song = t.slice(0, dash); artist = t.slice(dash + 3); }
+  }
+  song = song.replace(KIND, ' ').replace(/\s+/g, ' ').trim();
+  artist = artist.replace(KIND, ' ').replace(/\s+/g, ' ').trim();
+  if(!song && artist){ song = artist; artist = ''; }
+  const fix = s => s && s === s.toUpperCase() && /[A-Z]{2}/.test(s) ? s.toLowerCase().replace(/(^|[\s(-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : s;
+  return {song:fix(song), artist:fix(artist)};
+}
+
+/* What a browser shares alongside a selection: quotes round it and the page's address on the last line are not the chart. */
+export function sharedText(text){
+  let t = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+  const lines = t.split('\n');
+  if(lines.length && /^\s*https?:\/\/\S+\s*$/.test(lines[lines.length - 1])) lines.pop();
+  t = lines.join('\n').trim();
+  const q = t.match(/^["“]([\s\S]*)["”]$/);
+  return q ? q[1] : t;
+}
+export const isOnlyAddress = text => /^\s*https?:\/\/\S+\s*$/.test(String(text ?? ''));

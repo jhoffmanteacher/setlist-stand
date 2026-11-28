@@ -5,7 +5,7 @@
  *   any precached file changes: `node tools/checks.mjs --bump`).
  * - A new worker waits until the page posts 'skip-waiting' (no auto-update
  *   mid-gig); activate then removes old setlist-stand-* caches.
- * - Fetch: same-origin GET only. A stored answer is used ONLY for a file in PRECACHE whose stored bytes have the SHA-256
+ * - Fetch: same-origin GET only (and the share target's POST, below). A stored answer is used ONLY for a file in PRECACHE whose stored bytes have the SHA-256
  *   written in HASHES below (checked on every use, nothing remembered), and it is sent as a NEW response made from those
  *   bytes with this file's own Content-Type: no header of the stored entry is passed on. Anything else (a path not in
  *   PRECACHE, a stored entry that fails, a miss) goes to the network and is NOT stored; navigations then fall back to the
@@ -16,9 +16,12 @@
  *   server still has this same VERSION (another site may have wiped or changed them).
  * - A stored file that fails the check is deleted and named to the page ('ss-bad-file'; js/main.js writes one quiet line
  *   in the Problem log).
+ * - Share target (manifest.webmanifest `share_target`; Android shares a page, text or files "to ChartShark"): the one POST
+ *   handled here. The form is put in its own cache, INBOX (data only: never served to a fetch, never run), and the
+ *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-11-28-1';
+const VERSION = '2026-11-28-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -83,6 +86,11 @@ const PRECACHE = [
   'js/deleteops.js',
   'js/errors.js',
   'js/boot.js',
+  'js/chordtext.js',
+  'js/chordpdf.js',
+  'js/pasteimport.js',
+  'js/sharein.js',
+  'js/importhelp.js',
   'js/main.js',
   'vendor/pdf.min.js',
   'vendor/pdf.worker.min.js',
@@ -104,7 +112,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': 'a8ca1c4cfb69060ad7dd00fcdfc89b8618b2c84121cf9220fc1549ea2e1ed289',
-  'css/app.css': 'b2560a018512d2eb4b3907dc94c9eb8ced989a40bc48d46e4806398ba07da4fc',
+  'css/app.css': '8efa4f0595041830587a7c66672881e2d1369a3848a47fd9af47de74e90ee135',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -116,7 +124,9 @@ const HASHES = {
   'js/backup.js': '0e4b842385c321e225893531c8013a3c44b9af700bb9498ee1dbf7d695a813b7',
   'js/boot.js': 'e41f709777a3ebae56f696518c4888fa0df1375d0832d2aed75384fd3e35f1e1',
   'js/chartfile.js': 'cf4161021caf3b43a9812c65482f0aeb0747215abee0209bb44df85da5277e6b',
-  'js/chartupdate.js': '7db054ba665254e72f66a004786116806f728390e1fab7f97630db1f7abf5f93',
+  'js/chartupdate.js': '1219ea89eea47d8a69ab442758fec59df1a33caf2dd03f8d73de50cc273739b4',
+  'js/chordpdf.js': '325c569a8e8d901ee8437f431a98e5146cbdf0ead7879a99d9f97ca0a9013402',
+  'js/chordtext.js': 'de38ea42dd2c7a0c17859e1de525479ea304483a79c5feb259c426f43be03a1b',
   'js/collections.js': '3d7200eedf226f5df308c3cbcd853364a89341ebfc973340c828985477b659d1',
   'js/copysong.js': '857d399e9d196f58a3766c531a9699c7dfcc39ec8c427deba285913a0fd0a980',
   'js/crop.js': 'dde2dc13e3d235f84371e2fed496fd1504fc62965257cdbbcd8b78c137af8426',
@@ -131,15 +141,17 @@ const HASHES = {
   'js/gigdate.js': '1b95c203e30c661ca6b9ff5e8b844249b66f63097d335092c014bb80762dff9b',
   'js/gigui.js': 'fc3c11f3aa50020c98a37ab045174991e74507e2ec8c63171da02d5160235b8e',
   'js/googleauth.js': '80b649fd4ab750f8c2ca645f48c9e025122d39a8f5e54a7557d2e284a22684d1',
+  'js/importhelp.js': 'feab1b73d77183bd6965734d712f10ed380fb16bd6f828652effe105370c600d',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
-  'js/library.js': '940c36173198763549ebf80efc994856a729262c4a13add24e3e28c6f87689fc',
-  'js/main.js': '008cf3890d356e6389429b0f33a0ae93be2dfac39a5212565d01e2337ecc3c3f',
-  'js/menubox.js': 'cd13f0277cc0e8c583dc899b0dd0028a68662c0e9c7bf0ada0c8f372c0e84f51',
+  'js/library.js': '69311e3e9b3806c41bfbf1a97648a244f425f67e8639485263874cabce10ecf3',
+  'js/main.js': '254f581d03ad7c1e2e31c84e21cda3984c9c3389bd02eefefd305a75450b22a4',
+  'js/menubox.js': '5305d845fda8119a31724224241ec3ead8d37ad5817828bb7f0ef5e180e62cc5',
   'js/names.js': '1913f3a67efaace7a8b7502b404b652469883b12060d823df405be87ce0e11bd',
   'js/newversion.js': '75187c37c570b3e9d2218920a77481d9caad8c5e47d91136ae54c35cb109daac',
   'js/nudge.js': '4ddff5db637953081e764fdabf424294de67947775ce90c803dd23d505b9af59',
   'js/pagecache.js': 'd8ca855e0fef91f0c943ca50402fcbbe6f53e1505df5d4749f351ba36582f8fd',
+  'js/pasteimport.js': '8bccb14d53cf1ce384d8624231b53650ebec7d63ac5e451cce677174b7a81135',
   'js/prerender.js': 'f28d47f2eab8115f585b9f892d9bfc3bd1ac7ffa3b0f7d93c5ca11fee71e4651',
   'js/print.js': 'b27b90e8eb235ab3f93f483cbf3cb02d00250ce96b51f22ec593783c39a0a42b',
   'js/readycheck.js': 'fcc18c45c419fef68bb7db4e2ec84568b6243f0d2969c0b715b32ee39a30b356',
@@ -150,12 +162,13 @@ const HASHES = {
   'js/setlisttext.js': '39d397f07bc18817d7b100e0a162ff845e9cf65f5e091077c8f73542b2236093',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',
   'js/shareimport.js': '9a29c19f041cbaf18f31d4b743d80ef2e776587c6f2082dbe6f896ca4d167fa3',
+  'js/sharein.js': '862ec131a80f7ce31cc2d6847a300e85789cc9a0f68b9aa0402e50460d4289cf',
   'js/sharepack.js': 'f73896e4e6dcbe98b02531818828ebf009e78ca6ed4a351a0798daae809ad46f',
   'js/songjump.js': 'efb9350ac38b9d9863f737a3fb6f1cd0604b3cf933fb847453b58b15ce07d012',
   'js/songlist.js': '0b7d22a612618f60a708af3e6d9283c9aceac2ffeeeafdc4000d315deb6128fe',
   'js/songpdf.js': '320e85d0afed38e7093678bc8beec875b3186be1ee3eed4f1205190d2ae68462',
   'js/songsets.js': '34d913b7bfaf4c7715e4843b28ae2c4147c395092c6f074911d5a7424fe02532',
-  'js/split.js': 'dc47ae476e428233cc83039717bbff3893223f06eb10c86a04b11734ec0063f6',
+  'js/split.js': 'a36e88f626a22db224c55b237b4732247b7d9ab1d6adf56c60860051f6828c9e',
   'js/store.js': 'fbf3343ca1d62739843dbabbc9cda17203720113f533720b90bf6532ab625942',
   'js/sync.js': '458b059593fe7f5682173be8fcd4334619148d428c5c67733fe0721bcf328b9b',
   'js/syncapply.js': '6a96913e71747fcf9ed08779a4ee7225f2cf33fd84acff970d774959aed14b17',
@@ -168,7 +181,7 @@ const HASHES = {
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
   'js/viewer.js': 'e3018119c180d8650750af007ef807752dedcf803f971d4bf8762bd3155f8eb4',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
-  'manifest.webmanifest': '12cfcdf2a9e790df8dc729d4e7976ed47538d3b3bbff7503ae713eb32eb3fdde',
+  'manifest.webmanifest': '3a0be1acf5af2069de281099192bce14f2f04fc2fb56c86b331a1bed441e45d1',
   'vendor/fonts/barlow-400.ttf': 'a35caa4687f434d66453c1fe423d7074cfa9fd7ab80c19b0780f3862887d2fc9',
   'vendor/fonts/barlow-500.ttf': '91c841fdfa8e7b94ffedbb983a363947ba6ed720f3bbf0c71d48b618053655bc',
   'vendor/fonts/barlow-600.ttf': 'c15439e7a03af5714282ec1780ff7b0214ec6a7db96300b54928dbcd2569ca0c',
@@ -364,10 +377,42 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+/* ---------- share target ---------- */
+const INBOX = 'ss-share-inbox';         // not a setlist-stand-* name: activate's clean-up and the file check leave it alone
+const SHARE_PATH = new URL('share-target', self.registration.scope).pathname;
+const SHARE_LIMITS = { files: 20, bytes: 300e6, text: 1e6 };
+const inboxUrl = (name) => new URL('ss-inbox/' + name, self.registration.scope).href;
+/* Takes what was shared, keeps it in INBOX and sends the app to ./?shared=1. Only the newest share is kept. A file past the
+   limits is left out and counted; anything that goes wrong sends ./?shared=failed (the app says so plainly). */
+async function takeShare(req) {
+  const back = (q) => Response.redirect(new URL('./?shared=' + q, self.registration.scope).href, 303);
+  try {
+    const form = await req.formData();
+    const text = (k) => { const v = form.get(k); return typeof v === 'string' ? v.slice(0, SHARE_LIMITS.text) : ''; };
+    await caches.delete(INBOX);
+    const cache = await caches.open(INBOX);
+    const meta = { title: text('title'), text: text('text'), url: text('url'), files: [], left: 0 };
+    let total = 0;
+    for (const f of form.getAll('files')) {
+      if (!f || typeof f === 'string' || !f.size) continue;
+      if (meta.files.length >= SHARE_LIMITS.files || total + f.size > SHARE_LIMITS.bytes) { meta.left++; continue; }
+      total += f.size;
+      await cache.put(inboxUrl('file-' + meta.files.length), new Response(f, { headers: { 'Content-Type': 'application/octet-stream' } }));
+      meta.files.push({ name: String(f.name || '').slice(0, 200), type: String(f.type || '').slice(0, 100) });
+    }
+    await cache.put(inboxUrl('meta'), new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } }));
+    return back('1');
+  } catch (err) {
+    await caches.delete(INBOX).catch(() => {});
+    return back('failed');
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   if (new URL(req.url).origin !== self.location.origin) return;
+  if (req.method === 'POST' && new URL(req.url).pathname === SHARE_PATH) { event.respondWith(takeShare(req)); return; }
+  if (req.method !== 'GET') return;
 
   event.respondWith((async () => {
     const key = fileKey(req.url);

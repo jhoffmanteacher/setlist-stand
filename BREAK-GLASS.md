@@ -39,10 +39,11 @@ The kill switch (`tools/kill-switch/kill-sw.js`) replaces the offline copy with 
 What each tablet does:
 - The browser checks `sw.js` the next time the app is opened (or reloaded). Allow up to ~10 minutes for Pages,
   then one open of the app.
-- The kill switch deletes the app's offline copy and takes over. An open tab reloads ONCE by itself (that
+- The kill switch deletes the app's offline copy (and anything shared to the app from Android that was not opened yet) and takes over. An open tab reloads ONCE by itself (that
   part is done by `js/boot.js`: if the broken update stopped it too, the tab does not reload; reload the page
   once by hand and it is the plain online app). A song that was open comes back on the same page.
 - Nothing the musician saved is touched: songs, PDFs, setlists, markings and notes stay on the tablet.
+- While it is armed, Share → ChartShark on Android does not work (it shows an error page from GitHub). Copy and Import → Paste chords, and Add PDFs, still work.
 - While it is armed the app needs the internet. It will NOT open offline. Do not go to a gig without Wi-Fi
   or data while it is armed: fix the real problem first and go back (below).
 

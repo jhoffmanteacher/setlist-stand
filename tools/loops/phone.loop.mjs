@@ -175,9 +175,13 @@ const SCREENS = [
     last: 'fieldset.checks input[type=checkbox]', lastOk: async (p, was) => (await topModal(p).locator('fieldset.checks input').last().isChecked()) !== was, lastWhy: 'the last collection box did not change'},
   {name: 'Add to setlist', open: async p => { await toLib(p); await p.locator('#libList [data-songmenu="ph-long"]').tap(); await p.locator('[data-item="addset"]').tap(); await p.locator('.modal.addtoset').waitFor(); },
     last: '[data-addset]', lastAct: 'none', lastOk: async () => true},
-  {name: 'Share / Import menu', open: async p => { await toLib(p); await p.locator('[data-sharemenu]').tap(); await p.locator('.modal.menubox').waitFor(); },
-    last: '[data-item="share"]', lastOk: async p => /Share songs/.test(await topModal(p).locator('h2').innerText()), lastWhy: 'Share songs did not open'},
-  {name: 'Share songs', open: async p => { await toLib(p); await menuItem(p, '[data-sharemenu]', 'share'); await p.locator('.modal .pick').waitFor(); },
+  {name: 'Import menu', open: async p => { await toLib(p); await p.locator('[data-importmenu]').tap(); await p.locator('.modal.menubox').waitFor(); },
+    last: '[data-item="paste"]', lastOk: async p => !!(await p.locator('.modal.pastebox').count()), lastWhy: 'Paste chords did not open'},
+  {name: 'Paste chords', open: async p => { await toLib(p); await menuItem(p, '[data-importmenu]', 'paste', '.modal.pastebox'); },
+    last: '[data-size]', lastAct: 'none', lastOk: async () => true},
+  {name: 'From a website or another app', open: async p => { await toLib(p); await menuItem(p, '[data-importmenu]', 'web', '.modal.importhelp'); },
+    last: 'details.howto summary', lastAct: 'none', lastOk: async () => true},
+  {name: 'Share songs', open: async p => { await toLib(p); await p.locator('#view [data-sharelib]').tap(); await p.locator('.modal .pick').waitFor(); },
     last: '.pick label', lastOk: async p => (await topModal(p).locator('.pick input').last().isChecked()), lastWhy: 'the last song did not get ticked'},
   {name: 'Back up / Sync menu', open: async p => { await toLib(p); await p.locator('[data-backupmenu]').tap(); await p.locator('.modal.menubox').waitFor(); },
     last: '[data-item="drive"]', lastOk: async p => !!(await p.locator('.modal.drivebox').count()), lastWhy: 'Google Drive settings did not open'},
@@ -298,7 +302,7 @@ async function runSize(ctx, [W, H], out){
     }
     const rm = await page.evaluate(() => [...document.querySelectorAll('#libList .rowmore')].every(b => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
     rec.ok('Library: every row\'s ⋯ button is inside the screen', rm, 'a ⋯ button is off the screen');
-    const bars = await page.evaluate(() => [...document.querySelectorAll('.top h1, .tabs button, #q, [data-add], [data-sharemenu], [data-backupmenu], .nudge button')].filter(e => e.getBoundingClientRect().width).every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
+    const bars = await page.evaluate(() => [...document.querySelectorAll('.top h1, .tabs button, #q, [data-add], [data-importmenu], [data-sharelib], [data-backupmenu], .nudge button')].filter(e => e.getBoundingClientRect().width).every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
     rec.ok('Library: the header, search, menu buttons and reminder buttons are inside the screen', bars, 'one of them is off the screen');
     const minLetter = {v: 99};
     info.strip = await stripChecks(page, rec, minLetter);
