@@ -1310,6 +1310,13 @@ const FAULTS = [
     loop: 'phone 1 safe area', why: 'a dialog can sit under an iPhone\'s notch or home bar'},
   {id: 'phone-user-agent-sniff', file: 'js/util.js', find: "export function toast(m, {action = '', run = null, ms = 0} = {}){", replace: "export function toast(m, {action = '', run = null, ms = 0} = {}){ const phoneByAgent = /Mobi|Android/.test(navigator.userAgent);",
     loop: 'phone 1 no sniffing', also: ['checks'], why: 'the app decides what a phone is by what the browser calls itself, which an iPad pretending to be a Mac, or a phone asking for the desktop site, defeats'},
+  /* phone 2 (the viewer on a phone, 2026-11-28): no Annotate or Crop on a phone, a turn on the page tucks the top bar away */
+  {id: 'phone-offers-annotate', file: 'js/viewer.js', find: "const noEdit = !!V.brk || V.bad || isPhone();", replace: "const noEdit = !!V.brk || V.bad;",
+    loop: 'phone 2 390x844', why: 'a phone offers Annotate and Crop, which were left out on a phone (Jonathan, 2026-11-23)'},
+  {id: 'phone-bar-stays', file: 'js/viewer.js', find: "const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };", replace: "const tuck = () => {};",
+    loop: 'phone 2 390x844', why: 'on a phone the top bar stays over the chart after every turn'},
+  {id: 'tablet-bar-tucks', file: 'js/viewer.js', find: "const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };", replace: "const tuck = () => { if(!V.annot) viewer.classList.add('hide'); };",
+    loop: 'phone 2 tablet', why: 'a page turn on a tablet hides the top bar mid-gig, which only a phone should do'},
   {id: "review-undo-stays-over-dialog", file: "js/util.js", find: "  if(document.querySelector('#toast .toastact')) hideToast();", replace: "",
     loop: "libreview 1", why: "an Undo button stays on screen above a dialog, and a tap on it writes the setlist the dialog is about to save over"},
   {id: "review-guard-other-tap-keeps-guard", file: "js/util.js", find: "  else guard = null;", replace: "",

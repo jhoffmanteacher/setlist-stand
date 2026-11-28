@@ -15,7 +15,7 @@ An installable web app (PWA) for a teacher and gigging musician who plays PDF ch
 ## Layout
 - `index.html`, `css/app.css`, `manifest.webmanifest`, `icons/`, `vendor/`, `tests/fixtures/` (small text-only PDFs), `docs/` (`DECISIONS.md`, `THIRD-PARTY.md`), `README.md`, `CHANGELOG.md`
 - `js/`, one job per file, named for it:
-  - Core: `util` (dialogs, toasts, pdf.js wrapper), `store` (IndexedDB), `saving` (`commit()`, `once()`), `names`, `importname`, `errors`, `nudge`, `backnav`, `main`
+  - Core: `util` (dialogs, toasts, pdf.js wrapper), `device` (`isPhone()`), `store` (IndexedDB), `saving` (`commit()`, `once()`), `names`, `importname`, `errors`, `nudge`, `backnav`, `main`
   - Library and setlists: `library`, `copysong`, `azstrip`, `collections`, `setlists`, `gigdate`, `gigui`, `setlisttext`, `menubox`
   - Viewer: `viewer`, `pagecache`, `prerender`, `awake`, `ink`, `crop`
   - Output and backup: `print`, `downloadall`, `backup`, `restoreplan`, `restoreask`, `zipread`, `deleteops`

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-28: Charts on a phone
+- On a phone the song screen no longer offers Annotate or Crop (as decided on 2026-11-23; they were still showing). Marks and crops made on a tablet still show on the phone. A tablet, also one in Split View, keeps both.
+- On a phone, turning a page by tapping the edge or swiping tucks the top bar away so it no longer covers the top of the chart; tap the middle of the page to bring it back. A tablet keeps its bar until you tap the middle, as before.
+
 ## 2026-11-27: Backup files are named ChartShark
 - A new backup file is named `ChartShark-backup-<date>-<time>.zip`, from Back up everything and from the weekly copy in Google Drive. Backups made earlier keep their `setlist-stand-backup-...` names and still restore; Drive still tidies them up with the rest.
 

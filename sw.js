@@ -18,7 +18,7 @@
  *   in the Problem log).
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-11-27-2';
+const VERSION = '2026-11-28-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -27,6 +27,7 @@ const PRECACHE = [
   'manifest.webmanifest',
   'css/app.css',
   'js/util.js',
+  'js/device.js',
   'js/store.js',
   'js/library.js',
   'js/newversion.js',
@@ -118,8 +119,9 @@ const HASHES = {
   'js/chartupdate.js': '7db054ba665254e72f66a004786116806f728390e1fab7f97630db1f7abf5f93',
   'js/collections.js': '3d7200eedf226f5df308c3cbcd853364a89341ebfc973340c828985477b659d1',
   'js/copysong.js': '857d399e9d196f58a3766c531a9699c7dfcc39ec8c427deba285913a0fd0a980',
-  'js/crop.js': '3e0fa062cbdd805206bf274f8d907443e4b76707bef4cfb10b7bbacbdd87db46',
+  'js/crop.js': 'dde2dc13e3d235f84371e2fed496fd1504fc62965257cdbbcd8b78c137af8426',
   'js/deleteops.js': '34c31be6a6a25c8a4abe999ea224559392c6a7e3feb6581aa5cee10ab16a080d',
+  'js/device.js': 'f040a45b500dc82aa5d64886368891d481a1a74cdd32b1098cdf658041a94e4d',
   'js/downloadall.js': '67cbf91e957c0c3571b9c458bfe686704837aa133511f4455e782e707c5249fd',
   'js/drive.js': '25261083d1bc431f9865de4f01bc666c7abf88f478f91b01c7568c4d14ba8afd',
   'js/drivebackup.js': '22b243900ef2488cf793cb6bdc3a4a3740f1161021f8c66851cbdd4b1e36276d',
@@ -130,7 +132,7 @@ const HASHES = {
   'js/gigui.js': 'fc3c11f3aa50020c98a37ab045174991e74507e2ec8c63171da02d5160235b8e',
   'js/googleauth.js': '80b649fd4ab750f8c2ca645f48c9e025122d39a8f5e54a7557d2e284a22684d1',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
-  'js/ink.js': 'ace2a4724829be4c34e82a34c76fa67b3e41a1af5194c4abe25e3990b819fb15',
+  'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
   'js/library.js': '940c36173198763549ebf80efc994856a729262c4a13add24e3e28c6f87689fc',
   'js/main.js': '008cf3890d356e6389429b0f33a0ae93be2dfac39a5212565d01e2337ecc3c3f',
   'js/menubox.js': 'cd13f0277cc0e8c583dc899b0dd0028a68662c0e9c7bf0ada0c8f372c0e84f51',
@@ -164,7 +166,7 @@ const HASHES = {
   'js/syncplan.js': '51bd34f6612f3428da13a11669da6a9ffe3bff6e502135c47d4f44bcad51e16d',
   'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
-  'js/viewer.js': '753308ff7ae533f78cc745cdb982ca9f3f89222df628399428e38d9453cff848',
+  'js/viewer.js': 'e3018119c180d8650750af007ef807752dedcf803f971d4bf8762bd3155f8eb4',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'manifest.webmanifest': '12cfcdf2a9e790df8dc729d4e7976ed47538d3b3bbff7503ae713eb32eb3fdde',
   'vendor/fonts/barlow-400.ttf': 'a35caa4687f434d66453c1fe423d7074cfa9fd7ab80c19b0780f3862887d2fc9',
