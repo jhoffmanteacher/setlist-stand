@@ -124,7 +124,7 @@ async function deleteColl(id){
   const c = state.colls.find(x => x.id === id);
   const wasDefault = getDefault() === id;
   try{
-    if(!await once('coll' + (++writes), async () => { const ops = await deleteOps('coll', id); await track(`Delete collection ${cutC(c ? c.name : '')}`, keysOf(ops), () => putAll(ops), {onUndo:() => { if(wasDefault) setDefault(id); }}); return true; })) return false;     // another save was running: nothing was done
+    if(!await once('coll' + (++writes), async () => { const ops = await deleteOps('coll', id); await track(`Delete collection ${cutC(c ? c.name : '')}`, keysOf(ops), () => putAll(ops), {onUndo:() => { if(wasDefault && !getDefault()) setDefault(id); }}); return true; })) return false;     // another save was running: nothing was done
   }
   catch(err){ toast(explainError(err, 'Could not delete the collection. Nothing was changed.')); return false; }
   if(wasDefault) setDefault(null);

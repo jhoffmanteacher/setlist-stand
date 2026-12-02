@@ -41,7 +41,11 @@ async function readKeys(keys){
       continue;
     }
     let value = await get(k.store, k.key);
-    if(k.store === 'files' && value) value = {buf:await value.arrayBuffer(), type:value.type || 'application/pdf'};
+    if(k.store === 'files' && value){
+      /* a stored PDF that cannot be read must never stop the change (Delete is how a broken chart goes): that change is just not undoable */
+      try{ value = {buf:await value.arrayBuffer(), type:value.type || 'application/pdf'}; }
+      catch(e){ out.unreadable = true; value = null; }
+    }
     add(k.store, k.key, value);
   }
   return out;
@@ -49,11 +53,19 @@ async function readKeys(keys){
 const uOf = v => v && typeof v === 'object' && !(v.buf) && Number.isFinite(Number(v.updated)) && v.updated != null ? Number(v.updated) : null;
 
 /* Runs write() (which must throw when the save fails) and, when it went through, keeps an Undo step called `label`.
-   Use it INSIDE commit()'s write function (js/saving.js), so it runs under the same once() as the change itself. */
+   While any tracked change is saving (`pending`), Undo waits or refuses: some changes run under commit() only, not once(). */
 /* `onUndo` (optional) runs after the step was undone (a per-tablet setting the change cleared, e.g. the default collection). */
+let pending = 0;
 export async function track(label, keys, write, {onUndo} = {}){
-  const before = await readKeys(keys);
+  pending++;
+  try{ return await trackNow(label, keys, write, onUndo); } finally { pending--; }
+}
+async function trackNow(label, keys, write, onUndo){
+  let before;
+  try{ before = await readKeys(keys); }
+  catch(e){ before = null; }                   // a read that fails never stops the change: it is just not undoable
   const r = await write();
+  if(!before || before.unreadable){ clearUndo(); return r; }    // not undoable, and Undo must not jump over it to an older change
   /* the pages a song had are put back even though the write removed them: their keys came from the reads above */
   const entries = [];
   for(const b of before){
@@ -71,7 +83,7 @@ function undoOps(step){
   for(const e of step.entries){
     const b = e.before;
     if(e.store === 'files'){
-      if(b) ops.push({store:'files', key:e.key, value:new Blob([b.buf.slice(0)], {type:b.type})});
+      if(b) ops.push({store:'files', key:e.key, value:new Blob([b.buf], {type:b.type})});
       else if(e.hadAfter) ops.push({store:'files', key:e.key, delete:true});
       continue;
     }
@@ -83,7 +95,8 @@ function undoOps(step){
       continue;
     }
     const over = {updated:Math.max(uOf(b) || 0, e.afterU || 0)};        // the new time beats both the version undone and the one put back
-    if(b) ops.push({store:e.store, key:e.key, value:{...b, updated:Math.min(MAX_U, stamp(over))}, ...guard});
+    /* a hash filled in since (ensureHashes, which leaves `updated` alone) is kept */
+    if(b) ops.push({store:e.store, key:e.key, value:{...b, ...(e.store === 'songs' && !b.hash && e.hash ? {hash:e.hash} : {}), updated:Math.min(MAX_U, stamp(over))}, ...guard});
     else if(e.hadAfter) ops.push({store:e.store, key:e.key, value:{id:e.key, deleted:true, updated:Math.min(MAX_U, stamp(over))}, ...guard});
   }
   return ops;
@@ -93,10 +106,10 @@ function undoOps(step){
    The button's tap is one once('undo'): a double tap undoes ONE change (there is no Redo), and a tap while another save is still
    running does nothing. The toast's Undo (with `id`) waits for a save still running (a drag that ended a moment ago) instead. */
 export async function undo(id){
-  if(!id){ await once('undo', () => run()); return; }
+  if(!id){ if(pending){ toast('Still saving the last change. Try Undo again in a moment.'); return; } await once('undo', () => run()); return; }
   for(let i = 0; i < 20; i++){                 // another save still running (a drag that ended a moment ago): wait for it rather than drop the Undo
     let ran = false;
-    await once('undo' + (++tries), () => { ran = true; return run(id); });
+    if(!pending) await once('undo' + (++tries), () => { ran = true; return run(id); });
     if(ran) return;
     await new Promise(r => setTimeout(r, 150));
   }
@@ -104,7 +117,9 @@ export async function undo(id){
 }
 async function run(id){
   const step = steps[steps.length - 1];
+  if(id && !steps.some(x => x.id === id)){ toast('That was already undone, or can no longer be undone.'); return false; }
   if(!step || (id && step.id !== id)){ toast(step ? 'Something else changed since. Use the Undo button to step back one change at a time.' : 'Nothing to undo.'); return false; }
+  for(const e of step.entries) if(e.store === 'songs' && e.before && !e.before.hash){ const cur = await get('songs', e.key); e.hash = cur && !cur.deleted && cur.hash; }
   const ops = undoOps(step);
   /* A song the change MADE (Copy song) goes back to a deletion marker, and its marks with it: refuse when it has marks the step does not
      know (drawn on the copy since), so an Undo never throws away new work. Delete the copy from the Library instead (two taps). */

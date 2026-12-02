@@ -5,7 +5,8 @@
  *          name it had, every write stamped newer than the one it undoes; the button is greyed with nothing to undo and names what it
  *          would undo; Delete setlist undone brings it back whole.
  *  undo 2  Delete song undone: the song record (every field but `updated`), its PDF bytes, its marks page and its places in BOTH setlists
- *          come back; Copy song undone leaves a deletion marker, no PDF and no marks for the copy, the original untouched.
+ *          come back; Copy song undone leaves a deletion marker, no PDF and no marks for the copy, the original untouched, and is refused
+ *          when the copy has marks drawn since; a PDF that cannot be read never stops Delete song (that Delete is just not undoable).
  *  undo 3  A setlist changed elsewhere after an edit (another tab): Undo writes nothing and says so, and the step goes; a restore and a
  *          reload empty the list (an Undo never reaches back past them).
  */
@@ -160,6 +161,12 @@ async function loopSong(ctx){
     const after = await idbAll(page, 'songs'), fh = await fileHashes(page);
     assert(after[copy2].deleted && !fh[copy2] && !(await idbAll(page, 'ink'))[copy2 + ':1'], 'the copy is still there: ' + JSON.stringify(after[copy2]));
     assert(JSON.stringify(after.ub) === JSON.stringify(songs0.ub) && fh.ub === files0.ub, 'the original changed');
+    /* a stored PDF that cannot be read never stops Delete: the song goes, and that Delete is simply not undoable */
+    await page.evaluate(() => { const ab = Blob.prototype.arrayBuffer; window.__ab = ab; Blob.prototype.arrayBuffer = function(){ return Promise.reject(new DOMException('unreadable (test)', 'NotReadableError')); }; });
+    await songDelete(page, 'uc'); await sleep(450);
+    await page.evaluate(() => { Blob.prototype.arrayBuffer = window.__ab; });
+    assert((await idbAll(page, 'songs')).uc.deleted, 'an unreadable PDF stopped Delete song');
+    assert(await undoBtn(page).isDisabled(), 'a Delete that cannot be undone left an older step on top');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }

@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-02-3';
+const VERSION = '2026-12-02-4';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -128,7 +128,7 @@ const HASHES = {
   'js/chartupdate.js': 'c338403d5ff00ac5e8c5d2ebcf86f28b5a673164c7966578b1d80062ef984476',
   'js/chordpdf.js': '325c569a8e8d901ee8437f431a98e5146cbdf0ead7879a99d9f97ca0a9013402',
   'js/chordtext.js': 'de38ea42dd2c7a0c17859e1de525479ea304483a79c5feb259c426f43be03a1b',
-  'js/collections.js': '090d398991ca9c62d4a09138045509ad0a231c250589d1a5edc2ccd97badeeb0',
+  'js/collections.js': 'a298e660979c2ff4f4ef26871110d76514c18e7343741880f7cb4cd648a1d34e',
   'js/copysong.js': '5783e04aa3bd130acd64c6ec1529358cc9ff43432c87b65e49cd37064395828f',
   'js/crop.js': 'facb18e9daa60e60511ec7206d3a7ed7181aa75a6535c139b3cc23bbe2a78287',
   'js/deleteops.js': '34c31be6a6a25c8a4abe999ea224559392c6a7e3feb6581aa5cee10ab16a080d',
@@ -179,7 +179,7 @@ const HASHES = {
   'js/syncmerge.js': '318a65f8882358cce4960500264cfa7e4ed8b706f30ac04a59896ff87536a78a',
   'js/syncplan.js': '51bd34f6612f3428da13a11669da6a9ffe3bff6e502135c47d4f44bcad51e16d',
   'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
-  'js/undo.js': 'e1733afd5fb09a1ec5a8e992f74df4d0a45dbdec91ecdca1815edc080ad2e62d',
+  'js/undo.js': 'a0ee0ce442cea589eea727a021982a7f52febda94d31d7f10aeca7552dc39f35',
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
   'js/viewer.js': 'e3018119c180d8650750af007ef807752dedcf803f971d4bf8762bd3155f8eb4',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
