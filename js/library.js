@@ -20,13 +20,14 @@ import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, appl
 import {askDelete, addToSetlist} from './songsets.js';
 import {tonightHtml} from './gigui.js';
 import {readyLineHtml} from './readycheck.js';
+import {track, keysOf, undoButtonHtml} from './undo.js';
 
 let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
 
 /* Row 2 of the Library's top: one button for each menu. A new menu is one more button here and one more case in onClick(). */
 function menusRowHtml(){
-  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
+  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button>' + undoButtonHtml() + '</div>';
 }
 /* Import (Jonathan, 2026-11-28: every way in, in one menu). Share songs is its own button beside it. */
 const IMPORT_ITEMS = [
@@ -230,16 +231,17 @@ function askNewVersion(name, s, keeps){
   });
 }
 
+const cutLabel = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 /* A song needs a title: Save with the Title emptied keeps the box open and says so (nothing else typed is lost). */
 async function editSong(id){
   const s = songById(id); if(!s) return;
   const r = await form('Edit song', [{key:'song', label:'Title', value:s.song}, {key:'artist', label:'Artist', value:s.artist}, {key:'version', label:'Version', value:s.version}],
     {label:'Collections', options:collOptions(s)}, v => v.song ? null : ['song', 'A song needs a title.']);
-  if(r && r.song) await commit(() => saveSong({...s, song:cutName(r.song), artist:cutName(r.artist), version:cutName(r.version), colls:applyTicks(s, r.checks)}), 'Could not save the song. Nothing was changed.');
+  if(r && r.song) await commit(() => track(`Edit ${cutLabel(s.title)}`, [{store:'songs', key:id}], () => saveSong({...s, song:cutName(r.song), artist:cutName(r.artist), version:cutName(r.version), colls:applyTicks(s, r.checks)})), 'Could not save the song. Nothing was changed.');
 }
 async function setArchived(id, on){
   const s = songById(id); if(!s) return;
-  await commit(() => saveSong({...s, archived:on}), 'Could not save that. Nothing was changed.');
+  await commit(() => track(`${on ? 'Archive' : 'Unarchive'} ${cutLabel(s.title)}`, [{store:'songs', key:id}], () => saveSong({...s, archived:on})), 'Could not save that. Nothing was changed.');
 }
 /* Delete is the menu item and then the question (js/songsets.js askDelete: the two taps the "Never" list asks for; it names the setlists
    the song is in and offers Archive instead). Cancel changes nothing. */
@@ -250,7 +252,7 @@ async function deleteSong(id){
   if(a !== 'del') return;
   /* One transaction: the PDF and ink go, the song becomes a deletion marker and the setlists that had it are updated (js/deleteops.js,
      shared with sync's "Delete here"; each record gets a time later than its own last one, so the deletion beats what it was made from). */
-  try{ await putAll(await deleteOps('song', id)); }       // a read that fails is said plainly too, and nothing is written
+  try{ const ops = await deleteOps('song', id); await track(`Delete ${cutLabel(s.title)}`, keysOf(ops), () => putAll(ops)); }       // a read that fails is said plainly too, and nothing is written; Undo brings back the song, its PDF, its marks and its setlist places (js/undo.js)
   catch(err){ toast(explainError(err)); }
   await load(); hooks.render();
 }

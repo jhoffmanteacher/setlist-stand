@@ -16,6 +16,7 @@ import {takeReturn} from './googleauth.js';
 import {driveClick, announceSignIn, driveSetUp} from './syncui.js';
 import {onClick as collClick, initShown} from './collections.js';
 import {takeShared, handleShared} from './sharein.js';
+import {undo} from './undo.js';
 
 /* FIRST, before anything else runs: if the page has just come back from Google's sign-in, read the answer and take the
    `#` part (it holds the token) off the address. Nothing else in the app reads the address. */
@@ -75,6 +76,7 @@ $('#restoreFile').onchange = async e => { if(!ready){ e.target.value = ''; retur
 $('#view').addEventListener('click', async e => {
   const b = e.target.closest('button'); if(!b) return;
   const d = b.dataset;
+  if('undo' in d) return undo();                     // the Undo button on the Library and Setlists screens (js/undo.js)
   if('backupnow' in d) return backupNow(b);          // the reminder's Back up now (the Library's Back up / Sync menu is js/library.js)
   if(await driveClick(b, d)) return;
   if(await collClick(b, d)) return;

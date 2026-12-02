@@ -12,6 +12,7 @@ import {menuBox} from './menubox.js';
 import {chooseTextFile} from './setlisttext.js';
 import {commit, once} from './saving.js';
 import {readyCheck} from './readycheck.js';
+import {track, undo, lastStep, undoButtonHtml} from './undo.js';
 
 export let openSet = null;
 export const closeSet = () => { openSet = null; };
@@ -31,7 +32,7 @@ export function renderSetlists(v){
     const items = liveItems(st), n = songCount(st);
     let k = 0;
     v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}<div id="libNudge"></div>
-      <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button></div>
+      <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button>${undoButtonHtml()}</div>
       ${items.length ? `<ul class="list" id="items">${items.map((it, i) => {
         if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Break</span></span><span class="s">Tap to rename</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
         const s = songById(it.id); k++;
@@ -40,7 +41,7 @@ export function renderSetlists(v){
       : `<div class="empty"><h2>Empty setlist</h2><p>Tap Add songs to pick charts from your library.</p></div>`}`;
   } else {
     const shownSets = sets.filter(inShown), coll = shownColl();
-    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a text file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button></div><div id="libNudge"></div>` +
+    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a text file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button>${undoButtonHtml()}</div><div id="libNudge"></div>` +
       (shownSets.length ? listHtml(shownSets)
       : coll ? `<div class="empty"><h2>No setlists in ${esc(coll.name)} yet</h2><p>A new setlist joins ${esc(coll.name)} while it is shown.</p></div>`
       : `<div class="empty"><h2>No setlists yet</h2><p>Make one for each gig or rehearsal.</p></div>`);
@@ -91,54 +92,37 @@ const setMenuItems = (st, n) => [
 
 async function duplicate(st){
   const copy = {id:uid(), name:st.name + ' copy', created:Date.now(), colls:[...(st.colls || [])], items:liveItems(st).map(it => it.type === 'break' ? {...it, id:uid()} : {...it})};
-  await once('dup', () => commit(async () => { await saveSet(copy); openSet = copy.id; }, 'Could not make the copy. Nothing was changed.'));     // openSet only once the copy is stored
+  await once('dup', () => commit(async () => { await track(`Duplicate ${cutT(st.name)}`, [{store:'sets', key:copy.id}], () => saveSet(copy)); openSet = copy.id; }, 'Could not make the copy. Nothing was changed.'));     // openSet only once the copy is stored
 }
-/* An edit of the open setlist's items: a COPY of the record is saved, the screen is drawn again from storage (js/saving.js). */
-const saveItems = (st, next) => commit(() => saveSet({...st, items:next}), 'Could not save the setlist. Nothing was changed.');
+/* An edit of the open setlist's items: a COPY of the record is saved, the screen is drawn again from storage (js/saving.js).
+   Every setlist edit leaves an Undo step named `label` (js/undo.js). */
+const saveSetUndo = (label, next) => track(label, [{store:'sets', key:next.id}], () => saveSet(next));
+const saveItems = (st, next, label) => commit(() => saveSetUndo(label, {...st, items:next}), 'Could not save the setlist. Nothing was changed.');
 
-/* Remove takes the row out at once; the toast then offers Undo for 6 seconds (Jonathan, 2026-11-23), which puts the same item (a song,
-   or a break with its name and id) back at the place it had. Each is ONE write under once(), like every other setlist edit, and a refused
-   save says so and changes nothing. Only the newest Remove can be undone: a second Remove (or any other message) replaces the toast. */
+/* Remove takes the row out at once; the toast then offers Undo for 6 seconds (Jonathan, 2026-11-23), which puts the setlist back as it
+   was before the Remove (the item at its place, a break with its name and id). It is the same step as the Undo button's (js/undo.js), and
+   only while it is still the newest change. Each is ONE write under once(), like every other setlist edit, and a refused save says so
+   and changes nothing. A second Remove (or any other message) replaces the toast. */
 const itemName = it => it.type === 'break' ? `the break \u201c${cutT(it.name)}\u201d` : cutT((songById(it.id) || {}).title || 'the song');
 const cutT = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 async function removeItem(st, k){
   const items = liveItems(st), it = items[k]; if(!it) return;
-  const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k)));
-  if(ok) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undoRemove(st.id, it, k)});
+  const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Removed ${itemName(it)}`));
+  if(ok){ const id = lastStep(); toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); }
 }
-async function undoRemove(setId, it, k){
-  const put = () => {
-    const st = state.sets.find(s => s.id === setId);
-    if(!st){ toast('That setlist is gone, so nothing was put back.'); return true; }
-    if(it.type === 'song' && !songById(it.id)){ toast('That song is no longer in your library, so nothing was put back.'); return true; }
-    const items = liveItems(st);
-    if(it.type === 'break' && items.some(x => x.id === it.id)) return true;          // already back
-    const next = [...items]; next.splice(Math.min(k, items.length), 0, it);
-    return commit(async () => { await saveSet({...st, items:next}); toast(`Put back ${itemName(it)}.`); }, 'Could not put it back. Nothing was changed.');
-  };
-  /* another save still running (a drag that ended a moment ago): wait for it rather than drop the Undo */
-  for(let i = 0; i < 20; i++){
-    let ran = false;
-    await once('undo' + (++undos), () => { ran = true; return put(); });
-    if(ran) return;
-    await new Promise(r => setTimeout(r, 150));
-  }
-  toast('Could not put it back: another change was still being saved. Nothing was changed.');
-}
-let undos = 0;
 
 const menuTitle = st => st.name.length > 40 ? st.name.slice(0, 40) + '\u2026' : st.name;
 async function changeGig(st){
   const r = await gigDialog('Gig date of ' + cut(st.name), st.gig);
   if(r && (r.gig || undefined) !== st.gig){
     const next = {...st}; if(r.gig) next.gig = r.gig; else delete next.gig;
-    await commit(() => saveSet(next), 'Could not save the gig date. Nothing was changed.');
+    await commit(() => saveSetUndo(`Gig date of ${cutT(st.name)}`, next), 'Could not save the gig date. Nothing was changed.');
   }
 }
-async function renameSet(st){ const n = await ask('Rename setlist', st.name); if(n) await commit(() => saveSet({...st, name:n}), 'Could not rename the setlist. Nothing was changed.'); }
+async function renameSet(st){ const n = await ask('Rename setlist', st.name); if(n) await commit(() => saveSetUndo(`Rename ${cutT(st.name)}`, {...st, name:n}), 'Could not rename the setlist. Nothing was changed.'); }
 async function setColls(st){
   const r = await form('Collections of ' + cut(st.name), [], {label:'Collections', options:collOptions(st)});
-  if(r) await commit(() => saveSet({...st, colls:applyTicks(st, r.checks)}), 'Could not save the collections. Nothing was changed.');
+  if(r) await commit(() => saveSetUndo(`Collections of ${cutT(st.name)}`, {...st, colls:applyTicks(st, r.checks)}), 'Could not save the collections. Nothing was changed.');
 }
 
 /* Returns true when the click was for setlists. */
@@ -148,7 +132,7 @@ export async function onClick(b, d){
     const r = await newSetDialog();
     if(r){
       const st = {id:uid(), name:r.name, items:[], colls:joinColls(), created:Date.now()}; if(r.gig) st.gig = r.gig;
-      await once('newset', () => commit(async () => { await saveSet(st); openSet = st.id; }, 'Could not make the setlist. Nothing was changed.'));
+      await once('newset', () => commit(async () => { await track(`New setlist ${cutT(st.name)}`, [{store:'sets', key:st.id}], () => saveSet(st)); openSet = st.id; }, 'Could not make the setlist. Nothing was changed.'));
     }
     return true;
   }
@@ -163,7 +147,7 @@ export async function onClick(b, d){
     let del = false;
     await menuBox({title: cut(st.name), items: SET_ROW_ITEMS, opener: b, run: id => { if(id === 'dup') return duplicate(st); del = true; }});
     if(del){
-      if(await askDeleteSet(st)) await once('delset', () => commit(() => markDeleted('sets', st.id), 'Could not delete the setlist. Nothing was changed.'));
+      if(await askDeleteSet(st)) await once('delset', () => commit(() => track(`Delete ${cutT(st.name)}`, [{store:'sets', key:st.id}], () => markDeleted('sets', st.id)), 'Could not delete the setlist. Nothing was changed.'));
       else if(b.isConnected) b.focus();
     }
     return true;
@@ -179,7 +163,7 @@ export async function onClick(b, d){
     /* With a collection shown the list holds its songs, and "Show all songs" reaches the rest. */
     const open = songs, c = shownColl();      // archived songs are in the list too, hidden until "Show archived" is ticked (pick)
     const add = await pick(c ? open.filter(inShown) : open, c ? {all:open, ordered:true} : {ordered:true});
-    if(add.length) await once('addsongs' + Date.now(), () => saveItems(st, [...items, ...add.map(id => ({type:'song', id}))]));
+    if(add.length) await once('addsongs' + Date.now(), () => saveItems(st, [...items, ...add.map(id => ({type:'song', id}))], `Add ${add.length} song${add.length === 1 ? '' : 's'} to ${cutT(st.name)}`));
     return true;
   }
   if('setmenu' in d){
@@ -199,11 +183,11 @@ export async function onClick(b, d){
     }
     return true;
   }
-  if('addbreak' in d){ await once('addbreak', () => saveItems(st, [...items, {type:'break', id:uid(), name:'Break'}])); return true; }
+  if('addbreak' in d){ await once('addbreak', () => saveItems(st, [...items, {type:'break', id:uid(), name:'Break'}], `Add break to ${cutT(st.name)}`)); return true; }
   if(d.renbreak){
     const k = +d.renbreak, it = items[k]; if(!it) return true;
     const n = await ask('Rename break', it.name);
-    if(n) await saveItems(st, items.map((x, i) => i === k ? {...x, name:n} : x));
+    if(n) await saveItems(st, items.map((x, i) => i === k ? {...x, name:n} : x), `Rename break \u201c${cutT(it.name)}\u201d`);
     return true;
   }
   if(d.rm){ await removeItem(st, +d.rm); return true; }
@@ -258,7 +242,7 @@ async function moveItem(from, to){
   const ok = await once('move' + (++moves), () => {
     const st = state.sets.find(s => s.id === openSet); if(!st) return false;
     const items = [...liveItems(st)], [m] = items.splice(from, 1); items.splice(to, 0, m);
-    return saveItems(st, items);        // a refused save draws the list again from storage: no row keeps a transform, nothing shows an order that was not saved
+    return saveItems(st, items, `Move ${itemName(m)} in ${cutT(st.name)}`);        // a refused save draws the list again from storage: no row keeps a transform, nothing shows an order that was not saved
   });
   if(!ok) hooks.render();               // another save was still running, or no set is open: the rows go back where storage has them
   return ok;

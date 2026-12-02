@@ -27,6 +27,7 @@ import {survey, nameOf} from './syncplan.js';
 import {runUps, runDowns, downs, deleteHere, keep, repairPdfs, sweepPdfs} from './syncapply.js';
 import {syncMarks, sweepMarks} from './syncmarks.js';
 import {driveBackup} from './drivebackup.js';
+import {clearUndo} from './undo.js';
 
 export const LAST_SYNC = 'ss-last-sync';            // localStorage: when this tablet last finished a sync (ms). Per tablet: never synced, backed up or shared.
 export const LIMIT = {pdf:100e6, run:500e6, record:1e6, records:50e6,     // bytes: one PDF, all the PDFs downloaded in one run, one record file, all the record files of one run (his library is 43 MB in 74 PDFs, the largest 2.3 MB)
@@ -68,6 +69,7 @@ export async function runSync(ui = {}){
   ctx.unskip = (kind, id) => { ctx.execSkips.delete(kind + ':' + id); ctx.limitedIds.delete(kind + ':' + id); };
   const {execSkips, limitedIds, keptIds, repaired, wrote} = ctx;
 
+  clearUndo();             // Undo never reaches back past a sync (js/undo.js): nothing Drive has seen is taken back by it
   try{
     say('Looking at your Google Drive…');
     ctx.layout = await ensureLayout({signal});
