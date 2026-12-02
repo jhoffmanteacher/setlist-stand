@@ -88,6 +88,14 @@ async function loopSetlist(ctx){
     const lab = await undoBtn(page).getAttribute('aria-label');
     assert(/^Undo: Rename Undo Gig$/.test(lab), 'the button does not name the rename: ' + lab);
 
+    /* a double tap on Undo takes back ONE change (there is no Redo) */
+    await clearToast(page);
+    await undoBtn(page).dblclick();
+    await waitToast(page, /Undone/); await sleep(600);
+    assert((await idbAll(page, 'sets')).us.name === 'Undo Gig' && await items(page, 'us') === afterMove, 'a double tap on Undo undid more than one change: ' + await items(page, 'us'));
+    await page.click('#view [data-setmenu]'); await page.locator('.modal.menubox [data-item="rename"]').click();
+    await page.locator('.modal input').fill('Renamed Gig'); await page.click('.modal [data-ok]'); await sleep(450);
+
     let prevU = (await idbAll(page, 'sets')).us.updated;
     for(const [want, name] of [[afterMove, 'Undo Gig'], [afterBreak, 'Undo Gig'], [start, 'Undo Gig']]){
       await tapUndo(page);
@@ -137,9 +145,20 @@ async function loopSong(ctx){
     await page.locator('.modal input').fill('Band B'); await page.click('.modal [data-ok]');
     await waitToast(page, /Copied/); await sleep(450);
     const copyId = Object.values(await idbAll(page, 'songs')).find(x => x.version === 'Band B').id;
+    /* marks drawn on the copy since: the Undo refuses and changes nothing (the copy is deleted from the Library, with two taps) */
+    await page.evaluate(async id => { const S = await import(new URL('js/store.js', location.href).href); await S.putInk(id, 1, [{id: 'n1', t: 'pen', c: '#ff0000', w: .003, p: [[.3, .3], [.4, .4]], updated: Date.now()}]); }, copyId);
+    const held = JSON.stringify(await idbAll(page, 'songs'));
+    await tapUndo(page);
+    assert(/the copy has new marks/.test(await toastText(page)) && JSON.stringify(await idbAll(page, 'songs')) === held && (await idbAll(page, 'ink'))[copyId + ':1'], 'Undo of Copy threw away marks drawn on the copy: ' + await toastText(page));
+    assert(await undoBtn(page).isDisabled(), 'the refused Copy step is still offered');
+    /* again, with no new marks: the copy goes */
+    await songAct(page, 'copy', 'ub');
+    await page.locator('.modal input').fill('Band C'); await page.click('.modal [data-ok]');
+    await waitToast(page, /Copied/); await sleep(450);
+    const copy2 = Object.values(await idbAll(page, 'songs')).find(x => x.version === 'Band C').id;
     await tapUndo(page);
     const after = await idbAll(page, 'songs'), fh = await fileHashes(page);
-    assert(after[copyId].deleted && !fh[copyId], 'the copy is still there: ' + JSON.stringify(after[copyId]));
+    assert(after[copy2].deleted && !fh[copy2] && !(await idbAll(page, 'ink'))[copy2 + ':1'], 'the copy is still there: ' + JSON.stringify(after[copy2]));
     assert(JSON.stringify(after.ub) === JSON.stringify(songs0.ub) && fh.ub === files0.ub, 'the original changed');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
@@ -165,6 +184,10 @@ async function loopStale(ctx){
     assert(JSON.stringify((await idbAll(page, 'sets')).us) === was, 'a refused Undo changed the setlist');
     assert(await undoBtn(page).isDisabled(), 'the refused step is still offered');
 
+    /* an edit that is not on the list (Crop, here written as js/crop.js does) empties it: Undo never jumps over it */
+    await page.click('#view [data-addbreak]'); await sleep(450);
+    await page.evaluate(async () => { const U = await import(new URL('js/undo.js', location.href).href), S = await import(new URL('js/store.js', location.href).href); const s = await S.get('songs', 'ua'); await S.saveSong({...s, crop: {all: {x: 0, y: 0, w: .5, h: .5}, pages: {}}}); U.clearUndo(); const u = await import(new URL('js/util.js', location.href).href); u.hooks.render(); });
+    assert(await undoBtn(page).isDisabled(), 'Undo still offered after an edit that is not on the list');
     /* a reload empties the list */
     await page.click('#view [data-addbreak]'); await sleep(450);
     assert(await undoBtn(page).isEnabled(), 'setup: Undo greyed after Add break');

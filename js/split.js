@@ -8,6 +8,7 @@ import {explainError} from './errors.js';
 import {joinColls} from './collections.js';
 import {readBookmarks, draftRows, sortRows, newRow, endOf, clampPage} from './songlist.js';
 import {makeSongPdf, usesLayerRules, budgetFor} from './songpdf.js';
+import {clearUndo} from './undo.js';
 
 const THUMB_PX = 320, THUMB_Q = .72;      // page pictures: width in pixels, JPEG quality (about 20 KB each)
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
@@ -238,7 +239,7 @@ async function addSongs(){
         const name = parseTypedTitle(title); if(!name.artist && artist) name.artist = artist;
         const s = newSong(name, pages, hash, joinColls());
         /* the PDF and its song in ONE transaction, so a full tablet never leaves half a song behind */
-        await putAll([{store:'files', key:s.id, value:new Blob([bytes], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]);
+        await putAll([{store:'files', key:s.id, value:new Blob([bytes], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); clearUndo();
         written += bytes.length;          // only what was written counts against the run's space budget
         ok++;
       } else skipped++;

@@ -14,6 +14,7 @@ import {joinColls} from './collections.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
 import {SHARE_VERSION} from './sharepack.js';
 import {crc32, readCapped, mb, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
+import {clearUndo} from './undo.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
 
 /* maxPdfBytes: the PDFs of one package together; maxJson: share.json; maxSongs: songs in one package; maxDirectory: the zip's
@@ -173,7 +174,7 @@ async function commit(plan){
     const id = unique(taken);
     ops.push({store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}});
   }
-  await putAll(ops);
+  await putAll(ops); clearUndo();       // not on the Undo list (js/undo.js)
   return {added:plan.fresh.length, setName};
 }
 

@@ -2,6 +2,7 @@ import {esc, modal, toast} from './util.js';
 import {state, saveSet, liveItems, songById} from './store.js';
 import {gigOf, gigShort, todayStr} from './gigdate.js';
 import {commit, once} from './saving.js';
+import {track} from './undo.js';
 
 /* A song and the setlists it is in (Jonathan, 2026-11-23): the Delete question names them, and "Add to setlist…" in a song's menu
    puts the song at the end of one. Setlists are listed upcoming gigs first (soonest first), then the rest as the Setlists list has
@@ -58,7 +59,7 @@ export function addToSetlist(id){
       const ok = await once('addtoset', () => {
         const st = state.sets.find(x => x.id === b.dataset.addset);
         if(!st || !songById(id)) return false;
-        return commit(async () => { await saveSet({...st, items:[...liveItems(st), {type:'song', id}]}); toast('Added to ' + cut(st.name)); }, 'Could not add the song to the setlist. Nothing was changed.');
+        return commit(async () => { await track(`Add to ${cut(st.name)}`, [{store:'sets', key:st.id}], () => saveSet({...st, items:[...liveItems(st), {type:'song', id}]})); toast('Added to ' + cut(st.name)); }, 'Could not add the song to the setlist. Nothing was changed.');
       });
       res(ok);
     };

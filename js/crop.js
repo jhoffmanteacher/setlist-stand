@@ -4,6 +4,7 @@ import {explainError} from './errors.js';
 import {saveSong, cropOf, CROP_MIN} from './store.js';
 import {V, renderPage, draw} from './viewer.js';
 import {isPhone} from './device.js';
+import {clearUndo} from './undo.js';
 
 const MIN = CROP_MIN;                // the box can't get smaller than 8% of the page
 let loadTok = 0;
@@ -58,7 +59,7 @@ async function apply(whole){
    A refused save says why and leaves the crop screen open as it was. True when saved. */
 async function saveCrop(song, crop, fail){
   const next = {...song, crop};
-  try{ await saveSong(next); }
+  try{ await saveSong(next); clearUndo(); }       // not on the Undo list: Undo must not jump over it (js/undo.js)
   catch(err){ toast(explainError(err, fail)); return false; }
   Object.assign(song, next);
   return true;

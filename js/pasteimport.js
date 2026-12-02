@@ -14,6 +14,7 @@ import {explainError} from './errors.js';
 import {askDuplicates} from './library.js';
 import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord} from './chordtext.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
+import {clearUndo} from './undo.js';
 
 export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
 const release = c => { c.width = 0; c.height = 0; };
@@ -160,7 +161,7 @@ async function addChart({bytes, pages, name}){
   const same = state.songs.find(s => !s.deleted && s.hash === hash);
   if(same && !(await askDuplicates([same.title]))) return false;
   const s = newSong(name, pages, hash, joinColls());
-  try{ await putAll([{store:'files', key:s.id, value:new Blob([buf], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); }
+  try{ await putAll([{store:'files', key:s.id, value:new Blob([buf], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); clearUndo(); }
   catch(e){ toast(explainError(e)); return false; }
   /* the song is saved: a failed redraw must not send the person back to Add (that would make a second copy) */
   try{ await load(); hooks.render(); }catch(e){ toast(`Added ${s.title}. Reload the page to see it.`); return true; }

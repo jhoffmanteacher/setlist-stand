@@ -15,19 +15,19 @@ import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
 import {backupNow} from './backup.js';
 import {copySong} from './copysong.js';
 import {renderNudge} from './nudge.js';
-import {commit} from './saving.js';
+import {commit, once} from './saving.js';
 import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
 import {askDelete, addToSetlist} from './songsets.js';
 import {tonightHtml} from './gigui.js';
 import {readyLineHtml} from './readycheck.js';
-import {track, keysOf, undoButtonHtml} from './undo.js';
+import {track, keysOf, undoButtonHtml, clearUndo} from './undo.js';
 
 let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
 
 /* Row 2 of the Library's top: one button for each menu. A new menu is one more button here and one more case in onClick(). */
 function menusRowHtml(){
-  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button>' + undoButtonHtml() + '</div>';
+  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
 }
 /* Import (Jonathan, 2026-11-28: every way in, in one menu). Share songs is its own button beside it. */
 const IMPORT_ITEMS = [
@@ -47,7 +47,7 @@ const backupItems = () => [
 ];
 
 export function renderLibrary(v){
-  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${menusRowHtml()}<div id="libNudge"></div>${readyLineHtml()}<p id="libCount" class="hint libcount" aria-live="polite"></p><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
+  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button>${undoButtonHtml()}</div>${menusRowHtml()}<div id="libNudge"></div>${readyLineHtml()}<p id="libCount" class="hint libcount" aria-live="polite"></p><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
     <label class="sw-row"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
     <p class="hint" id="libBackupHint">A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
     <div id="libDriveLine"></div>
@@ -134,7 +134,7 @@ export async function addFiles(fileList){
     let r;
     try{ r = await inspect(f); }catch(err){ unread.push(f.name); continue; }
     const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
-    try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); ok++; }
+    try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
     catch(err){
       failed = items.filter(x => !(x.dup && skipped)).length - ok - unread.length;
       await load(); hooks.render();
@@ -214,7 +214,7 @@ async function runNewVersion(file, id, s){
        (do not bring it back). Checked last, with no wait between it and putAll, because the reads above take time. */
     const cur = await get('songs', id);          // the stored record too: another tab's edit or delete never reaches this tab's list
     if(songById(id) !== s || !cur || cur.deleted || cur.updated !== s.updated || cur.hash !== s.hash){ toast('That song changed in the meantime. Nothing was changed.'); return; }
-    await putAll(ops);
+    await putAll(ops); clearUndo();
     await load(); hooks.render();
     toast((copy ? 'New version in place. The old one is in Archived.' : 'New version in place. Its marks were cleared.') + (s.crop ? ' Its crop was cleared.' : ''));
   }catch(err){ await load(); hooks.render(); toast(explainError(err)); }
@@ -252,7 +252,7 @@ async function deleteSong(id){
   if(a !== 'del') return;
   /* One transaction: the PDF and ink go, the song becomes a deletion marker and the setlists that had it are updated (js/deleteops.js,
      shared with sync's "Delete here"; each record gets a time later than its own last one, so the deletion beats what it was made from). */
-  try{ const ops = await deleteOps('song', id); await track(`Delete ${cutLabel(s.title)}`, keysOf(ops), () => putAll(ops)); }       // a read that fails is said plainly too, and nothing is written; Undo brings back the song, its PDF, its marks and its setlist places (js/undo.js)
+  try{ await once('delsong', async () => { const ops = await deleteOps('song', id); await track(`Delete ${cutLabel(s.title)}`, keysOf(ops), () => putAll(ops)); }); }       // a read that fails is said plainly too, and nothing is written; Undo brings back the song, its PDF, its marks and its setlist places (js/undo.js)
   catch(err){ toast(explainError(err)); }
   await load(); hooks.render();
 }

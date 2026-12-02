@@ -9,15 +9,18 @@
        a chart update) NOTHING is written and the person is told; no newer edit is ever written over;
      - a record put back is stamped newer than what it replaces (stamp()), so it is an ordinary new edit to the rest of the app and to Drive
        sync: it beats the version it undoes on every tablet. A record the change made (a new setlist, a copied song) becomes a deletion marker.
-   Drive sync: the list is emptied when a sync starts and when a backup is restored, so an Undo never reaches back past a sync (nothing that
-   Drive has already seen deleted is brought back by an Undo, and a deletion question from the other tablet is never mixed with one). It is
-   kept in memory only: closing or reloading the app empties it too. */
-import {get, putAll, load, stamp, inkEntries, inkRecord, MAX_U} from './store.js';
+   Drive sync: the list is emptied when a sync starts here and when a backup is restored, so an Undo never reaches back past a sync run in
+   this window (and a sync in another window that changed a record makes `ifUpdated` refuse that Undo). Writes that are not on the list
+   (Add PDFs, New version, chart updates, share import, split, Paste chords, Crop, the gig-date fill-in) empty it too, so Undo never jumps
+   over them to an older change. It is kept in memory only: closing or reloading the app empties it too. */
+import {get, putAll, load, stamp, inkEntries, inkRecord, upgradeInk, MAX_U} from './store.js';
 import {esc, toast, hooks} from './util.js';
 import {explainError} from './errors.js';
 import {once} from './saving.js';
 
 export const MAX = 20;
+/* PDFs held for Delete song steps: past this many bytes the oldest steps go (a step never holds more than one change). */
+export const MAX_BYTES = 120e6;
 let steps = [], seq = 0, tries = 0;
 export const undoLabel = () => steps.length ? steps[steps.length - 1].label : '';
 export const lastStep = () => steps.length ? steps[steps.length - 1].id : 0;
@@ -47,7 +50,8 @@ const uOf = v => v && typeof v === 'object' && !(v.buf) && Number.isFinite(Numbe
 
 /* Runs write() (which must throw when the save fails) and, when it went through, keeps an Undo step called `label`.
    Use it INSIDE commit()'s write function (js/saving.js), so it runs under the same once() as the change itself. */
-export async function track(label, keys, write){
+/* `onUndo` (optional) runs after the step was undone (a per-tablet setting the change cleared, e.g. the default collection). */
+export async function track(label, keys, write, {onUndo} = {}){
   const before = await readKeys(keys);
   const r = await write();
   /* the pages a song had are put back even though the write removed them: their keys came from the reads above */
@@ -56,8 +60,8 @@ export async function track(label, keys, write){
     const after = await get(b.store, b.key);
     entries.push({store:b.store, key:b.key, before:b.value, afterU:b.store === 'files' ? null : uOf(after), hadAfter:after !== undefined && after !== null});
   }
-  steps.push({id:++seq, label, entries});
-  if(steps.length > MAX) steps.shift();
+  steps.push({id:++seq, label, entries, onUndo, bytes:entries.reduce((n, e) => n + (e.store === 'files' && e.before ? e.before.buf.byteLength : 0), 0)});
+  while(steps.length > MAX || (steps.length > 1 && steps.reduce((n, x) => n + x.bytes, 0) > MAX_BYTES)) steps.shift();
   return r;
 }
 
@@ -73,7 +77,8 @@ function undoOps(step){
     }
     const guard = {ifUpdated:e.afterU};
     if(e.store === 'ink'){
-      if(b) ops.push({store:'ink', key:e.key, value:inkRecord(Array.isArray(b.strokes) ? b.strokes : [], {...b, updated:Math.max(uOf(b) || 0, e.afterU || 0)}), ...guard});
+      const r = b ? upgradeInk(b).record : null;           // a page in the old bare-array form comes back with its strokes
+      if(r) ops.push({store:'ink', key:e.key, value:inkRecord(r.strokes, {...r, updated:Math.max(uOf(r) || 0, e.afterU || 0)}), ...guard});
       else if(e.hadAfter) ops.push({store:'ink', key:e.key, delete:true, ...guard});
       continue;
     }
@@ -84,8 +89,11 @@ function undoOps(step){
   return ops;
 }
 
-/* Puts back the newest step (or, with `id`, only that step and only while it is still the newest: the toast after a Remove). */
+/* Puts back the newest step (or, with `id`, only that step and only while it is still the newest: the toast after a Remove).
+   The button's tap is one once('undo'): a double tap undoes ONE change (there is no Redo), and a tap while another save is still
+   running does nothing. The toast's Undo (with `id`) waits for a save still running (a drag that ended a moment ago) instead. */
 export async function undo(id){
+  if(!id){ await once('undo', () => run()); return; }
   for(let i = 0; i < 20; i++){                 // another save still running (a drag that ended a moment ago): wait for it rather than drop the Undo
     let ran = false;
     await once('undo' + (++tries), () => { ran = true; return run(id); });
@@ -98,12 +106,19 @@ async function run(id){
   const step = steps[steps.length - 1];
   if(!step || (id && step.id !== id)){ toast(step ? 'Something else changed since. Use the Undo button to step back one change at a time.' : 'Nothing to undo.'); return false; }
   const ops = undoOps(step);
+  /* A song the change MADE (Copy song) goes back to a deletion marker, and its marks with it: refuse when it has marks the step does not
+     know (drawn on the copy since), so an Undo never throws away new work. Delete the copy from the Library instead (two taps). */
+  for(const e of step.entries) if(e.store === 'songs' && !e.before && e.hadAfter){
+    const known = new Set(step.entries.filter(x => x.store === 'ink').map(x => x.key)), lo = e.key + ':';
+    const extra = (await inkEntries()).some(([k, v]) => typeof k === 'string' && k.startsWith(lo) && !known.has(k) && upgradeInk(v).record.strokes.some(x => !x.deleted));
+    if(extra){ steps.pop(); toast(`Could not undo \u201c${step.label}\u201d: the copy has new marks. Delete it from the Library if you no longer want it. Nothing was changed.`); hooks.render(); return false; }
+  }
   let ok = false;
   try{ await putAll(ops); ok = true; }
   catch(err){
     if(err && err.name === 'StaleWrite'){
       steps.pop();                               // it can never go through now: the next tap tries the change before it
-      toast(`Could not undo “${step.label}”: it was changed again since (in another tab or window). Nothing was changed.`);
+      toast(`Could not undo “${step.label}”: it was changed again since. Nothing was changed.`);
     } else toast(explainError(err, 'Could not undo that. Nothing was changed.'));
   }
   if(ok){
@@ -115,6 +130,7 @@ async function run(id){
       const now = o.delete ? null : uOf(o.value);
       for(const s of steps) for(const x of s.entries) if(x.store === o.store && x.key === o.key && x.afterU === was){ x.afterU = now; x.hadAfter = !o.delete; }
     }
+    if(step.onUndo) try{ step.onUndo(); }catch(e){}
     toast(`Undone: ${step.label}.`);
   }
   try{ await load(); }catch(e){}
