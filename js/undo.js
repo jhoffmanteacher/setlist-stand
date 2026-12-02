@@ -24,7 +24,8 @@ export const MAX_BYTES = 120e6;
 let steps = [], seq = 0, tries = 0;
 export const undoLabel = () => steps.length ? steps[steps.length - 1].label : '';
 export const lastStep = () => steps.length ? steps[steps.length - 1].id : 0;
-export function clearUndo(){ steps = []; }
+let gen = 0;
+export function clearUndo(){ steps = []; gen++; }
 
 /* The keys a list of putAll() ops writes: {store, key}, or {inkFor: songId} for "every ink page of that song". */
 export const keysOf = ops => ops.map(o => o.deleteInkFor != null ? {inkFor:o.deleteInkFor} : {store:o.store, key:o.key});
@@ -61,6 +62,7 @@ export async function track(label, keys, write, {onUndo} = {}){
   try{ return await trackNow(label, keys, write, onUndo); } finally { pending--; }
 }
 async function trackNow(label, keys, write, onUndo){
+  const gen0 = gen;
   let before;
   try{ before = await readKeys(keys); }
   catch(e){ before = null; }                   // a read that fails never stops the change: it is just not undoable
@@ -68,15 +70,19 @@ async function trackNow(label, keys, write, onUndo){
   if(!before || before.unreadable){ clearUndo(); return r; }    // not undoable, and Undo must not jump over it to an older change
   /* the pages a song had are put back even though the write removed them: their keys came from the reads above */
   const entries = [];
-  for(const b of before){
-    const after = await get(b.store, b.key);
-    entries.push({store:b.store, key:b.key, before:b.value, afterU:b.store === 'files' ? null : uOf(after), hadAfter:after !== undefined && after !== null});
-  }
+  try{
+    for(const b of before){
+      const after = await get(b.store, b.key);
+      entries.push({store:b.store, key:b.key, before:b.value, afterU:b.store === 'files' ? null : uOf(after), hadAfter:after !== undefined && after !== null});
+    }
+  }catch(e){ clearUndo(); return r; }          // the change is saved; only its Undo is lost (and Undo must not jump over it)
+  if(gen !== gen0) return r;                   // the list was emptied while this change saved (a sync started): it stays empty
   steps.push({id:++seq, label, entries, onUndo, bytes:entries.reduce((n, e) => n + (e.store === 'files' && e.before ? e.before.buf.byteLength : 0), 0)});
   while(steps.length > MAX || (steps.length > 1 && steps.reduce((n, x) => n + x.bytes, 0) > MAX_BYTES)) steps.shift();
   return r;
 }
 
+const drop = step => { steps = steps.filter(x => x !== step); };
 /* The putAll ops that put one step back. */
 function undoOps(step){
   const ops = [];
@@ -126,18 +132,18 @@ async function run(id){
   for(const e of step.entries) if(e.store === 'songs' && !e.before && e.hadAfter){
     const known = new Set(step.entries.filter(x => x.store === 'ink').map(x => x.key)), lo = e.key + ':';
     const extra = (await inkEntries()).some(([k, v]) => typeof k === 'string' && k.startsWith(lo) && !known.has(k) && upgradeInk(v).record.strokes.some(x => !x.deleted));
-    if(extra){ steps.pop(); toast(`Could not undo \u201c${step.label}\u201d: the copy has new marks. Delete it from the Library if you no longer want it. Nothing was changed.`); hooks.render(); return false; }
+    if(extra){ drop(step); toast(`Could not undo \u201c${step.label}\u201d: the copy has new marks. Delete it from the Library if you no longer want it. Nothing was changed.`); hooks.render(); return false; }
   }
   let ok = false;
   try{ await putAll(ops); ok = true; }
   catch(err){
     if(err && err.name === 'StaleWrite'){
-      steps.pop();                               // it can never go through now: the next tap tries the change before it
+      drop(step);                               // it can never go through now: the next tap tries the change before it
       toast(`Could not undo “${step.label}”: it was changed again since. Nothing was changed.`);
     } else toast(explainError(err, 'Could not undo that. Nothing was changed.'));
   }
   if(ok){
-    steps.pop();
+    drop(step);
     /* An older step that left a record exactly as this one found it now finds it as this Undo wrote it. */
     for(const o of ops){
       if(o.store === 'files') continue;

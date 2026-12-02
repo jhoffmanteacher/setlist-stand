@@ -108,7 +108,7 @@ const cutT = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 async function removeItem(st, k){
   const items = liveItems(st), it = items[k]; if(!it) return;
   const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Removed ${itemName(it)}`));
-  if(ok){ const id = lastStep(); toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); }
+  if(ok){ const id = lastStep(); if(id) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); else toast(`Removed ${itemName(it)}.`); }
 }
 
 const menuTitle = st => st.name.length > 40 ? st.name.slice(0, 40) + '\u2026' : st.name;
