@@ -5,6 +5,7 @@ import {get, all, load, state, upgradeSong, upgradeSet, upgradeInk, cleanMark, o
 import {crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY, mb} from './zipread.js';
 import {planRestore, buildKeeps, ifUpdatedOf} from './restoreplan.js';
 import {askRestore, restoredText, showRestored} from './restoreask.js';
+import {clearUndo} from './undo.js';
 
 /* Backup version 3: library.json has songs, sets, colls (collections) and ink (with their deletion markers); files/<id>.pdf holds
    each live song's PDF. Version 2 (no colls) and version 1 (the prototype and the MobileSheets converter) are still read, and
@@ -231,6 +232,7 @@ export async function restoreFrom(f, render, {drive = false} = {}){
     if(wasStopped()) return;
     job.lock('Saving to this tablet…');                 // the one write: from here Stop is gone, and Escape does nothing
     await putAll([...keep.ops, ...ops]);
+    clearUndo();                                         // the library was replaced: nothing before it can be undone (js/undo.js)
     /* A restored library counts as backed up until the next change: the restored records are not "changes since the last backup".
        Only when the backup holds everything now here: not when copies were kept, nor when songs, setlists or collections that are
        not in the backup stay on this tablet (they are in no backup yet). */

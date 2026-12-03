@@ -29,6 +29,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-
 h1,h2{font-family:'Barlow Condensed',system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
 button,input{font:inherit;color:inherit}
 button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;white-space:nowrap}
+button.undobtn{max-width:320px;overflow:hidden;text-overflow:ellipsis}      /* "Undo: <what>": a long name is cut (js/undo.js) */
 button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .app{max-width:960px;margin:0 auto;padding:0 max(4vw,16px) 80px}
@@ -332,7 +333,7 @@ body.playing #update,body.splitting #update,body.busy #update{display:none}   /*
   .top h1{font-size:28px;white-space:nowrap}
   .tabs button{padding:0 12px}
   .bar{margin:6px 0 10px;gap:8px}
-  .bar input{flex:1 1 120px}
+  .bar input{flex:1 1 60px}         /* room for "Undo: …" beside Add PDFs at 360 px */
   .collbar{flex-wrap:nowrap;margin:2px 0 6px}
   .collbar>button{flex:none}                                    /* the Collections button stays on screen */
   .collchips{display:flex;gap:8px;flex:1 1 auto;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px;
@@ -343,6 +344,7 @@ body.playing #update,body.splitting #update,body.busy #update{display:none}   /*
   .nudge button{min-height:40px;padding:0 12px}
   #libMenus.bar{margin-top:0}
   #libMenus button{flex:1 1 auto;padding:0 10px}
+  button.undobtn{max-width:min(120px, 34vw);padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}
 

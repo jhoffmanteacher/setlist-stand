@@ -11,6 +11,7 @@ import {state, putAll, load} from './store.js';
 import {joinColls} from './collections.js';
 import {freeSetName, unique} from './shareimport.js';
 import {explainError} from './errors.js';
+import {track} from './undo.js';
 
 export const LIMITS = {maxBytes:1024 * 1024, maxLines:500, maxLine:200};
 
@@ -203,7 +204,7 @@ async function run(file, show){
   const id = unique(taken), t = Date.now(), setName = freeSetName({name:base});       // asked again: a setlist made while the box was open
   const items = chosen.map(it => it.type === 'break' ? {type:'break', id:unique(taken), name:it.name} : it);
   const w = modal('<h2>Adding the setlist</h2><p class="hint" role="status">Saving…</p><button data-x hidden></button>');   // Escape (and back) do nothing mid-write
-  try{ await putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}]); }
+  try{ await track(`Import setlist ${setName.length > 40 ? setName.slice(0, 40) + '\u2026' : setName}`, [{store:'sets', key:id}], () => putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}])); }
   catch(err){ w.remove(); return notice('Nothing was added', explainError(err, 'The setlist could not be saved. Nothing was changed.')); }
   w.remove();
   try{ await load(); if(show) show(id); hooks.render(); }

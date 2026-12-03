@@ -3,6 +3,7 @@ import {putAll, get, load, state, songById, upgradeInk, inkRecord} from './store
 import {displayName, cutName, compareSongs} from './names.js';
 import {explainError} from './errors.js';
 import {unique} from './shareimport.js';
+import {track, keysOf} from './undo.js';
 
 /* Copy song: a second version of the same chart (the same PDF marked up another way for another band).
    The copy is a NEW song: a fresh id, the original's details and crop (a deep copy; any field this code does not know is
@@ -65,7 +66,7 @@ export async function copySong(id){
       if(!strokes.length) continue;
       ops.push({store:'ink', key:copy.id + ':' + p, value:inkRecord(strokes.map(x => ({...JSON.parse(JSON.stringify(x)), id:unique(ids), updated:t})))});
     }
-    await putAll(ops);
+    await track(`Copy ${cur.song.length > 40 ? cur.song.slice(0, 40) + '\u2026' : cur.song} (${version})`, keysOf(ops), () => putAll(ops));
     await load(); hooks.render();
     toast('Copied. The new version has the same marks.');
   }catch(err){ await load(); hooks.render(); toast(explainError(err)); }

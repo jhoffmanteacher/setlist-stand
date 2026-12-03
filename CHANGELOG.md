@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02: Undo
+- **An Undo button** on the Library, the Setlists list and an open setlist. Each tap takes back your newest change, one at a time, up to the last 20: adding, removing, moving or renaming songs and breaks in a setlist, renaming a setlist, its gig date and collections, a new, duplicated, imported or deleted setlist, a song's details, Archive, Copy song, collection changes, and Delete song (the PDF, its marks and its places in your setlists all come back). The button says what it will undo before you tap it, for example "Undo: Rename break" (a long name is cut short with "…"), and a line at the bottom confirms what was undone. The button is grey when there is nothing to undo.
+- The 6-second Undo after Remove in a setlist still works and is the same step.
+- Undo starts fresh when you sync with Google Drive, restore a backup, or close or reload the app. An Undo is an ordinary change, so the next sync carries it to your other tablet.
+- If something changed the same setlist or song in between (another tab, New version, a chart update), Undo says so and changes nothing.
+- Pen marks keep their own Undo in Annotate. New version, chart updates, share packages, split songbooks and added PDFs keep their own safety copies and are not on the Undo list.
+
 ## 2026-11-28: Paste chords, and Share to ChartShark
 - **Paste chords** (Library → Import). Copy the chords and words from Ultimate Guitar or any chord site, paste them in, pick the key with − and + and a text size, and ChartShark makes a clean chart PDF and adds it to your library like any other song. The pages are shown before you add them. Chords above the words, ChordPro and Ultimate Guitar's own markup all work.
 - **Share to ChartShark (Android).** Once ChartShark is installed, it is in Android's Share list: share chords you selected on a web page (they open in Paste chords, named from the page's title), a PDF (added like Add PDFs) or a share package.

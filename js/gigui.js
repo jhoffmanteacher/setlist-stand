@@ -4,6 +4,7 @@ import {explainError} from './errors.js';
 import {driveSetUp} from './syncui.js';
 import {lastSync} from './sync.js';
 import {validGig, gigOf, gigLong, fillCandidates, todayStr, YEAR_MIN, YEAR_MAX} from './gigdate.js';
+import {clearUndo} from './undo.js';
 
 /* The gig-date dialogs. All go through modal(): focus trapped, Escape cancels, the page behind inert. */
 /* Set, change or clear a gig date. Resolves to {gig: 'YYYY-MM-DD'|null} (null = clear) or null for Cancel. */
@@ -85,7 +86,7 @@ export async function offerFill(){
       ops.push({store:'sets', key:now.id, value:{...now, gig, updated:stamp(now)}, ifUpdated:now.updated});   // stamp(): an edit to an existing record never goes backwards (js/store.js)
     }
     try{
-      if(ops.length) await putAll(ops);                    // ifUpdated: a setlist another tab changed in between makes the whole write refuse
+      if(ops.length){ await putAll(ops); clearUndo(); }                    // ifUpdated: a setlist another tab changed in between makes the whole write refuse
       answer();                                            // only once the write went through: a full tablet is asked again
     }catch(err){ toast(explainError(err, 'Could not fill in the gig dates. Nothing was changed.')); return; }
     try{ await load(); hooks.render(); }catch(err){}       // written by now: a problem drawing must not say "Nothing was changed"

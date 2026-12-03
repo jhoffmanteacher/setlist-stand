@@ -2,6 +2,8 @@ import {deleteOps} from './deleteops.js';
 import {esc, uid, modal, armed, toast, hooks, pick} from './util.js';
 import {state, putAll, load, stamp} from './store.js';
 import {explainError} from './errors.js';
+import {track, keysOf} from './undo.js';
+import {once} from './saving.js';
 
 /* Collections: the band (or group) a song or setlist is played with. Jonathan names each one and can rename it; one song or
    setlist can be in several; one collection can be the DEFAULT.
@@ -93,9 +95,11 @@ function askName(title, value, exceptId){
   });
 }
 
-/* ---------- actions (each is ONE putAll) ---------- */
-async function write(ops, failMsg){
-  try{ await putAll(ops); }
+/* ---------- actions (each is ONE putAll, and leaves an Undo step: js/undo.js) ---------- */
+const cutC = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
+let writes = 0;
+async function write(ops, failMsg, label){
+  try{ await once('coll' + (++writes), () => track(label, keysOf(ops), () => putAll(ops))); }       // never at the same moment as an Undo
   catch(err){ toast(explainError(err, failMsg)); }
   await load(); hooks.render();
 }
@@ -103,13 +107,13 @@ async function newColl(){
   const name = await askName('New collection', '');
   if(!name) return;
   const t = Date.now(), c = {id:uid(), name, created:t, updated:t};
-  await write([{store:'colls', key:c.id, value:c}], 'Could not save the collection. Nothing was changed.');
+  await write([{store:'colls', key:c.id, value:c}], 'Could not save the collection. Nothing was changed.', `New collection ${cutC(name)}`);
 }
 async function renameColl(id){
   const c = state.colls.find(x => x.id === id); if(!c) return;
   const name = await askName('Rename collection', c.name, id);
   if(!name || name === c.name) return;
-  await write([{store:'colls', key:id, value:{...c, name, updated:stamp(c)}}], 'Could not save the new name. Nothing was changed.');
+  await write([{store:'colls', key:id, value:{...c, name, updated:stamp(c)}}], 'Could not save the new name. Nothing was changed.', `Rename collection ${cutC(c.name)}`);
 }
 /* Deleting a collection removes its id from every song and setlist that holds it (each gets a new `updated`) in the same
    write as the collection's own deletion marker. Nothing else is touched. Every record is stamped over its own last `updated`
@@ -117,9 +121,13 @@ async function renameColl(id){
 async function deleteColl(id){
   /* the marker, and the collection id taken off every song and setlist that had it (js/deleteops.js, shared with sync). Its reads are
      inside the try too: a read that fails says so plainly, and nothing is written. */
-  try{ await putAll(await deleteOps('coll', id)); }
+  const c = state.colls.find(x => x.id === id);
+  const wasDefault = getDefault() === id;
+  try{
+    if(!await once('coll' + (++writes), async () => { const ops = await deleteOps('coll', id); await track(`Delete collection ${cutC(c ? c.name : '')}`, keysOf(ops), () => putAll(ops), {onUndo:() => { if(wasDefault && !getDefault()) setDefault(id); }}); return true; })) return false;     // another save was running: nothing was done
+  }
   catch(err){ toast(explainError(err, 'Could not delete the collection. Nothing was changed.')); return false; }
-  if(getDefault() === id) setDefault(null);
+  if(wasDefault) setDefault(null);
   if(shown === id) shown = null;
   await load(); hooks.render();
   return true;
@@ -131,7 +139,7 @@ export async function addSongsTo(id){
   if(!rest.length){ toast(state.songs.length ? `Every song is already in ${c.name}.` : 'Your library is empty. Add PDFs first.'); return; }
   const ids = new Set(await pick(rest, {title:'Add songs to ' + c.name, button:'Add', needOne:true}));
   if(!ids.size) return;
-  await write(state.songs.filter(s => ids.has(s.id)).map(s => ({store:'songs', key:s.id, value:{...s, colls:[...(s.colls || []), id], updated:stamp(s)}})), 'Could not add the songs. Nothing was changed.');
+  await write(state.songs.filter(s => ids.has(s.id)).map(s => ({store:'songs', key:s.id, value:{...s, colls:[...(s.colls || []), id], updated:stamp(s)}})), 'Could not add the songs. Nothing was changed.', `Add ${ids.size} song${ids.size === 1 ? '' : 's'} to ${cutC(c.name)}`);
 }
 
 /* ---------- the manager dialog ---------- */

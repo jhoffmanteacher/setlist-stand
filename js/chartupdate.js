@@ -11,6 +11,7 @@ import {unique, importRunning, limits} from './shareimport.js';
 import {newVersionRunning} from './library.js';
 import {newVersionOps, allIds} from './newversion.js';
 import {readChartFile, matchCharts} from './chartfile.js';
+import {clearUndo} from './undo.js';
 
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 let running = false;
@@ -128,7 +129,7 @@ async function apply(rows, ticked){
     if(!keep.length){ job.close(); notice('Chart updates', ['Nothing was applied. Nothing was changed.', ...(skipped.length ? [`Skipped ${skipped.length}:`, list(skipped.map(([t, w]) => `${esc(t)} (${w})`))] : [])]); return; }
     job.lock('Saving to this tablet…');
     wrote = true;
-    await putAll(keep.flatMap(g => g.ops));
+    await putAll(keep.flatMap(g => g.ops)); clearUndo();       // not on the Undo list (js/undo.js)
     saved = true;
     await load().catch(() => {}); hooks.render();
     job.close();

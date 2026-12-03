@@ -695,7 +695,7 @@ async function stepDelete(t){
   assert(!songIds(await gigSet(page)).includes(id), 'deleted song still in set Gig (IndexedDB)');
   await openGig(page);
   assert(await page.locator('#view [data-playat]').count() === 1, 'setlist Gig does not show 1 song after delete');
-  assert(!(await page.locator('#view').innerText()).includes('Edited Song'), 'deleted song still shown in setlist');
+  assert(!(await page.locator('#items').innerText()).includes('Edited Song'), 'deleted song still shown in setlist');      // the rows (the Undo button names the deletion)
   await page.click('#view [data-allsets]');
   assert(/1 song\b/.test(await setRow(page, 'Gig').innerText()), 'set row does not say 1 song');
 
@@ -877,6 +877,7 @@ async function stepSetItems(t){
   assert(await mi.inputValue() === 'Break', 'rename dialog shows ' + await mi.inputValue());
   await mi.fill('Set 2');
   await page.click('.modal [data-ok]');
+  await waitFor(async () => (await setByName(page, 'Show')).items[1].name === 'Set 2', 'the renamed break was not saved', 5000);     // the rename's save may land after the click returns
   await expectOrder(page, 'Show', st.items, 'after rename');
   st = await setByName(page, 'Show');
   assert(st.items[1].name === 'Set 2', 'break not renamed in IndexedDB: ' + JSON.stringify(st.items[1]));
