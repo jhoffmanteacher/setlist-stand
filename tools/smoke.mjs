@@ -695,7 +695,7 @@ async function stepDelete(t){
   assert(!songIds(await gigSet(page)).includes(id), 'deleted song still in set Gig (IndexedDB)');
   await openGig(page);
   assert(await page.locator('#view [data-playat]').count() === 1, 'setlist Gig does not show 1 song after delete');
-  assert(!(await page.locator('#view').innerText()).includes('Edited Song'), 'deleted song still shown in setlist');
+  assert(!(await page.locator('#items').innerText()).includes('Edited Song'), 'deleted song still shown in setlist');      // the rows (the Undo button names the deletion)
   await page.click('#view [data-allsets]');
   assert(/1 song\b/.test(await setRow(page, 'Gig').innerText()), 'set row does not say 1 song');
 
