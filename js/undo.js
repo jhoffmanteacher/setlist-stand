@@ -159,8 +159,10 @@ async function run(id){
   return ok;
 }
 
-/* The button, for a screen's bar. Greyed when there is nothing to undo; its name says what it would undo. */
+/* The button, for a screen's bar (Jonathan, 2026-12-03: it says what it will undo before the tap, "Undo: Rename break"). A long name is
+   cut with "…" (css .undobtn); the whole is its title. Greyed, and just "Undo", when there is nothing to undo. */
 export const undoButtonHtml = () => {
   const l = undoLabel();
-  return `<button data-undo ${l ? `aria-label="Undo: ${esc(l)}" title="Undo: ${esc(l)}"` : 'disabled aria-label="Undo (nothing to undo)"'}>Undo</button>`;
+  return l ? `<button class="undobtn" data-undo title="Undo: ${esc(l)}">Undo: ${esc(l)}</button>`
+    : '<button class="undobtn" data-undo disabled aria-label="Undo (nothing to undo)">Undo</button>';
 };

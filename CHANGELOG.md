@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12-02: Undo
-- **An Undo button** on the Library, the Setlists list and an open setlist. Each tap takes back your newest change, one at a time, up to the last 20: adding, removing, moving or renaming songs and breaks in a setlist, renaming a setlist, its gig date and collections, a new, duplicated, imported or deleted setlist, a song's details, Archive, Copy song, collection changes, and Delete song (the PDF, its marks and its places in your setlists all come back). After each tap a line at the bottom says what was undone; the button is grey when there is nothing to undo.
+- **An Undo button** on the Library, the Setlists list and an open setlist. Each tap takes back your newest change, one at a time, up to the last 20: adding, removing, moving or renaming songs and breaks in a setlist, renaming a setlist, its gig date and collections, a new, duplicated, imported or deleted setlist, a song's details, Archive, Copy song, collection changes, and Delete song (the PDF, its marks and its places in your setlists all come back). The button says what it will undo before you tap it, for example "Undo: Rename break" (a long name is cut short with "…"), and a line at the bottom confirms what was undone. The button is grey when there is nothing to undo.
 - The 6-second Undo after Remove in a setlist still works and is the same step.
 - Undo starts fresh when you sync with Google Drive, restore a backup, or close or reload the app. An Undo is an ordinary change, so the next sync carries it to your other tablet.
 - If something changed the same setlist or song in between (another tab, New version, a chart update), Undo says so and changes nothing.

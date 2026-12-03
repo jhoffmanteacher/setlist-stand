@@ -86,8 +86,16 @@ async function loopSetlist(ctx){
     await openSetMenu(page, 'rename');
     await page.locator('.modal input').fill('Renamed Gig'); await page.click('.modal [data-ok]'); await sleep(450);
     assert((await idbAll(page, 'sets')).us.name === 'Renamed Gig', 'rename did not save');
-    const lab = await undoBtn(page).getAttribute('aria-label');
-    assert(/^Undo: Rename Undo Gig$/.test(lab), 'the button does not name the rename: ' + lab);
+    const lab = (await undoBtn(page).textContent()).trim();
+    assert(lab === 'Undo: Rename Undo Gig', 'the button does not say what it will undo before the tap: ' + lab);
+    /* at 360 px (a phone) a long name is cut with an ellipsis: the button stays on the Library's first row beside Add PDFs, on screen */
+    await page.setViewportSize({width: 360, height: 800});
+    await page.click('#tLib'); await page.waitForSelector('#view [data-add]');
+    const fit = await page.evaluate(() => { const u = document.querySelector('#view [data-undo]').getBoundingClientRect(), a = document.querySelector('#view [data-add]').getBoundingClientRect();
+      return {same: Math.abs(u.top - a.top) < 2, right: u.right, page: document.documentElement.scrollWidth}; });
+    assert(fit.same && fit.right <= 360 && fit.page <= 360, 'at 360 px the Undo button does not fit beside Add PDFs: ' + JSON.stringify(fit));
+    await page.setViewportSize({width: 1280, height: 800});
+    await openSet(page, 'us');
 
     /* a double tap on Undo takes back ONE change (there is no Redo) */
     await clearToast(page);

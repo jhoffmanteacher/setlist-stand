@@ -668,7 +668,7 @@ async function shareMenuLoop(ctx){
 
       /* the top: row 1 is the search box and Add PDFs; row 2 (#libMenus) holds the menu buttons; the three old buttons are gone */
       for(const gone of ['[data-split]', '[data-sharesongs]', '[data-shareimport]']) assert(await page.locator('#view ' + gone).count() === 0, `${at}: the Library still has ${gone}`);
-      const row1 = await page.locator('#view .bar').first().locator('button').allTextContents();
+      const row1 = (await page.locator('#view .bar').first().locator('button').allTextContents()).map(t => /^Undo\b/.test(t) ? 'Undo' : t);     // "Undo: <what>" when there is something to undo
       assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs', 'Undo']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
       const row2 = await page.locator('#view #libMenus button').allTextContents();
       assert(row2[0] === 'Import' && row2[1] === 'Share' && await page.locator('#view [data-importmenu]').count() === 1, `${at}: row 2 holds ${JSON.stringify(row2)}`);
@@ -768,7 +768,7 @@ async function setMenuLoop(ctx){
       await page.click('#tSets'); await page.click('#view [data-newset]');
       await page.locator('.modal input[type=text]').fill('Empty menu'); await page.click('.modal [data-ok]');
       await page.waitForSelector(more);
-      const bar = await page.locator('#view .bar').nth(1).locator('button').allTextContents();
+      const bar = (await page.locator('#view .bar').nth(1).locator('button').allTextContents()).map(t => /^Undo\b/.test(t) ? 'Undo' : t);
       assert(JSON.stringify(bar) === JSON.stringify(['Play setlist', 'Add songs', 'Add break', 'More', 'Undo']), `${at}: the bar holds ${JSON.stringify(bar)}`);
       assert(JSON.stringify(await page.locator('#view .bar').first().locator('button').allTextContents()) === JSON.stringify(['‹ Setlists']), `${at}: the top row changed`);
       for(const gone of ['[data-print]', '[data-shareset]', '[data-dup]', '[data-renset]', '[data-gig]', '[data-setcolls]'])

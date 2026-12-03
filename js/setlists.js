@@ -107,7 +107,7 @@ const itemName = it => it.type === 'break' ? `the break \u201c${cutT(it.name)}\u
 const cutT = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 async function removeItem(st, k){
   const items = liveItems(st), it = items[k]; if(!it) return;
-  const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Removed ${itemName(it)}`));
+  const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Remove ${itemName(it)}`));
   if(ok){ const id = lastStep(); if(id) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); else toast(`Removed ${itemName(it)}.`); }
 }
 

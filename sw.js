@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-02-5';
+const VERSION = '2026-12-03-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -113,7 +113,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': 'a8ca1c4cfb69060ad7dd00fcdfc89b8618b2c84121cf9220fc1549ea2e1ed289',
-  'css/app.css': '8efa4f0595041830587a7c66672881e2d1369a3848a47fd9af47de74e90ee135',
+  'css/app.css': '75d7857556239eb96c61247ddcbd1d2904a3f7f0407e8b5ae037044a8632125e',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -159,7 +159,7 @@ const HASHES = {
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'b604d3793df309543ed1c472f96e0194840647de280c87e9c88756b716517b61',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
-  'js/setlists.js': 'e4372085beb49d3881cfefb409be038bebb8a48eaa6a4b938c2f26977bfc934a',
+  'js/setlists.js': 'e3b9e57f5133d7a553518abe7fea61c8052a34db530d213803ee942803f3cb66',
   'js/setlisttext.js': 'c96f4b814b102323d904ed346ea39724936d66c17d8b554fe0ddd638a318afb2',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',
   'js/shareimport.js': '889639d6956e78cf6b7440e718b8f1d93aa387f5f11fdc789538a9fd74cb8769',
@@ -179,7 +179,7 @@ const HASHES = {
   'js/syncmerge.js': '318a65f8882358cce4960500264cfa7e4ed8b706f30ac04a59896ff87536a78a',
   'js/syncplan.js': '51bd34f6612f3428da13a11669da6a9ffe3bff6e502135c47d4f44bcad51e16d',
   'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
-  'js/undo.js': 'd5ecfeb0e7ebe01383d063c25e9cc3121d80275f3a119fe9e44725495d6f152e',
+  'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
   'js/viewer.js': 'e3018119c180d8650750af007ef807752dedcf803f971d4bf8762bd3155f8eb4',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
