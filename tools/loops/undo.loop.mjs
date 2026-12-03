@@ -50,7 +50,7 @@ async function waitToast(page, re, ms = 8000){
 }
 const clearToast = page => page.evaluate(() => { document.querySelector('#toast').textContent = ''; });
 const items = async (page, id) => (await idbAll(page, 'sets'))[id].items.map(it => it.type === 'break' ? 'brk:' + it.name : it.id).join();
-const undoBtn = page => page.locator('#view [data-undo]');
+const undoBtn = page => page.locator('#status [data-undo]');
 async function tapUndo(page){
   await clearToast(page);
   assert(await undoBtn(page).isEnabled(), 'the Undo button is greyed');
@@ -88,12 +88,13 @@ async function loopSetlist(ctx){
     assert((await idbAll(page, 'sets')).us.name === 'Renamed Gig', 'rename did not save');
     const lab = (await undoBtn(page).textContent()).trim();
     assert(lab === 'Undo: Rename Undo Gig', 'the button does not say what it will undo before the tap: ' + lab);
-    /* at 360 px (a phone) a long name is cut with an ellipsis: the button stays on the Library's first row beside Add PDFs, on screen */
+    /* at 360 px (a phone) a long name is cut with an ellipsis: the button sits in the header's slim status row, above the Library's
+       first bar, on screen, no taller than 40 px (Jonathan, 2026-12-03: the rows were too big) */
     await page.setViewportSize({width: 360, height: 800});
     await page.click('#tLib'); await page.waitForSelector('#view [data-add]');
-    const fit = await page.evaluate(() => { const u = document.querySelector('#view [data-undo]').getBoundingClientRect(), a = document.querySelector('#view [data-add]').getBoundingClientRect();
-      return {same: Math.abs(u.top - a.top) < 2, right: u.right, page: document.documentElement.scrollWidth}; });
-    assert(fit.same && fit.right <= 360 && fit.page <= 360, 'at 360 px the Undo button does not fit beside Add PDFs: ' + JSON.stringify(fit));
+    const fit = await page.evaluate(() => { const u = document.querySelector('#status [data-undo]').getBoundingClientRect(), a = document.querySelector('#view [data-add]').getBoundingClientRect();
+      return {above: u.bottom <= a.top, h: u.height, left: u.left, right: u.right, page: document.documentElement.scrollWidth}; });
+    assert(fit.above && fit.h <= 40 && fit.left >= 0 && fit.right <= 360 && fit.page <= 360, 'at 360 px the Undo button is not in the slim row above the Library: ' + JSON.stringify(fit));
     await page.setViewportSize({width: 1280, height: 800});
     await openSet(page, 'us');
 

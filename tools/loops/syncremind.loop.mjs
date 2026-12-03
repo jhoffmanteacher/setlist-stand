@@ -35,7 +35,7 @@ async function loopRemind(ctx){
     await onTabs(A, async w => same(A, 'Last synced 7 days ago.', ['Sync'], '7 days ago, ' + w));
     /* never in the viewer */
     await A.page.click('#libList [data-open]'); await A.page.waitForSelector('#vNext', {state: 'visible'});
-    assert(await A.page.evaluate(() => { const v = document.querySelector('#viewer').getBoundingClientRect(), n = document.querySelector('#libNudge .nudge'); if(!n) return true; const r = n.getBoundingClientRect(); return !document.querySelector('#viewer').contains(n) && v.width >= innerWidth && v.height >= innerHeight && getComputedStyle(document.querySelector('#viewer')).position === 'fixed' && r.height > 0; }), 'the reminder is not covered by the viewer');
+    assert(await A.page.evaluate(() => { const v = document.querySelector('#viewer').getBoundingClientRect(), n = document.querySelector('#libNudge .nudge span');      /* the text: .nudge itself is only a wrapper in the status row (display:contents) */ if(!n) return true; const r = n.getBoundingClientRect(); return !document.querySelector('#viewer').contains(n) && v.width >= innerWidth && v.height >= innerHeight && getComputedStyle(document.querySelector('#viewer')).position === 'fixed' && r.height > 0; }), 'the reminder is not covered by the viewer');
     await A.page.click('#vBack'); await A.page.waitForSelector('#libList');
     /* a change here: today's combined line, no stale clause */
     const id = live(await libraryOf(A))[0].id;

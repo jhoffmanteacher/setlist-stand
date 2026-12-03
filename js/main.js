@@ -17,6 +17,7 @@ import {driveClick, announceSignIn, driveSetUp} from './syncui.js';
 import {onClick as collClick, initShown} from './collections.js';
 import {takeShared, handleShared} from './sharein.js';
 import {undo} from './undo.js';
+import {renderStatus} from './nudge.js';
 
 /* FIRST, before anything else runs: if the page has just come back from Google's sign-in, read the answer and take the
    `#` part (it holds the token) off the address. Nothing else in the app reads the address. */
@@ -60,6 +61,7 @@ function render(){
   $('#tSets').setAttribute('aria-selected', tab !== 'lib');
   const v = $('#view');
   if(tab === 'lib') renderLibrary(v); else renderSetlists(v);
+  renderStatus();                                     // the reminder and Undo, in the header's slim row (js/nudge.js)
 }
 hooks.render = render;
 
@@ -73,16 +75,19 @@ $('#chartUpdateFile').onchange = async e => { if(!ready){ e.target.value = ''; r
 $('#setTextFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await importSetlistText(f, showSet); };
 $('#restoreFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await restoreFrom(f, render, {drive:driveSetUp()}); };
 
-$('#view').addEventListener('click', async e => {
+async function onTap(e){
   const b = e.target.closest('button'); if(!b) return;
   const d = b.dataset;
-  if('undo' in d) return undo();                     // the Undo button on the Library and Setlists screens (js/undo.js)
+  if(!ready) return;
+  if('undo' in d) return undo();                     // the Undo button in the header's status row (js/undo.js, js/nudge.js)
   if('backupnow' in d) return backupNow(b);          // the reminder's Back up now (the Library's Back up / Sync menu is js/library.js)
   if(await driveClick(b, d)) return;
   if(await collClick(b, d)) return;
   if(await libraryClick(b, d)) return;
   await setlistClick(b, d);
-});
+}
+$('#view').addEventListener('click', onTap);
+$('#status').addEventListener('click', onTap);
 
 /* ---------- back to the song after an update reload ---------- */
 const RESUME = 'ss-resume';

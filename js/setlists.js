@@ -12,7 +12,7 @@ import {menuBox} from './menubox.js';
 import {chooseTextFile} from './setlisttext.js';
 import {commit, once} from './saving.js';
 import {readyCheck} from './readycheck.js';
-import {track, undo, lastStep, undoButtonHtml} from './undo.js';
+import {track, undo, lastStep} from './undo.js';
 
 export let openSet = null;
 export const closeSet = () => { openSet = null; };
@@ -31,8 +31,8 @@ export function renderSetlists(v){
     if(!st){ openSet = null; return renderSetlists(v); }
     const items = liveItems(st), n = songCount(st);
     let k = 0;
-    v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}<div id="libNudge"></div>
-      <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button>${undoButtonHtml()}</div>
+    v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}
+      <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button></div>
       ${items.length ? `<ul class="list" id="items">${items.map((it, i) => {
         if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Break</span></span><span class="s">Tap to rename</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
         const s = songById(it.id); k++;
@@ -41,13 +41,13 @@ export function renderSetlists(v){
       : `<div class="empty"><h2>Empty setlist</h2><p>Tap Add songs to pick charts from your library.</p></div>`}`;
   } else {
     const shownSets = sets.filter(inShown), coll = shownColl();
-    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a text file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button>${undoButtonHtml()}</div><div id="libNudge"></div>` +
+    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a text file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button></div>` +
       (shownSets.length ? listHtml(shownSets)
       : coll ? `<div class="empty"><h2>No setlists in ${esc(coll.name)} yet</h2><p>A new setlist joins ${esc(coll.name)} while it is shown.</p></div>`
       : `<div class="empty"><h2>No setlists yet</h2><p>Make one for each gig or rehearsal.</p></div>`);
   }
   showPicked();
-  renderNudge();                       // the backup reminder, under the bar (js/nudge.js)
+  renderNudge();                       // the backup reminder and Undo, in the slim row under the title (js/nudge.js)
   if(!openSet) offerFill();            // once per tablet: gig dates found in setlist names (js/gigui.js)
 }
 
