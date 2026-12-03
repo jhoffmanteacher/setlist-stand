@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-03: A slimmer top of the screen
+- **The backup reminder, Sync and Undo now share one slim row at the top**, right under the ChartShark title, with smaller text and buttons. With nothing to remind you about, Undo sits in the title line beside Library and Setlists and takes no room of its own.
+- On a phone the row only appears when there is a reminder or something to undo.
+
 ## 2026-12-02: Undo
 - **An Undo button** on the Library, the Setlists list and an open setlist. Each tap takes back your newest change, one at a time, up to the last 20: adding, removing, moving or renaming songs and breaks in a setlist, renaming a setlist, its gig date and collections, a new, duplicated, imported or deleted setlist, a song's details, Archive, Copy song, collection changes, and Delete song (the PDF, its marks and its places in your setlists all come back). The button says what it will undo before you tap it, for example "Undo: Rename break" (a long name is cut short with "…"), and a line at the bottom confirms what was undone. The button is grey when there is nothing to undo.
 - The 6-second Undo after Remove in a setlist still works and is the same step.

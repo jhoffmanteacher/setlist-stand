@@ -2,6 +2,7 @@ import {$} from './util.js';
 import {state, newestChange, newestRecordChange} from './store.js';
 import {LAST_BACKUP} from './backup.js';
 import {lastSync} from './sync.js';
+import {undoButtonHtml, undoLabel} from './undo.js';
 
 /* The backup reminder (Jonathan, 2026-11-21): shown when something has CHANGED since the last backup, and only then (not by days).
    "Changed" is any record in any store but `files` whose `updated` is later than the time of the last backup (`ss-last-backup`):
@@ -9,7 +10,8 @@ import {lastSync} from './sync.js';
    newest `updated` in memory (newestChange) as writes happen, so working this out costs nothing, and fires `ss-changed` when it
    moves, so the line below appears after any save without a reload. With songs and no backup ever it says so. A restore counts
    as a backup (js/backup.js sets `ss-last-backup`), so the restored library is not reported as changed until the next change.
-   It is drawn into #libNudge on the Library and the Setlists tabs (an open setlist too), never in the viewer.
+   It is drawn into #libNudge, in the slim status row of the header (#status, index.html) with the Undo button (Jonathan, 2026-12-03:
+   the reminder and Undo rows were too big; one slim row, as high as it can go). The header is under the viewer, so it never shows there.
    The same line also says when something has changed since this tablet's last SYNC (`ss-last-sync`, set by js/sync.js; only once
    this tablet has synced) and offers a Sync button next to Back up now. The two are kept apart in the words: a sync is not a
    backup, so syncing never clears the backup reminder and backing up never clears the sync one. */
@@ -45,9 +47,20 @@ export function renderNudge(){
     : b ? back + (old ? ' ' + lastLine : '')
     : old ? lastLine : '';
   const syncBtn = s || old;
-  el.innerHTML = text ? `<div class="nudge" role="status"><span>${text}</span>${b ? '<button data-backupnow>Back up now</button>' : ''}${syncBtn ? '<button data-syncnow>Sync</button>' : ''}</div>` : '';
+  el.innerHTML = text ? `<div class="nudge"><span role="status">${text}</span>${b ? '<button data-backupnow>Back up now</button>' : ''}${syncBtn ? '<button data-syncnow>Sync</button>' : ''}</div>` : '';
   const last = $('#libLastBackup');
   if(last) last.textContent = !backupDue() && t != null ? `Last backup: ${agoText(daysAgo(t))}.` : '';
+  renderStatus();
+}
+/* The status row (#status in the header): the reminder and the Undo button. With nothing to remind about, only Undo shows and it sits
+   in the title line beside the tabs; with a reminder, the row takes its own slim line under the title (`wide`). On a phone the greyed
+   Undo is left out, so with nothing to say the row takes no room at all (css: the phone layer). Drawn after every screen draw
+   (js/main.js) and every save (`ss-changed` above), so the Undo label is always the newest change. */
+export function renderStatus(){
+  const s = $('#status'), slot = $('#undoSlot'); if(!s || !slot) return;
+  slot.innerHTML = undoButtonHtml();
+  s.classList.toggle('wide', !!s.querySelector('.nudge'));
+  s.classList.toggle('canundo', !!undoLabel());
 }
 addEventListener('ss-changed', renderNudge);
 /* The line depends on the date too: draw it again when the tablet is picked up after a while (no reload needed). Nothing is sent anywhere. */

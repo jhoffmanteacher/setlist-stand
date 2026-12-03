@@ -1894,7 +1894,7 @@ async function stepBackupReminder(t){
   await page.click('#vAnn');
   await drawOn(page, page.locator('#stage .sheet').first());
   await page.click('#tDone');
-  assert(await page.evaluate(() => { const v = document.querySelector('#viewer').getBoundingClientRect(); return !document.querySelector('#viewer .nudge') && [...document.querySelectorAll('.nudge')].every(n => { const r = n.getBoundingClientRect(); return !r.width || document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#viewer'); }); }), 'the reminder shows over the viewer');
+  assert(await page.evaluate(() => { const v = document.querySelector('#viewer').getBoundingClientRect(); return !document.querySelector('#viewer .nudge') && [...document.querySelectorAll('.nudge span, .nudge button')].every(n => { const r = n.getBoundingClientRect(); return !r.width || document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#viewer'); }); }), 'the reminder shows over the viewer');
   await page.click('#vBack');
   await page.click('#tLib');
   await wantNudge('Library after a stroke');
