@@ -27,6 +27,7 @@ export async function openViewer(entries, qi, page = 1){
   prune([]); V.queue = entries; V.hist = [];
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
+  barFit();                                   // the stage starts under the top bar before the first page is sized
   document.body.style.overflow = 'hidden';
   document.body.classList.add('playing');      // hides the "Updated. Tap to reload" banner: a stray tap mid-song must not reload the app
   awakeOpen();
@@ -165,6 +166,16 @@ function prepare(qi, which){
     const n = doc.numPages, per = perFor(n), start = which === 'last' ? lastStartFor(n, per) : 1, {W, H} = stageSize(per), song = songById(e.id);
     for(let i = 0; i < per && start + i <= n; i++) renderPage(start + i, W, H, cropOf(song, start + i), {doc, id:e.id}).catch(() => {});
   }, () => {});                                          // not opened: nothing to draw; a turn into it will show the error
+}
+/* The music is never under the top bar (Jonathan, 2026-12-04): the stage starts at the bar's bottom edge (--vbar on #viewer,
+   read by #stage in css/app.css), whether the bar is showing or tucked away, so the pages keep one size and a kept picture
+   (js/prerender.js) still fits. Returns true when the height changed. A closed viewer measures 0 and is left alone. */
+let barH = -1;
+function barFit(){
+  const h = Math.ceil($('#vtop').getBoundingClientRect().height);
+  if(!h || h === barH) return false;
+  barH = h; viewer.style.setProperty('--vbar', h + 'px');
+  return true;
 }
 const stageSize = per => ({W:Math.floor((stage.clientWidth - 16 - (per - 1) * 6) / per), H:stage.clientHeight - 16});
 /* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them. */
@@ -450,5 +461,8 @@ export function initViewer(){
     else if(k === 'Escape'){ if(!$('#wdMenu').hidden) widthMenu(false); else if(V.annot) setAnnot(false); else closeViewer(); }   // one layer at a time (back means this too: js/backnav.js)
   });
   let rt;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); });
+  const redraw = () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); };
+  addEventListener('resize', redraw);
+  /* the bar's height changes when its buttons wrap to a second row (a narrow window, Split View): the stage follows and the pages are sized again */
+  if(window.ResizeObserver) new ResizeObserver(() => { if(barFit()) redraw(); }).observe($('#vtop'));
 }

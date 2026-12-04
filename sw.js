@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-03-3';
+const VERSION = '2026-12-04-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -113,7 +113,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': '16f8ad67068d074b63f5f2b2f3a56b4b72e5e383694794d8c2951fcf4205fce9',
-  'css/app.css': '8cc179b6845f6da51a7e6cc726f8374d075e049ba6413b6f2f4c850255400914',
+  'css/app.css': '411fcbf94c5f41c58fd6d72b6f3f044d0afe1e503309d0446ecf2daac6b27318',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -181,7 +181,7 @@ const HASHES = {
   'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
-  'js/viewer.js': 'e3018119c180d8650750af007ef807752dedcf803f971d4bf8762bd3155f8eb4',
+  'js/viewer.js': '90ad2e2782a936f35603d3223cb347f6197dd9b26fa34b03929d0791c5add549',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'manifest.webmanifest': '3a0be1acf5af2069de281099192bce14f2f04fc2fb56c86b331a1bed441e45d1',
   'vendor/fonts/barlow-400.ttf': 'a35caa4687f434d66453c1fe423d7074cfa9fd7ab80c19b0780f3862887d2fc9',
