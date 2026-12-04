@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04: The music starts under the top bar
+- **The top bar in the song view no longer covers the top of the music.** Pages are now sized to fit the space under the bar, so nothing is hidden, and tapping the middle to hide the bar no longer moves or resizes the page. On a sideways tablet the music is a little smaller than before; upright it usually is not.
+- **The bar is slimmer:** the song name and the page line now sit on one line, with less padding around the buttons (about 60 px down to 52 px on a tablet). The buttons keep their full finger size.
+
 ## 2026-12-03: A slimmer top of the screen
 - **The backup reminder, Sync and Undo now share one slim row at the top**, right under the ChartShark title, with smaller text and buttons. With nothing to remind you about, Undo sits in the title line beside Library and Setlists and takes no room of its own.
 - On a phone the row only appears when there is a reminder or something to undo.

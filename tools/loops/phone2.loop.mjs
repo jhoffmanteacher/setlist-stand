@@ -11,6 +11,10 @@
  *       Escape closes the song; nothing stored changed; no page errors.
  *   - a tablet in Split View (window 390x844, screen 1024x768): Annotate and Crop are offered, Annotate opens its tools.
  *   - a tablet (1280x800): Annotate and Crop are offered; an edge tap turns the page and the top bar STAYS (the gig behaviour).
+ *   - phone 2 bar (Jonathan, 2026-12-04: the top bar hid the top of the music): on tablets both ways round, two pages and one,
+ *     Split View and phones, every page drawn starts at or below the bar's bottom edge and ends on the screen, and the bar is
+ *     slim (one row of 44 px buttons, at most 52 px, on a tablet as wide as an iPad); after a turn and with the bar tucked away the pages keep
+ *     their size. SS_SHOTS=<dir> saves a screenshot of each.
  */
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
@@ -81,6 +85,15 @@ async function swipe(page, from, to){
 }
 
 const PHONES = [[390, 844], [360, 640], [844, 390], [915, 412]];
+/* [name, window, screen (a phone when it is the window's size), two pages, the tallest bar allowed (a tablet: one row)] */
+const BAR_CASES = [
+  ['ipad landscape two', [1366, 1024], [1366, 1024], true, 52], ['ipad landscape one', [1366, 1024], [1366, 1024], false, 52],
+  ['ipad portrait', [1024, 1366], [1024, 1366], true, 52], ['ipad 10 landscape', [1180, 820], [1180, 820], true, 52],
+  ['android landscape', [1280, 800], [1280, 800], true, 52], ['android portrait', [800, 1280], [800, 1280], true, 52],
+  ['split view', [390, 844], [1024, 768], true, 0], ['phone portrait', [390, 844], [390, 844], true, 0], ['phone landscape', [844, 390], [844, 390], true, 0],
+];
+const sheetGeo = page => page.evaluate(() => ({bar: document.querySelector('#vtop').getBoundingClientRect().bottom,
+  sheets: [...document.querySelectorAll('#stage .sheet')].map(e => { const r = e.getBoundingClientRect(); return {t: r.top, b: r.bottom, l: r.left, r: r.right, w: r.width, h: r.height}; })}));
 
 export const loops = [
   ...PHONES.map(([w, h]) => ({name: `phone 2 ${w}x${h}: the viewer on a phone has no Annotate or Crop, its bar fits, marks show, turns tuck the bar away`, async run(ctx){
@@ -156,4 +169,40 @@ export const loops = [
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
     } finally { await s.close(); }
   }},
+
+  ...BAR_CASES.map(([name, [w, h], [sw, sh], two, maxBar]) => ({name: `phone 2 bar ${name} ${w}x${h}: the top bar never covers the music`, async run(ctx){
+    const phone = sw === w && sh === h && Math.min(w, h) < 600;
+    const s = await ctx.session({viewport: {width: w, height: h}, screen: {width: sw, height: sh}, isMobile: phone, hasTouch: true}), page = s.page;
+    try{
+      await s.goto(); await restoreZip(page, await backupFile());
+      await page.evaluate(t => { try{ localStorage.setItem('ss-two', t ? '1' : '0'); }catch(e){} }, two);
+      await page.reload(); await page.locator('#tLib').waitFor();
+      await openSong(page);
+      const check = async when => {
+        const g = await sheetGeo(page);
+        assert(g.sheets.length, `no page drawn ${when} (${name})`);
+        for(const r of g.sheets){
+          assert(r.t >= g.bar - 0.5, `the top bar (bottom ${g.bar}) covers the music ${when} on ${name} ${w}x${h}: page top ${r.t}`);
+          assert(r.b <= h + 0.5 && r.l >= -0.5 && r.r <= w + 0.5, `a page runs off the screen ${when} on ${name} ${w}x${h}: ${JSON.stringify(r)}`);
+        }
+        return g;
+      };
+      const g0 = await check('when the song opens');
+      if(maxBar) assert(g0.bar <= maxBar, `the top bar is ${g0.bar} px high on ${name} ${w}x${h} (at most ${maxBar}: one slim row)`);
+      if(process.env.SS_SHOTS) await page.screenshot({path: path.join(process.env.SS_SHOTS, `bar-${name.replace(/ /g, '-')}-${w}x${h}.png`)});
+      const p0 = await sub(page);
+      await tapAt(page, .9);
+      await waitFor(async () => await sub(page) !== p0, async () => `a tap on the right edge did not turn the page: ${await sub(page)}`);
+      await sleep(400);
+      const g1 = await check('after a page turn');
+      /* tucked away (a phone after a turn; a tablet after a tap in the middle) the pages keep their size: nothing is drawn again */
+      if(!(await page.evaluate(() => document.querySelector('#viewer').classList.contains('hide')))) await tapAt(page, .5);
+      await waitFor(() => page.evaluate(() => document.querySelector('#viewer').classList.contains('hide')), 'the top bar did not tuck away');
+      await sleep(400);
+      const g2 = await check('with the bar tucked away');
+      assert(g2.sheets[0].h === g1.sheets[0].h && g2.sheets[0].t === g1.sheets[0].t, `the page moved or changed size when the bar tucked away on ${name}: ${JSON.stringify([g1.sheets[0], g2.sheets[0]])}`);
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+      console.log(`    ${name} ${w}x${h}: bar ${Math.round(g0.bar)} px, page ${Math.round(g0.sheets[0].w)}x${Math.round(g0.sheets[0].h)} from ${Math.round(g0.sheets[0].t)}`);
+    } finally { await s.close(); }
+  }})),
 ];

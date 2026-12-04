@@ -80,17 +80,25 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .warn{background:var(--acc);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0}
 #viewer{position:fixed;inset:0;background:#0e0f12;display:none;z-index:10}
 #viewer.on{display:block}
-#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+/* the music starts under the top bar, never under it (Jonathan, 2026-12-04): --vbar is the bar's height, kept by barFit() in js/viewer.js */
+#stage{position:absolute;inset:0;top:var(--vbar,0px);display:flex;align-items:center;justify-content:center;gap:6px;touch-action:none;user-select:none;-webkit-user-select:none}
 .sheet{position:relative;background:#fff;box-shadow:0 2px 18px rgba(0,0,0,.5);flex:none}
 .sheet canvas{position:absolute;inset:0;width:100%;height:100%}
 .ink{mix-blend-mode:multiply}
 .chrome{position:absolute;left:0;right:0;display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(20,21,25,.93);color:#eeeae2;flex-wrap:wrap;transition:opacity .2s}
 .chrome button{background:#2a2c33;border-color:#3a3d45;color:#eeeae2}
 .chrome button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
-#vtop{top:0}
+#vtop{top:0;padding-top:4px;padding-bottom:4px;gap:6px}
+/* a slim bar (Jonathan, 2026-12-04): less padding round the buttons (they keep the 44 px touch size), and the title and page line on ONE line */
+#vtop button{padding:0 12px}
 .ttl{flex:1 1 160px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ttl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
 .ttl span{font-size:13px;color:#aeaba3}
+#vtop .ttl{display:flex;align-items:baseline;gap:10px;min-width:0}
+#vtop .ttl b{flex:0 1 auto;min-width:0}
+#vtop .ttl #vSub{flex:none}
+#vtop .ttl #vReady{flex:0 1 auto;min-width:0;margin-left:0;overflow:hidden;text-overflow:ellipsis}
+#vtop .ttl #vReady[hidden]{display:none}
 .ttl #vReady{margin-left:10px;color:#9ec99e}
 .ttl #vReady::before{content:"\00B7\00A0\00A0"}
 #tools{bottom:0;justify-content:center}
@@ -227,7 +235,7 @@ textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 /* Safe areas: notch, rounded corners and the home indicator (the viewport has viewport-fit=cover). */
 .app{padding-left:max(4vw,16px,env(safe-area-inset-left));padding-right:max(4vw,16px,env(safe-area-inset-right));padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 .top{padding-top:calc(14px + env(safe-area-inset-top))}
-#vtop{padding-top:calc(8px + env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+#vtop{padding-top:calc(4px + env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
 #tools,#cropBar{padding-bottom:calc(8px + env(safe-area-inset-bottom));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
 #cropStage{bottom:calc(64px + env(safe-area-inset-bottom))}
 #nextup{right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}
