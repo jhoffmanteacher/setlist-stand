@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-05-2';
+const VERSION = '2026-12-05-8';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -114,7 +114,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': 'd8f05bda7c726319317b0e92598f89044e0a96183f78a5de2e6b30676c33b902',
-  'css/app.css': '290fddce0fa7818627f6217314daf6d07fdd0c8b253b83c1eb67082705a687f5',
+  'css/app.css': '4ce4f4f812f95bc806b082fb765d0f0f04e50df83725b2dcb677b89f66d914dc',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',

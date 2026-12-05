@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-05: Even bigger text on a phone
+- **Song names on a phone are now a third bigger than they were this morning, and the rest of the text about a quarter bigger** (it was still too small on an Android phone). The search box, tabs and menu buttons at the top stay a little smaller, so the first songs still show without scrolling. Tablets and the music are unchanged.
+
 ## 2026-12-05: Bigger text on a phone
 - **On a phone, the song lists and the rest of the app use bigger text**: song names, the page counts under them, buttons, menus, dialogs and messages are all about an eighth bigger, and song names a little more. Tablets and the music itself are unchanged.
 

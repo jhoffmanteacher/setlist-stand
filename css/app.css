@@ -374,26 +374,30 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   button.undobtn{max-width:min(200px, 50vw);padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}
-/* Bigger text on a phone (Jonathan, 2026-12-05: "the song lists and app font" were too small to read): the same phone-size windows
-   as above, about an eighth bigger everywhere, a little more for the song names in the lists. The music in the viewer is untouched. */
+/* Bigger text on a phone (Jonathan, 2026-12-05: "the song lists and app font" were too small to read, and after a first bump of an eighth
+   "still really small" on his Android phone): the same phone-size windows as above, a quarter bigger everywhere, song names a third.
+   The music in the viewer is untouched. */
 @media(max-width:600px),(max-height:500px){
-  body{font-size:18px}
-  .bar input,.pickq,.box input[type=text],.box input[type=date],#splitter input[type=text],#splitter input[type=number]{font-size:18px}
-  .row .t,.mrow .mname{font-size:21px}
-  .row .s{font-size:16px}
-  .hint,.fld,.tl-out,.cu-n,.srow .pgs{font-size:16px}
+  body{font-size:20px}
+  .bar input,.pickq,.box input[type=text],.box input[type=date],#splitter input[type=text],#splitter input[type=number]{font-size:20px}
+  .row .t,.mrow .mname{font-size:24px}
+  .row .s{font-size:18px}
+  .hint,.fld,.tl-out,.cu-n,.srow .pgs{font-size:18px}
   .status,.status button,.plbtn{font-size:16px}
-  .acts button{font-size:16px}
+  .acts button{font-size:18px}
   .tonight .tnmore{font-size:16px}
-  .grp,.grp button,.gigline{font-size:20px}
-  .menuitem b{font-size:22px}
-  .menuitem span{font-size:18px}
-  .tag{font-size:14px}
-  .jump .jbrk{font-size:16px}
-  .jump .jnow{font-size:15px}
-  .az button{font-size:15px}
-  .rclist .row .s{font-size:17px}
-  #toast{font-size:18px}
+  .grp,.grp button,.gigline{font-size:22px}
+  .menuitem b{font-size:24px}
+  .menuitem span{font-size:19px}
+  .tag{font-size:15px}
+  .jump .jbrk{font-size:18px}
+  .jump .jnow{font-size:16px}
+  .az button{font-size:16px}
+  .rclist .row .s{font-size:19px}
+  #toast{font-size:19px}
+  .box h2{font-size:32px}
+  .tabs,.collbar,.tonight,#libMenus,.bar input{font-size:18px}
+  .readyline,.libcount{font-size:16px}      /* the header keeps its height: the first song row stays on screen (phone 1) */
 }
 
 /* ---------- ready for the gig (js/readycheck.js, js/boot.js; 2026-11-23) ---------- */
