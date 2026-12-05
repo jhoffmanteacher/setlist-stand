@@ -374,6 +374,27 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   button.undobtn{max-width:min(200px, 50vw);padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}
+/* Bigger text on a phone (Jonathan, 2026-12-05: "the song lists and app font" were too small to read): the same phone-size windows
+   as above, about an eighth bigger everywhere, a little more for the song names in the lists. The music in the viewer is untouched. */
+@media(max-width:600px),(max-height:500px){
+  body{font-size:18px}
+  .bar input,.pickq,.box input[type=text],.box input[type=date],#splitter input[type=text],#splitter input[type=number]{font-size:18px}
+  .row .t,.mrow .mname{font-size:21px}
+  .row .s{font-size:16px}
+  .hint,.fld,.tl-out,.cu-n,.srow .pgs{font-size:16px}
+  .status,.status button,.plbtn{font-size:16px}
+  .acts button{font-size:16px}
+  .tonight .tnmore{font-size:16px}
+  .grp,.grp button,.gigline{font-size:20px}
+  .menuitem b{font-size:22px}
+  .menuitem span{font-size:18px}
+  .tag{font-size:14px}
+  .jump .jbrk{font-size:16px}
+  .jump .jnow{font-size:15px}
+  .az button{font-size:15px}
+  .rclist .row .s{font-size:17px}
+  #toast{font-size:18px}
+}
 
 /* ---------- ready for the gig (js/readycheck.js, js/boot.js; 2026-11-23) ---------- */
 .readyline{margin:0 0 10px}

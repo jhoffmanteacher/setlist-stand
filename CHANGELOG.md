@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-05: Bigger text on a phone
+- **On a phone, the song lists and the rest of the app use bigger text**: song names, the page counts under them, buttons, menus, dialogs and messages are all about an eighth bigger, and song names a little more. Tablets and the music itself are unchanged.
+
 ## 2026-12-05: Zoom on a phone
 - **Pinch to zoom a chart on a phone.** Spread two fingers on the page to zoom in (up to 4 times), then drag with one finger to move around. Once your fingers rest, the page is drawn again so the zoomed music is sharp.
 - **To see the whole page again,** tap **Fit page** (bottom left), pinch back in, or just turn the page: every new page starts whole.
