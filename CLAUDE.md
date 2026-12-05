@@ -17,7 +17,7 @@ An installable web app (PWA) for a teacher and gigging musician who plays PDF ch
 - `js/`, one job per file, named for it:
   - Core: `util` (dialogs, toasts, pdf.js wrapper), `device` (`isPhone()`), `store` (IndexedDB), `saving` (`commit()`, `once()`), `undo` (the Undo button: `track()`, `undo()`, `clearUndo()`), `names`, `importname`, `errors`, `nudge`, `backnav`, `main`
   - Library and setlists: `library`, `copysong`, `azstrip`, `collections`, `setlists`, `gigdate`, `gigui`, `setlisttext`, `menubox`
-  - Viewer: `viewer`, `pagecache`, `prerender`, `awake`, `ink`, `crop`
+  - Viewer: `viewer`, `pagecache`, `prerender`, `awake`, `ink`, `crop`, `zoom` (pinch to zoom on a phone)
   - Output and backup: `print`, `downloadall`, `backup`, `restoreplan`, `restoreask`, `zipread`, `deleteops`
   - Split and share: `songlist`, `songpdf`, `split`, `sharepack`, `share`, `shareimport`, `newversion`, `chartfile`, `chartupdate`
   - Paste chords and Share to ChartShark: `chordtext` (read and transpose), `chordpdf` (draw), `pasteimport` (the box), `sharein` (the Android share target's inbox), `importhelp` (Import -> From a website or another app); `docs/SHARE-AND-PASTE.md` has the iPad routes

@@ -125,6 +125,11 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #vAwake[data-state=dim]::after{content:"!";position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:#e0a800;color:#1a1a1a;font-size:13px;font-weight:700;line-height:18px;text-align:center}
 #nextup{position:absolute;right:12px;bottom:12px;background:rgba(20,21,25,.88);color:#eeeae2;padding:8px 12px;border-radius:10px;font-size:15px;pointer-events:none}
 #viewer.annot #nextup{display:none}
+/* pinch to zoom on a phone (js/zoom.js): the stage is scaled from its top left corner; Fit page shows the whole page again */
+#stage{transform-origin:0 0}
+#viewer{overflow:hidden}
+#vFit{position:absolute;left:max(12px,env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));min-height:44px;background:rgba(20,21,25,.9);border-color:#3a3d45;color:#eeeae2}
+#vFit[hidden]{display:none}
 /* Collections: the picker under the tabs, the manager dialog and the tick boxes in Edit */
 .collbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}
 .collchips{display:contents}

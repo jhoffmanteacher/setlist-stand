@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05: Zoom on a phone
+- **Pinch to zoom a chart on a phone.** Spread two fingers on the page to zoom in (up to 4 times), then drag with one finger to move around. Once your fingers rest, the page is drawn again so the zoomed music is sharp.
+- **To see the whole page again,** tap **Fit page** (bottom left), pinch back in, or just turn the page: every new page starts whole.
+- While zoomed, dragging moves the page and never turns it. A quick tap on the edge still turns the page, and a tap in the middle still shows or hides the top bar.
+- Tablets are unchanged.
+
 ## 2026-12-04: The music starts under the top bar
 - **The top bar in the song view no longer covers the top of the music.** Pages are now sized to fit the space under the bar, so nothing is hidden, and tapping the middle to hide the bar no longer moves or resizes the page. On a sideways tablet the music is a little smaller than before; upright it usually is not.
 - **The bar is slimmer:** the song name and the page line now sit on one line, with less padding around the buttons (about 60 px down to 52 px on a tablet). The buttons keep their full finger size.

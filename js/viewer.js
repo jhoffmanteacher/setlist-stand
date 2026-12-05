@@ -8,6 +8,7 @@ import {initBackNav} from './backnav.js';
 import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointerMove, inkPointerUp, inkPointerCancel} from './ink.js';
 import {jumpList} from './songjump.js';
 import {isPhone} from './device.js';
+import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
 /* cache: rendered pages (js/pagecache.js). prep: queue index -> {id, p: Promise of an open pdf.js document} for the songs
@@ -42,6 +43,7 @@ export function closeViewer(){
   setAnnot(false);
   viewer.classList.remove('on');
   V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null;
+  zoomReset(false);
   if(V.doc){ V.doc.destroy(); V.doc = null; }
   prune([]);                                  // songs prepared for a turn that never came: closed, their pages released
   stopReady();                                // the pages drawn ahead for the setlist (js/prerender.js) go too
@@ -303,6 +305,7 @@ export async function draw(){
   /* V.dt first, break or not: a render still running for the page just left (its document is kept open now) must find
      V.dt changed and never paint over the break page */
   const dt = ++V.dt;
+  zoomReset();                                  // a turn, a resize or a redraw shows the whole page again (js/zoom.js)
   if(V.brk) return drawBreak();
   if(V.bad) return drawBad();
   if(!V.doc) return;
@@ -401,14 +404,17 @@ export const TAP_MS = 500;
 stage.addEventListener('pointerdown', e => {
   touchReady();
   if(inkPointerDown(e)) return;
+  if(zoomDown(e)){ gest = null; return; }        // two fingers on a phone: a pinch, never a tap or a swipe (js/zoom.js)
   if(gest && !e.isPrimary && Date.now() - gest.t < 2000) return;
   gest = {id:e.pointerId, x:e.clientX, y:e.clientY, t:Date.now(), ts:e.timeStamp};
 });
-stage.addEventListener('pointermove', inkPointerMove);
+stage.addEventListener('pointermove', e => { if(!zoomMove(e)) inkPointerMove(e); });
 stage.addEventListener('pointerup', e => {
   if(inkPointerUp(e)) return;
+  if(zoomUp(e)) return;
   if(!gest || e.pointerId !== gest.id) return;
   const dx = e.clientX - gest.x, dy = e.clientY - gest.y, held = e.timeStamp - gest.ts; gest = null;      // the browser's own times of the two events: a long task between the two handlers must not turn a quick tap into a hold
+  if(zoomed() && Math.hypot(dx, dy) >= 12) return;        // zoomed in, a drag moves the page (js/zoom.js); only a tap still turns
   /* On a phone the top bar covers a large part of the chart, so a turn made on the page itself (a swipe or an edge tap)
      tucks it away; a tap in the middle brings it back. A tablet keeps the bar until that tap, as before. */
   const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };
@@ -423,6 +429,7 @@ stage.addEventListener('pointerup', e => {
 });
 stage.addEventListener('pointercancel', e => {
   inkPointerCancel(e);
+  zoomUp(e);
   if(gest && gest.id === e.pointerId) gest = null;
 });
 
@@ -432,6 +439,13 @@ export function initViewer(){
   initAwake();
   $('#vCrop').onclick = () => openCropper();
   $('#vPrev').onclick = prev;
+  /* pinch to zoom on a phone; a page zoomed in is drawn again, sharper, at the zoomed size once the fingers rest */
+  initZoom({stage, viewer, fit:$('#vFit'), annot:() => V.annot, sharpen:async (sh, f) => {
+    const ink = sh.querySelector('canvas.ink'), doc = V.doc;
+    if(!doc || !ink || ink._ink !== V.ink) return null;
+    const pn = +ink.dataset.pn;
+    return (await paintPage(doc, pn, sh.offsetWidth * f, sh.offsetHeight * f, cropOf(V.song, pn) || FULL_CROP)).cv;
+  }});
   $('#vNext').onclick = next;
   $('#v2up').onclick = () => { V.two = !V.two; try{ localStorage.setItem('ss-two', V.two ? '1' : '0'); }catch(e){} stopReady(); V.cache.clear(); draw(); };
   /* An iPad app opened from the Home Screen icon (navigator.standalone, an iOS-only flag) already fills the screen and the

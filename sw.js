@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-04-1';
+const VERSION = '2026-12-05-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -50,6 +50,7 @@ const PRECACHE = [
   'js/undo.js',
   'js/setlists.js',
   'js/viewer.js',
+  'js/zoom.js',
   'js/backnav.js',
   'js/pagecache.js',
   'js/prerender.js',
@@ -112,13 +113,13 @@ const PRECACHE = [
    (VERSION and this table together); never edit by hand. tools/checks.mjs fails when it is not exactly right. Keyed by the
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
-  './': '16f8ad67068d074b63f5f2b2f3a56b4b72e5e383694794d8c2951fcf4205fce9',
-  'css/app.css': '411fcbf94c5f41c58fd6d72b6f3f044d0afe1e503309d0446ecf2daac6b27318',
+  './': 'd8f05bda7c726319317b0e92598f89044e0a96183f78a5de2e6b30676c33b902',
+  'css/app.css': 'a3c8e6e0b1b39777e5b7ba90e9d3126794cccb0899fcce012201466b71bd2bce',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
-  'index.html': '16f8ad67068d074b63f5f2b2f3a56b4b72e5e383694794d8c2951fcf4205fce9',
+  'index.html': 'd8f05bda7c726319317b0e92598f89044e0a96183f78a5de2e6b30676c33b902',
   'js/awake.js': '5e2c189dbaf850421b76a1a8dafc1143d22903913832c0ec93875ff7a7277563',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
   'js/backnav.js': 'd39acc3113a466b40a2ddbd4174b62e7ffc3233bd79db8bf4aadfccc2f754d41',
@@ -181,8 +182,9 @@ const HASHES = {
   'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'e65628f9474f6b30c0dfb2f7ad92528d92559abf86f4d3b9398c67e4398ebd9c',
-  'js/viewer.js': '90ad2e2782a936f35603d3223cb347f6197dd9b26fa34b03929d0791c5add549',
+  'js/viewer.js': 'bf562ffc3a2804e2323838e46a4ba9cdfbdc48f06eb2e8018b64be9d2251b051',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
+  'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
   'manifest.webmanifest': '3a0be1acf5af2069de281099192bce14f2f04fc2fb56c86b331a1bed441e45d1',
   'vendor/fonts/barlow-400.ttf': 'a35caa4687f434d66453c1fe423d7074cfa9fd7ab80c19b0780f3862887d2fc9',
   'vendor/fonts/barlow-500.ttf': '91c841fdfa8e7b94ffedbb983a363947ba6ed720f3bbf0c71d48b618053655bc',
