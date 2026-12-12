@@ -216,11 +216,12 @@ export function form(title, fields, checks, check = null){
      or number while a search hides them, and the button still counts them. It does not take focus when the dialog opens (the
      on-screen keyboard of a tablet would cover the list): focus starts on the dialog itself.
    Every row is a real checkbox; with numbers its label ends ", N" for a screen reader. Nothing is returned until the button. */
-export function pick(songs, {title = 'Add songs', button = 'Add', needOne = false, all = null, ordered = false} = {}){
+export function pick(songs, {title = 'Add songs', button = 'Add', needOne = false, all = null, ordered = false, q: q0 = ''} = {}){
   const sorted = list => [...list].sort(compareSongs);          // A to Z by song name, like the library (items carry song, artist, version, or just a title)
   const short = sorted(songs), long = all ? sorted(all) : short, order = [];       // order: the ids picked, in the order they were tapped
   let showAll = false, showArch = false, q = '';
   const hasArch = long.some(s => s.archived);
+  if(q0 && short.some(s => !s.archived && songMatches(s, q0))) q = q0;     // a search to start with (a placeholder's name), only when it finds a song
   return new Promise(res => {
     const rows = () => {
       const every = showAll ? long : short, base = every.filter(s => showArch || !s.archived), list = base.filter(s => songMatches(s, q));
@@ -229,7 +230,7 @@ export function pick(songs, {title = 'Add songs', button = 'Add', needOne = fals
       return list.map(s => { const n = order.indexOf(s.id) + 1;
         return `<label${ordered ? ' class="po"' : ''}><input type="checkbox" value="${esc(s.id)}" ${n ? 'checked' : ''}>${ordered ? `<span class="badge" aria-hidden="true">${n || ''}</span>` : ''}<span class="pt">${esc(s.title)}${s.archived ? ' (archived)' : ''}</span>${ordered && n ? `<span class="vh">, ${n}</span>` : ''}</label>`; }).join('');
     };
-    const m = modal(`<h2>${esc(title)}</h2><input type="search" class="pickq" aria-label="Search songs" placeholder="Search songs" autocomplete="off" autocapitalize="off" spellcheck="false">${all ? '<label class="sw-row"><input type="checkbox" data-showall>Show all songs</label>' : ''}${hasArch ? '<label class="sw-row"><input type="checkbox" data-showarch>Show archived</label>' : ''}<div class="pick">${rows()}</div><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>${esc(button)}</button></div>`);
+    const m = modal(`<h2>${esc(title)}</h2><input type="search" class="pickq" aria-label="Search songs" placeholder="Search songs" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(q)}">${all ? '<label class="sw-row"><input type="checkbox" data-showall>Show all songs</label>' : ''}${hasArch ? '<label class="sw-row"><input type="checkbox" data-showarch>Show archived</label>' : ''}<div class="pick">${rows()}</div><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>${esc(button)}</button></div>`);
     const ok = m.querySelector('[data-ok]'), box = m.querySelector('.pick');
     m.firstElementChild.focus();                       // modal() puts focus in the first field, which is the search box: the tablet keyboard must not pop up by itself
     const sync = () => {

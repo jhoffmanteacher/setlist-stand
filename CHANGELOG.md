@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12: Placeholders for songs not in your Library
+- **Import a setlist from a text file now keeps every song, even ones not in your Library.** A line that matches no song becomes a **placeholder** in its spot, showing the song's name. The review box tells you which lines will be placeholders.
+- **To swap in the real chart,** add the song to your Library, open the setlist and tap the placeholder. The song list opens already searched for its name: tap the song and **Use**. Undo puts the placeholder back.
+- **While playing,** a placeholder shows a page with the song's name and "Not in your Library yet", like a break page. Print and Download PDF skip it.
+- A file where nothing matches yet now makes a setlist of placeholders instead of being refused.
+
 ## 2026-12-05: Even bigger text on a phone
 - **Song names on a phone are now a third bigger than they were this morning, and the rest of the text about a quarter bigger** (it was still too small on an Android phone). The search box, tabs and menu buttons at the top stay a little smaller, so the first songs still show without scrolling. Tablets and the music are unchanged.
 

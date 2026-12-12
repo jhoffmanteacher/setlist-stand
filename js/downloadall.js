@@ -47,7 +47,8 @@ export function listText(st, fileOf){
   lines.push('');
   let k = 0;
   for(const it of liveItems(st)){
-    if(it.type === 'break') lines.push(`--- ${it.name} ---`);
+    if(it.type === 'break' && it.placeholder === true) lines.push(`- ${it.name} (not in the Library)`);      // a placeholder: no chart, not numbered
+    else if(it.type === 'break') lines.push(`--- ${it.name} ---`);
     else lines.push(`${++k}. ${titleOf(it.id)}${fileOf.has(it.id) ? '' : ' (no PDF on this tablet)'}`);
   }
   return lines.join('\n') + '\n';

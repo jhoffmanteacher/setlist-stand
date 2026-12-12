@@ -102,9 +102,11 @@ async function importText(page, name, data, opts = {}){
   return res;
 }
 
-/* An expected setlist written by hand: ['S', title] | ['B', break name]. Compared item by item; break ids must be new and plain. */
+/* An expected setlist written by hand: ['S', title] | ['B', break name] | ['P', placeholder name]. Compared item by item; break ids
+   must be new and plain. A placeholder is a break marked placeholder:true and nothing else (never a song). */
 function sameItems(set, want, by, what){
-  const got = set.items.map(it => it.type === 'break' ? ['B', it.name] : ['S', [...by.values()].find(s => s.id === it.id)?.title || '?' + it.id]);
+  for(const it of set.items) if('placeholder' in it) assert(it.type === 'break' && it.placeholder === true, `${what}: a placeholder mark on ${JSON.stringify(it)}`);
+  const got = set.items.map(it => it.type === 'break' ? [it.placeholder ? 'P' : 'B', it.name] : ['S', [...by.values()].find(s => s.id === it.id)?.title || '?' + it.id]);
   const bad = [];
   for(let i = 0; i < Math.max(got.length, want.length); i++) if(JSON.stringify(got[i]) !== JSON.stringify(want[i])) bad.push(`#${i + 1}: got ${JSON.stringify(got[i])}, want ${JSON.stringify(want[i])}`);
   assert(!bad.length, `${what}: ${bad.slice(0, 5).join('; ')}`);
@@ -118,11 +120,13 @@ const others = s => ({songs: s.songs, files: s.files, ink: s.ink, colls: s.colls
 const CASES = [
   {name: 'numbers and bullets, case, accents, quotes.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena'], ['S', '1999 - Prince'], ['S', ARCHIVED], ['S', '99 Luftballons - Nena'], ['S', 'Superstition - Stevie Wonder']],
     text: '1. cafe DEL mar\n2) Don\'t Stop Believin\' - Journey\n- superstition\n* 99 Luftballons\n• 1999\n(6) old  song\n99 Luftballons\n12 Superstition\n'},
-  {name: 'Song - Artist and choices.txt', want: [['S', 'War Pigs - Black Sabbath'], ['S', 'War Pigs (in G) - Black Sabbath'], ['S', 'Hallelujah - Jeff Buckley'], ['S', 'Hallelujah - Leonard Cohen'], ['S', 'Yesterday - The Beatles'], ['S', 'War Pigs (in G) - Black Sabbath']],
+  {name: 'Song - Artist and choices.txt', want: [['S', 'War Pigs - Black Sabbath'], ['S', 'War Pigs (in G) - Black Sabbath'], ['S', 'Hallelujah - Jeff Buckley'], ['S', 'Hallelujah - Leonard Cohen'], ['S', 'Yesterday - The Beatles'], ['S', 'War Pigs (in G) - Black Sabbath'], ['P', 'Nothing Like This']],
     text: 'War Pigs - Black Sabbath\nWar Pigs (in G) - Black Sabbath\nHallelujah\nhallelujah - leonard cohen\nYesterday\nYesterday – The Beatles\nWar Pigs\nNothing Like This\n',
-    choices: {'Hallelujah': 'Hallelujah - Jeff Buckley', 'Yesterday': 'Leave this line out', 'War Pigs': 'War Pigs (in G) - Black Sabbath'}, counts: '4 songs found, 3 to choose, 1 line not found', left: 2},
-  {name: 'breaks, CRLF.txt', want: [['S', 'Superstition - Stevie Wonder'], ['B', 'Break'], ['B', 'Break'], ['B', 'Set break 2'], ['B', 'Intermission'], ['B', 'Break'], ['S', 'Café del Mar - Energy 52']],
-    text: 'Superstition\r\n---\r\nBreak\r\n[Set break 2]\r\n== Intermission ==\r\nBreak My Stride\r\n***\r\nCafé del Mar\r\n# a comment\r\n\r\n', counts: '2 songs found, 5 breaks, 1 line not found'},
+    choices: {'Hallelujah': 'Hallelujah - Jeff Buckley', 'Yesterday': 'Leave this line out', 'War Pigs': 'War Pigs (in G) - Black Sabbath'}, counts: '4 songs found, 3 to choose, 1 not in your Library (a placeholder)', left: 1},
+  {name: 'breaks, CRLF.txt', want: [['S', 'Superstition - Stevie Wonder'], ['B', 'Break'], ['B', 'Break'], ['B', 'Set break 2'], ['B', 'Intermission'], ['P', 'Break My Stride'], ['B', 'Break'], ['S', 'Café del Mar - Energy 52']],
+    text: 'Superstition\r\n---\r\nBreak\r\n[Set break 2]\r\n== Intermission ==\r\nBreak My Stride\r\n***\r\nCafé del Mar\r\n# a comment\r\n\r\n', counts: '2 songs found, 5 breaks, 1 not in your Library (a placeholder)'},
+  {name: 'nothing found yet.txt', want: [['P', 'Nothing'], ['B', 'Break'], ['P', 'Also nothing']], text: '1. Nothing\n---\n2. Also nothing\n',
+    counts: '0 songs found, 1 break, 2 not in your Library (placeholders)'},
   {name: 'CR and mixed line ends.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', 'War Pigs - Black Sabbath'], ['S', '1999 - Prince']],
     text: 'Superstition\rCafé del Mar\nWar Pigs - Black Sabbath\r\n1999'},
   {name: 'byte-order mark.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52']],
@@ -133,9 +137,9 @@ const CASES = [
     data: (() => { const le = Buffer.from('Superstition\nCafé del Mar', 'utf16le'), be = Buffer.alloc(le.length); for(let i = 0; i < le.length; i += 2){ be[i] = le[i + 1]; be[i + 1] = le[i]; } return Buffer.concat([Buffer.from([0xFE, 0xFF]), be]); })()},
   {name: 'windows-1252.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey']],
     data: Buffer.from([...Buffer.from('Caf', 'latin1'), 0xE9, ...Buffer.from(' del Mar\r\nDon', 'latin1'), 0x92, ...Buffer.from('t Stop Believin', 'latin1'), 0x92, ...Buffer.from(' - Journey\r\n', 'latin1')])},
-  {name: 'a script line.txt', want: [['S', 'Superstition - Stevie Wonder']], script: true,
+  {name: 'a script line.txt', want: [['P', '<img src=x onerror="window.__xss=1">'], ['S', 'Superstition - Stevie Wonder'], ['P', '<script>window.__xss=2</script>']], script: true,
     text: '<img src=x onerror="window.__xss=1">\nSuperstition\n<script>window.__xss=2</script>\n'},
-  {name: 'a long line.txt', want: [['S', 'Superstition - Stevie Wonder']], long: true,
+  {name: 'a long line.txt', want: [['S', 'Superstition - Stevie Wonder']], long: true, left: 1,
     text: 'a'.repeat(100000) + '\nSuperstition\n'},
   {name: 'exactly 1 MB.txt', want: [['S', 'Superstition - Stevie Wonder']],
     data: (() => { const head = enc('Superstition\n# '); return Buffer.concat([head, Buffer.alloc(1024 * 1024 - head.length, 0x61)]); })()},
@@ -144,8 +148,7 @@ const CASES = [
 const REFUSED = [
   {what: 'an empty file', name: 'empty.txt', data: Buffer.alloc(0), re: /has no song names in it\. Nothing was changed/},
   {what: 'a file of comments and blank lines', name: 'blank.txt', text: '# just a comment\n\n   \n', re: /has no song names in it/},
-  {what: 'only breaks', name: 'only breaks.txt', text: '---\nBreak\nSet break 2\n', re: /None of the lines in that file match a song/},
-  {what: 'no line matches', name: 'nothing.txt', text: 'Nothing\nAlso nothing\n', re: /None of the lines in that file match a song/},
+  {what: 'only breaks', name: 'only breaks.txt', text: '---\nBreak\nSet break 2\n', re: /only breaks in it, no song names\. Nothing was changed/},
   {what: '501 lines', name: '501.txt', text: 'Superstition\n'.repeat(501), re: /more than 500 lines/},
   {what: '1 MB and one byte', name: 'big.txt', data: Buffer.concat([enc('Superstition\n'), Buffer.alloc(1024 * 1024 - 12, 0x61)]), re: /too big for a setlist/},
   {what: 'a binary file named .txt', name: 'binary.txt', data: Buffer.from(Array.from({length: 4000}, (_, i) => (i * 37 + 11) % 256)), re: /not a plain text file/},
@@ -190,12 +193,14 @@ async function mainLoop(ctx){
       assert(r.set.name === want, `${c.name}: the setlist is named "${r.set.name}", not "${want}"`);
       assert(!('gig' in r.set) && JSON.stringify(r.set.colls) === '["bandA"]' && r.set.created === r.set.updated, `${c.name}: gig, colls or dates: ` + JSON.stringify({gig: r.set.gig, colls: r.set.colls, c: r.set.created, u: r.set.updated}));
       if(c.counts) assert(r.counts === c.counts + '.', `${c.name}: the counts say "${r.counts}", want "${c.counts}."`);
-      if(c.left) assert(new RegExp(`${c.left} lines left out`).test(r.toast), `${c.name}: toast "${r.toast}"`);
+      if(c.left) assert(new RegExp(`${c.left} lines? left out`).test(r.toast), `${c.name}: toast "${r.toast}"`);
+      const nph = c.want.filter(w => w[0] === 'P').length;
+      assert(nph ? new RegExp(`${nph} placeholders?`).test(r.toast) : !/placeholder/.test(r.toast), `${c.name}: the toast does not count the placeholders: "${r.toast}"`);
       assert(await page.evaluate(() => document.querySelector('#view h2')?.textContent) === r.set.name, `${c.name}: the new setlist did not open`);
       if(c.script){
         assert(await page.evaluate(() => window.__xss) === undefined, 'a line from the file ran as a script');
         assert(r.rows[0].in === '<img src=x onerror="window.__xss=1">' && !/<img|<script/i.test(r.html.replace(/&lt;/g, '')), 'a line from the file was put in the page as HTML: ' + r.rows[0].in);
-        assert(r.rows[0].cls.includes('none'), 'the script line was not "no match"');
+        assert(r.rows[0].cls.includes('ph'), 'the script line was not a placeholder');
       }
       if(c.long) assert(r.rows[0].cls.includes('none') && r.rows[0].in.length < 100, 'the long line was not shortened and marked no match: ' + r.rows[0].in.length);
       if(i === 0){
@@ -294,7 +299,47 @@ async function songWinsLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* A placeholder is swapped for the real song: the picker opens already searched for its name, the song takes its place in ONE
+   write, Undo puts the placeholder back (same id), and the viewer shows a break page that says it is not in the Library. */
+async function swapLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await page.addInitScript(TX_PROBE);
+    await s.goto();
+    await page.setInputFiles('#file', await Promise.all(['Superstition - Stevie Wonder', 'Zebra Tune - Nobody'].map(async t => ({name: t + '.pdf', mimeType: 'application/pdf', buffer: await pdfFor(t)}))));
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 2, null, {timeout: 15000});
+    const r = await importText(page, 'swap.txt', 'Superstition\nMango Jam\n');
+    const set = r.set;
+    assert(set.items.length === 2 && set.items[1].placeholder === true && set.items[1].type === 'break', 'no placeholder made: ' + JSON.stringify(set.items));
+    const phId = set.items[1].id;
+    /* the viewer: the placeholder page names the song and says it is not in the Library */
+    await page.click('#view [data-play]');
+    await page.waitForSelector('#viewer.on #stage .sheet canvas', {timeout: 15000});
+    await page.click('#vNext');
+    await page.waitForSelector('#stage .breakpage', {timeout: 10000});
+    assert(/Not in your Library yet/.test(await page.locator('#stage .breakpage').textContent()), 'the placeholder page does not say it is not in the Library');
+    assert(/Mango Jam/.test(await page.locator('#stage .breakpage h1').textContent()), 'the placeholder page does not show the name');
+    await page.click('#vBack');
+    await page.waitForSelector('#view [data-swapph]');
+    /* swap: the picker has nothing found for "Mango Jam", so the search is empty; find the song and Use it */
+    await page.click('#view [data-swapph]');
+    await page.locator('.modal .pickq').fill('zebra');
+    await page.locator('.modal .pick label').first().click();
+    await page.click('.modal [data-ok]');
+    const sets = async () => (await liveSets(page)).find(x => x.id === set.id);
+    await waitFor(async () => (await sets()).items[1].type === 'song', 'the placeholder was not replaced');
+    const by = await songsByTitle(page);
+    assert((await sets()).items.length === 2 && (await sets()).items[1].id === by.get('Zebra Tune - Nobody').id, 'the wrong song took its place');
+    /* Undo puts the placeholder back exactly */
+    await page.click('#view button.undobtn, button.undobtn');
+    await waitFor(async () => { const it = (await sets()).items[1]; return it.type === 'break' && it.placeholder === true && it.id === phId && it.name === 'Mango Jam'; }, 'Undo did not bring the placeholder back');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'setlisttext: text files become the setlists written down by hand, each in one write; refusals and Cancel write nothing; reload and backup keep them', run: mainLoop},
   {name: 'setlisttext: a song called Break is a song; a second file while the box is open is turned away', run: songWinsLoop},
+  {name: 'setlisttext: a placeholder is swapped for the real song in one step, Undo brings it back, the viewer shows it', run: swapLoop},
 ];

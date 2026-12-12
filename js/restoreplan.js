@@ -128,7 +128,7 @@ export async function planRestore(data, incoming, {raw = null, unreadable = new 
   /* what a setlist plays, item by item: each song as its chart and live marks here (a kept copy's items point at the archived copies,
      which hold the same chart and marks), each break by its name (a kept copy gets fresh break ids) */
   const plays = id => { const r = liveHere('songs', id); if(!r) return 'missing:' + id; const m = []; for(let p = 1; p <= num(r.pages); p++) m.push(sig(pageHere(id + ':' + p))); return key({h:String(r.hash || '').toLowerCase(), m}); };
-  const itemsKey = st => key((Array.isArray(st.items) ? st.items : []).map(it => !it ? null : it.type === 'break' ? {type:'break', name:it.name} : it.type === 'song' ? {type:'song', plays:plays(it.id)} : it));
+  const itemsKey = st => key((Array.isArray(st.items) ? st.items : []).map(it => !it ? null : it.type === 'break' ? {type:'break', name:it.name, ph:it.placeholder === true} : it.type === 'song' ? {type:'song', plays:plays(it.id)} : it));
   const setNames = new Set([...here.sets.values()].filter(r => !r.deleted).map(r => r.name).concat(data.sets.filter(r => !r.deleted).map(r => r.name)));
   const sets = {add:0, back:0, changed:[], removed:[], stay:0, newerKept:0}, keepSets = [];
   for(const b of data.sets){

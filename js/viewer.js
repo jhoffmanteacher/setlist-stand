@@ -277,10 +277,10 @@ function readyShow(done, total, state){
 configureReady({plan: readyPlan, open: openDoc, paint: (doc, it, onTask) => paintPage(doc, it.pn, it.W, it.H, it.cr, onTask, true), paused: readyPaused, progress: readyShow});
 function drawBreak(){
   const nx = V.queue.slice(V.qi + 1).find(e => e.type === 'song'), el = document.createElement('div');
-  el.className = 'breakpage';
-  el.innerHTML = `<h1></h1><p></p>`;
+  el.className = V.brk.placeholder ? 'breakpage ph' : 'breakpage';
+  el.innerHTML = V.brk.placeholder ? `<h1></h1><p class="phnote">Not in your Library yet</p><p></p>` : `<h1></h1><p></p>`;    // a placeholder (js/setlisttext.js) plays like a break
   el.querySelector('h1').textContent = V.brk.name;
-  el.querySelector('p').textContent = nx ? 'Next: ' + (songById(nx.id)?.title || '') : 'End of set';
+  el.querySelector('p:last-child').textContent = nx ? 'Next: ' + (songById(nx.id)?.title || '') : 'End of set';
   setStage(el);
   updateChrome();
   /* a break page is the time to ready the songs on both sides (also after a resize or the Two pages toggle emptied the cache) */
@@ -345,7 +345,7 @@ function updateChrome(){
   const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
   $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
   if(V.brk){
-    $('#vTitle').textContent = V.brk.name; $('#vSub').textContent = 'Break';
+    $('#vTitle').textContent = V.brk.name; $('#vSub').textContent = V.brk.placeholder ? 'Not in your Library' : 'Break';
     nu.hidden = true; return;
   }
   $('#vTitle').textContent = V.song ? V.song.title : '';

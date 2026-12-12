@@ -1,6 +1,8 @@
 /* Import a setlist from a text file (Setlists -> Import from a text file; Jonathan, 2026-11-21): one song per line, read,
    matched against the Library, shown in ONE review box, then written as ONE new setlist in ONE putAll(). Nothing but that
-   setlist is ever written: no song is made from a line that matched nothing, no song, PDF, mark or other setlist is touched.
+   setlist is ever written: no song, PDF, mark or other setlist is touched. A line that matched nothing becomes a PLACEHOLDER in
+   its place (Jonathan, 2026-12-12): a break item marked `placeholder:true` that carries the line as its name, never a song; the
+   setlist row swaps the real chart in later (js/setlists.js).
    The file comes from outside the app: it is size- and line-limited, decoded carefully, and every piece of it shown on screen
    goes through esc() (or textContent); no line ever becomes an id or a key.
 
@@ -80,8 +82,9 @@ export function matchLine(line, songs){
 
 /* ---------- the whole file ----------
    Each line becomes {n (line number), text (cleaned, shortened for the screen), kind, ids?, name?}:
-   'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'none' (no match). Empty lines and lines that begin
-   with '#' are left out. Resolves to {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song). */
+   'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'ph' (no match: a placeholder named `name`), 'none'
+   (a line too long for a song name: left out). Empty lines and lines that begin with '#' are left out. Resolves to
+   {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song). */
 export function planText(text, songs){
   const raw = String(text).split(/\r\n|\r|\n/);
   const lines = [];
@@ -100,12 +103,12 @@ export function planText(text, songs){
     if(hit.length === 1){ ln.kind = 'song'; ln.ids = [hit[0].id]; }
     else if(hit.length > 1){ ln.kind = 'choice'; ln.ids = hit.map(s => s.id); }
     else if(brk){ ln.kind = 'break'; ln.name = brk; }
-    else ln.kind = 'none';
+    else { ln.kind = 'ph'; ln.name = bare || t; }
   }
   if(!lines.length) return {error:'empty'};
   const c = k => lines.filter(l => l.kind === k).length;
-  const counts = {song:c('song'), choice:c('choice'), break:c('break'), none:c('none')};
-  if(!counts.song && !counts.choice) return {error:'no match', counts};
+  const counts = {song:c('song'), choice:c('choice'), break:c('break'), ph:c('ph'), none:c('none')};
+  if(!counts.song && !counts.choice && !counts.ph) return {error:'no match', counts};
   return {lines, counts};
 }
 
@@ -123,16 +126,17 @@ const MESSAGES = {
   'not text':'That is not a plain text file. Save the setlist as a .txt file, one song per line. Nothing was changed.',
   empty:'That file has no song names in it. Nothing was changed.',
   'too many':`That file has more than ${LIMITS.maxLines} lines of songs and breaks. Nothing was changed.`,
-  'no match':'None of the lines in that file match a song in your Library. Nothing was changed.',
+  'no match':'That file has only breaks in it, no song names. Nothing was changed.',
 };
 function notice(title, text){
   const m = modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="btns"><button class="pri" data-x>OK</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 const countLine = c => [plural(c.song, 'song') + ' found', c.choice ? `${c.choice} to choose` : '', c.break ? plural(c.break, 'break') : '',
-  c.none ? `${plural(c.none, 'line')} not found` : ''].filter(Boolean).join(', ');
+  c.ph ? `${c.ph} not in your Library (${c.ph == 1 ? 'a placeholder' : 'placeholders'})` : '',
+  c.none ? `${plural(c.none, 'line')} too long (left out)` : ''].filter(Boolean).join(', ');
 
-/* The review box. Resolves to the setlist's items ([{type:'song', id} | {type:'break', name}], in file order) or null. */
+/* The review box. Resolves to the setlist's items ([{type:'song', id} | {type:'break', name, placeholder?}], in file order) or null. */
 function review(plan, name){
   return new Promise(res => {
     const byId = new Map(state.songs.map(s => [s.id, s]));
@@ -141,7 +145,8 @@ function review(plan, name){
       const line = `<span class="tl-in">${esc(l.text)}</span>`;
       if(l.kind === 'song') return `<li class="tl ok">${line}<span class="tl-out">${esc(label(l.ids[0]))}</span></li>`;
       if(l.kind === 'break') return `<li class="tl brk">${line}<span class="tl-out">Break: ${esc(l.name)}</span></li>`;
-      if(l.kind === 'none') return `<li class="tl none">${line}<span class="tl-out">No match: left out</span></li>`;
+      if(l.kind === 'ph') return `<li class="tl ph">${line}<span class="tl-out">Not in your Library: a placeholder</span></li>`;
+      if(l.kind === 'none') return `<li class="tl none">${line}<span class="tl-out">Too long for a song name: left out</span></li>`;
       return `<li class="tl choose">${line}<fieldset><legend class="tl-out">Which one?</legend>${l.ids.map((id, k) =>
         `<label class="opt"><input type="radio" name="c${i}" value="${k}">${esc(label(id))}</label>`).join('')}<label class="opt"><input type="radio" name="c${i}" value="out">Leave this line out</label></fieldset></li>`;
     };
@@ -165,6 +170,7 @@ function review(plan, name){
       plan.lines.forEach((l, i) => {
         if(l.kind === 'song') items.push({type:'song', id:l.ids[0]});
         else if(l.kind === 'break') items.push({type:'break', name:l.name});
+        else if(l.kind === 'ph') items.push({type:'break', name:l.name, placeholder:true});
         else if(l.kind === 'choice'){ const a = answer(i); if(a !== null && a !== 'out') items.push({type:'song', id:l.ids[+a]}); }
       });
       m.remove(); res(items);
@@ -197,12 +203,12 @@ async function run(file, show){
   const base = nameFromFile(file.name), name = freeSetName({name:base});
   const chosen = await review(plan, name);
   if(!chosen) return;
-  const songsIn = chosen.filter(it => it.type === 'song').length;
-  if(!songsIn){ toast('No songs were chosen, so no setlist was made.'); return; }
+  const songsIn = chosen.filter(it => it.type === 'song').length, phIn = chosen.filter(it => it.placeholder).length;
+  if(!songsIn && !phIn){ toast('No songs were chosen, so no setlist was made.'); return; }
   /* ONE write: the new setlist and nothing else (fresh id and break ids, the collections every new setlist gets, no gig date) */
   const taken = new Set([...state.songs.map(s => s.id), ...state.sets.map(s => s.id)]);
   const id = unique(taken), t = Date.now(), setName = freeSetName({name:base});       // asked again: a setlist made while the box was open
-  const items = chosen.map(it => it.type === 'break' ? {type:'break', id:unique(taken), name:it.name} : it);
+  const items = chosen.map(it => it.type === 'break' ? {...it, id:unique(taken)} : it);
   const w = modal('<h2>Adding the setlist</h2><p class="hint" role="status">Saving…</p><button data-x hidden></button>');   // Escape (and back) do nothing mid-write
   try{ await track(`Import setlist ${setName.length > 40 ? setName.slice(0, 40) + '\u2026' : setName}`, [{store:'sets', key:id}], () => putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}])); }
   catch(err){ w.remove(); return notice('Nothing was added', explainError(err, 'The setlist could not be saved. Nothing was changed.')); }
@@ -210,7 +216,7 @@ async function run(file, show){
   try{ await load(); if(show) show(id); hooks.render(); }
   catch(err){ toast('The setlist was added, but the screen did not update. Reload the app to see it.'); return; }
   const out = plan.lines.length - chosen.length;
-  toast(`Added the setlist ${setName}: ${plural(songsIn, 'song')}` + (out ? `, ${plural(out, 'line')} left out.` : '.'));
+  toast(`Added the setlist ${setName}: ${plural(songsIn, 'song')}` + (phIn ? `, ${plural(phIn, 'placeholder')}` : '') + (out ? `, ${plural(out, 'line')} left out.` : '.'));
 }
 
 /* The button on the Setlists list opens the file chooser (in the tap itself). */

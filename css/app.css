@@ -191,9 +191,12 @@ fieldset.checks legend{padding:0;margin-bottom:4px}
 .sorting .row{transition:transform .15s}
 .sorting .row.dragging{transition:none;position:relative;z-index:5;background:var(--card);box-shadow:0 6px 24px rgba(0,0,0,.28);border-radius:10px;cursor:grabbing}
 .row.brk{background:var(--brk)}
+.row.ph{box-shadow:inset 4px 0 0 var(--acc)}
 .breakpage{flex:1;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;color:#eeeae2;text-align:center;padding:0 8vw}
 .breakpage h1{font-size:min(16vw,170px)}
 .breakpage p{margin:0;font-size:min(5.5vw,38px);color:#aeaba3}
+.breakpage.ph h1{font-size:min(9vw,96px);overflow-wrap:anywhere}
+.breakpage .phnote{color:#e0a19b}
 /* a chart that could not be opened, or a page that could not be drawn (js/viewer.js badPage) */
 .badpage{flex:1 1 0;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#eeeae2;text-align:center;padding:0 6vw;min-width:0}
 .badpage h2{margin:0;font-size:min(7vw,48px);overflow-wrap:anywhere}
@@ -321,6 +324,7 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
 .tl-in{font-weight:600}
 .tl-out{font-size:14px;color:var(--mute)}
 .tl.none .tl-out{color:var(--acc)}
+.tl.ph .tl-out{color:var(--acc)}
 .tl fieldset{border:0;margin:0;padding:0}
 .tl legend{padding:0}
 .textimport .box{width:min(640px,100%)}
