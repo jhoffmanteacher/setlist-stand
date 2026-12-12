@@ -1,0 +1,137 @@
+/* Read a setlist out of a typed PDF (Setlists -> Import from a file; Jonathan, 2026-12-12), for js/setlisttext.js to match,
+   review and save exactly as it does a text file. Only the PDF's text is read (pdf.js getTextContent): nothing is drawn, nothing
+   is stored, and the PDF is not kept. A scan or a photo has no text, and is refused in one sentence.
+
+   The layout this was made for ("Set List - Ameswell 12-18-26.pdf"): a title line at the top, "SET 1", "SET 2", "SET 3" side
+   by side with a column of songs under each, a tempo note in brackets after many names ("(102)", "(6/8 160)", "(116, faster
+   solo)"), and an "Alternates" block and a "Legend" below the sets. What it does:
+   - Pieces of text on the same baseline and close together are one line ("Miracles (116," + "faster solo" + ")").
+   - A heading "Set 1" (a number, a Roman numeral or a word up to ten) or "Encore" starts a section. Every other line belongs to
+     the section heading above it whose column is nearest; within a section the lines go top to bottom. A new section starts
+     with a "Set break" line, so each set ends with a break, as in a text file.
+   - Text above the first heading is the title. A heading "Alternates", "Extras", "Spares", "Legend", "Key" or "Notes" that
+     sits below every set heading ends the setlist: nothing under it is read. A line starting with "=" (a legend entry) is
+     never a song.
+   - A bracketed note with a digit in it at the end of a line is the tempo or feel, and is taken off ("Pam (116)" -> "Pam").
+     A note without a digit stays, so a version such as "Yesterday (for duo)" still matches.
+   - Without any set heading, every line is read top to bottom (left to right on one line): a single column of songs.
+
+   The first half (pieceLines, layout) is plain data in, plain data out, so the loop tests it without the screen. */
+
+import {} from './util.js';                          // installs the pdf.js stand-in (no eval) before any PDF opens
+
+export const PDF_LIMITS = {maxBytes:20 * 1024 * 1024, maxPages:10, maxItems:20000};
+
+const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const SET_HEAD = new RegExp(`^(?:set\\s*(?:\\d{1,2}|[ivx]{1,4}|${WORDS.join('|')})|encore)\\s*:?$`, 'i');
+const END_HEAD = /^(?:alternates?|alts?|extras?|spares?|backups?|reserves?|legend|key|notes?)\s*:?$/i;
+const tidy = s => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+/* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. */
+export const stripNote = s => s.replace(/\s*[([][^()[\]]*\d[^()[\]]*[)\]]\s*$/, '').trim() || s;
+
+/* The pieces of one page ({str, x, y, w, size}: x and y of the baseline's start, y DOWN the page) as lines ({text, x, y, w, size}),
+   top to bottom, left to right. Pieces on the same baseline join when the gap between them is under one font size, with a space
+   when the gap is wider than a sixth of it. */
+export function pieceLines(pieces){
+  const ps = pieces.filter(p => p && typeof p.str === 'string' && p.str.trim() && [p.x, p.y, p.w, p.size].every(Number.isFinite) && p.size > 0)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const rows = [];
+  for(const p of ps){
+    const row = rows.find(r => Math.abs(r.y - p.y) < Math.min(r.size, p.size) * 0.4);
+    if(row){ row.ps.push(p); row.size = Math.max(row.size, p.size); } else rows.push({y:p.y, size:p.size, ps:[p]});
+  }
+  const lines = [];
+  for(const r of rows){
+    r.ps.sort((a, b) => a.x - b.x);
+    let cur = null;
+    for(const p of r.ps){
+      const size = Math.max(p.size, cur ? cur.size : 0), gap = cur ? p.x - (cur.x + cur.w) : Infinity;
+      if(cur && gap < size){
+        cur.text += (gap > size / 6 && !/\s$/.test(cur.text) && !/^\s/.test(p.str) ? ' ' : '') + p.str;
+        cur.w = Math.max(cur.w, p.x + p.w - cur.x); cur.size = size;
+      } else lines.push(cur = {text:p.str, x:p.x, y:r.y, w:Math.max(p.w, 0), size:p.size});
+    }
+  }
+  for(const l of lines) l.text = tidy(l.text);
+  return lines.filter(l => l.text).sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/* The pages' lines (from pieceLines) as {title, lines (strings, ready for planText)} or {error:'no text'}. */
+export function layout(pages){
+  let title = null;
+  const out = [];
+  let sections = 0;
+  for(const page of pages){
+    const lines = page.filter(l => l.text);
+    const heads = lines.filter(l => SET_HEAD.test(l.text));
+    const mid = l => l.x + l.w / 2;
+    let body;
+    if(!heads.length){
+      body = [{lines:lines.filter(l => !END_HEAD.test(l.text))}];          // no headings: every line is a song (no title)
+    } else {
+      const top = Math.min(...heads.map(h => h.y - h.size)), lowest = Math.max(...heads.map(h => h.y));
+      if(title === null){
+        const above = lines.filter(l => l.y < top && !SET_HEAD.test(l.text));
+        if(above.length) title = above[0].text;
+      }
+      const ends = lines.filter(l => END_HEAD.test(l.text) && l.y > lowest);
+      const cut = ends.length ? Math.min(...ends.map(e => e.y - e.size * 0.5)) : Infinity;
+      const secs = heads.slice().sort((a, b) => a.x - b.x || a.y - b.y).map(h => ({h, lines:[]}));
+      for(const l of lines){
+        if(SET_HEAD.test(l.text) || END_HEAD.test(l.text) || l.y < top || l.y >= cut) continue;
+        const over = secs.filter(s => s.h.y < l.y);
+        if(!over.length) continue;
+        const d = s => Math.abs(mid(s.h) - mid(l)), best = Math.min(...over.map(d));
+        const col = over.filter(s => d(s) <= best + 40);                       // the same column: the heading nearest above
+        col.sort((a, b) => b.h.y - a.h.y)[0].lines.push(l);
+      }
+      /* Sets read left to right; sets stacked in one column read top to bottom */
+      secs.sort((a, b) => Math.abs(mid(a.h) - mid(b.h)) < 40 ? a.h.y - b.h.y : mid(a.h) - mid(b.h));
+      body = secs;
+    }
+    for(const s of body){
+      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=')).map(stripNote);
+      if(!s.h && !names.length) continue;
+      if(s.h && sections++) out.push('Set break');
+      out.push(...names);
+    }
+  }
+  if(!out.some(t => t !== 'Set break')) return {error:'no text'};
+  while(out[out.length - 1] === 'Set break') out.pop();
+  return {title, lines:out};
+}
+
+/* ---------- reading the PDF with pdf.js ----------
+   Resolves to {title, text} or {error}: 'pdf big', 'pdf pages', 'pdf bad' (not a PDF pdf.js can open, or locked) or 'no text'. */
+export async function readSetlistPdf(bytes){
+  if(bytes.length > PDF_LIMITS.maxBytes) return {error:'pdf big'};
+  let task, doc;
+  try{
+    task = pdfjsLib.getDocument({data:new Uint8Array(bytes)});
+    doc = await task.promise;
+    if(doc.numPages > PDF_LIMITS.maxPages) return {error:'pdf pages'};
+    const pages = [];
+    let count = 0;
+    for(let n = 1; n <= doc.numPages; n++){
+      const page = await doc.getPage(n), vp = page.getViewport({scale:1});
+      const tc = await page.getTextContent();
+      const pieces = [];
+      for(const it of tc.items){
+        if(typeof it.str !== 'string' || !it.str.trim() || !Array.isArray(it.transform)) continue;
+        if(++count > PDF_LIMITS.maxItems) return {error:'pdf big'};
+        const m = pdfjsLib.Util.transform(vp.transform, it.transform);       // y down the page, the page's rotation applied
+        const size = Math.hypot(m[2], m[3]);
+        if(Math.abs(m[1]) > Math.abs(m[0]) * 0.1) continue;                  // turned text (a stamp, a margin note): never a song
+        pieces.push({str:it.str, x:m[4], y:m[5], w:Math.abs(it.width * vp.scale), size});
+      }
+      pages.push(pieceLines(pieces));
+      page.cleanup();
+    }
+    const r = layout(pages);
+    return r.error ? r : {title:r.title, text:r.lines.join('\n')};
+  }catch(err){
+    return {error:'pdf bad'};
+  }finally{
+    if(task) task.destroy();
+  }
+}

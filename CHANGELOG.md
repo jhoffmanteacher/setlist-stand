@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12: Import a setlist straight from a PDF, with its gig date
+- **On the Setlists list, Import from a file now takes your typed setlist PDFs** as well as text files. Pick the PDF and the same review box opens: SET 1, SET 2 and SET 3 become one setlist with a break after each set, tempo notes in brackets like "(102)" or "(6/8 160)" are taken off, and the title, Alternates and Legend are left out. Songs not in your Library become placeholders as before.
+- **The gig date is filled in for you** when the title or the file name has one, such as "Ameswell - 12-18-26" (December 18, 2026). The review box shows it with a tick; untick it to leave the date off. This works for text files too.
+- The setlist is named after the PDF's title line.
+- A scanned or photographed setlist has no typed text to read, so it is turned away with a short message.
+
 ## 2026-12-12: Placeholders for songs not in your Library
 - **Import a setlist from a text file now keeps every song, even ones not in your Library.** A line that matches no song becomes a **placeholder** in its spot, showing the song's name. The review box tells you which lines will be placeholders.
 - **To swap in the real chart,** add the song to your Library, open the setlist and tap the placeholder. The song list opens already searched for its name: tap the song and **Use**. Undo puts the placeholder back.
