@@ -42,7 +42,7 @@ export function renderSetlists(v){
       : `<div class="empty"><h2>Empty setlist</h2><p>Tap Add songs to pick charts from your library.</p></div>`}`;
   } else {
     const shownSets = sets.filter(inShown), coll = shownColl();
-    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a text file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button></div>` +
+    v.innerHTML = tonightHtml(true) + pickerHtml() + `<div class="bar"><button class="pri" data-newset>New setlist</button><button data-importtext>Import from a file</button><button data-dlall ${shownSets.some(st => songCount(st)) ? '' : 'disabled'}>Download all</button></div>` +
       (shownSets.length ? listHtml(shownSets)
       : coll ? `<div class="empty"><h2>No setlists in ${esc(coll.name)} yet</h2><p>A new setlist joins ${esc(coll.name)} while it is shown.</p></div>`
       : `<div class="empty"><h2>No setlists yet</h2><p>Make one for each gig or rehearsal.</p></div>`);

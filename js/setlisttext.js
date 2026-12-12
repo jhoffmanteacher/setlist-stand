@@ -1,10 +1,13 @@
-/* Import a setlist from a text file (Setlists -> Import from a text file; Jonathan, 2026-11-21): one song per line, read,
+/* Import a setlist from a text file (Setlists -> Import from a file; Jonathan, 2026-11-21): one song per line, read,
    matched against the Library, shown in ONE review box, then written as ONE new setlist in ONE putAll(). Nothing but that
    setlist is ever written: no song, PDF, mark or other setlist is touched. A line that matched nothing becomes a PLACEHOLDER in
    its place (Jonathan, 2026-12-12): a break item marked `placeholder:true` that carries the line as its name, never a song; the
    setlist row swaps the real chart in later (js/setlists.js).
    The file comes from outside the app: it is size- and line-limited, decoded carefully, and every piece of it shown on screen
    goes through esc() (or textContent); no line ever becomes an id or a key.
+   A typed PDF (Jonathan, 2026-12-12) is read into the same lines by js/setlistpdf.js (sets side by side, tempo notes taken off),
+   named by its title line, and goes through the same matching, review box and ONE write. The gig date is read from the PDF's
+   title or the file's name (importDate in js/gigdate.js) and shown in the review box, ticked; untick it and no date is saved.
 
    The first half (decodeText, cleanLine, parseText, matchLine, planText) is plain data in, plain data out, so the loop
    tests it without the screen. */
@@ -14,6 +17,8 @@ import {joinColls} from './collections.js';
 import {freeSetName, unique} from './shareimport.js';
 import {explainError} from './errors.js';
 import {track} from './undo.js';
+import {readSetlistPdf, PDF_LIMITS} from './setlistpdf.js';
+import {importDate, gigLong} from './gigdate.js';
 
 export const LIMITS = {maxBytes:1024 * 1024, maxLines:500, maxLine:200};
 
@@ -125,7 +130,11 @@ export function nameFromFile(name){
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 const MESSAGES = {
   big:'That file is too big for a setlist (more than 1 MB). Nothing was changed.',
-  type:'That is not a plain text file. Save the setlist as a .txt file, one song per line. Nothing was changed.',
+  type:'That is not a text file or a PDF. Save the setlist as a .txt file (one song per line) or a PDF. Nothing was changed.',
+  'pdf big':'That PDF is too big for a setlist (more than 20 MB). Nothing was changed.',
+  'pdf pages':'That PDF has more than 10 pages, which is too many for a setlist. Nothing was changed.',
+  'pdf bad':'That PDF could not be opened (it may be damaged or locked with a password). Nothing was changed.',
+  'no text':'That PDF has no typed song names in it (it may be a scan or a photo), so ChartShark cannot read it. Nothing was changed.',
   'not text':'That is not a plain text file. Save the setlist as a .txt file, one song per line. Nothing was changed.',
   empty:'That file has no song names in it. Nothing was changed.',
   'too many':`That file has more than ${LIMITS.maxLines} lines of songs and breaks. Nothing was changed.`,
@@ -139,8 +148,9 @@ const countLine = c => [plural(c.song, 'song') + ' found', c.choice ? `${c.choic
   c.ph ? `${c.ph} not in your Library (${c.ph == 1 ? 'a placeholder' : 'placeholders'})` : '',
   c.none ? `${plural(c.none, 'line')} too long (left out)` : ''].filter(Boolean).join(', ');
 
-/* The review box. Resolves to the setlist's items ([{type:'song', id} | {type:'break', name, placeholder?}], in file order) or null. */
-function review(plan, name){
+/* The review box. Resolves to {items ([{type:'song', id} | {type:'break', name, placeholder?}], in file order), gig (the date
+   found, if its box is still ticked, else null)} or null. */
+function review(plan, name, gig){
   return new Promise(res => {
     const byId = new Map(state.songs.map(s => [s.id, s]));
     const label = id => { const s = byId.get(id); return s.title + (s.archived ? ' (archived)' : ''); };
@@ -153,7 +163,7 @@ function review(plan, name){
       return `<li class="tl choose">${line}<fieldset><legend class="tl-out">Which one?</legend>${l.ids.map((id, k) =>
         `<label class="opt"><input type="radio" name="c${i}" value="${k}">${esc(label(id))}</label>`).join('')}<label class="opt"><input type="radio" name="c${i}" value="out">Leave this line out</label></fieldset></li>`;
     };
-    const m = modal(`<h2>Import setlist</h2><p>It will be saved as <b>${esc(name)}</b>.</p><p class="hint" data-counts>${esc(countLine(plan.counts))}.</p>
+    const m = modal(`<h2>Import setlist</h2><p>It will be saved as <b>${esc(name)}</b>.</p>${gig ? `<label class="opt"><input type="checkbox" data-gig checked>Gig date: ${esc(gigLong(gig))}</label>` : ''}<p class="hint" data-counts>${esc(countLine(plan.counts))}.</p>
       <ol class="tlines">${plan.lines.map(row).join('')}</ol><p class="hint" data-left></p>
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Add</button></div>`);
     m.classList.add('textimport');
@@ -176,10 +186,14 @@ function review(plan, name){
         else if(l.kind === 'ph') items.push({type:'break', name:l.name, placeholder:true});
         else if(l.kind === 'choice'){ const a = answer(i); if(a !== null && a !== 'out') items.push({type:'song', id:l.ids[+a]}); }
       });
-      m.remove(); res(items);
+      const g = m.querySelector('[data-gig]');
+      m.remove(); res({items, gig:g && g.checked ? gig : null});
     };
   });
 }
+
+const PDF_MAX = PDF_LIMITS.maxBytes;
+const isPdfBytes = b => b.length > 4 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2D;   // "%PDF-"
 
 /* One import at a time, from the file being picked until the result is on screen. */
 let running = false;
@@ -192,28 +206,43 @@ export async function importSetlistText(file, show){
 }
 async function run(file, show){
   const fail = key => notice("Can't import that setlist", MESSAGES[key]);
-  if(file.size > LIMITS.maxBytes) return fail('big');
-  if(file.type && file.type !== 'text/plain' && !/\.txt$/i.test(file.name || '')) return fail('type');
+  const pdfNamed = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  if(file.size > (pdfNamed ? PDF_MAX : LIMITS.maxBytes)) return fail(pdfNamed ? 'pdf big' : 'big');
+  if(file.type && !pdfNamed && file.type !== 'text/plain' && !/\.txt$/i.test(file.name || '')) return fail('type');
   let bytes;
   try{ bytes = new Uint8Array(await file.arrayBuffer()); }
   catch(err){ return notice("Can't import that setlist", explainError(err, 'That file could not be read. Nothing was changed.')); }
-  if(bytes.length > LIMITS.maxBytes) return fail('big');
-  const d = decodeText(bytes);
-  if(d.error) return fail(d.error);
+  const isPdf = isPdfBytes(bytes);                        // the bytes decide, whatever the name says
+  if(bytes.length > (isPdf ? PDF_MAX : LIMITS.maxBytes)) return fail(isPdf ? 'pdf big' : 'big');
+  if(pdfNamed && !isPdf) return fail('pdf bad');
+  let text, title = null;
+  if(isPdf){
+    const w = modal('<h2>Reading the PDF</h2><p class="hint" role="status">Reading…</p><button data-x hidden></button>');
+    let r;
+    try{ r = await readSetlistPdf(bytes); } finally{ w.remove(); }
+    if(r.error) return fail(r.error);
+    text = r.text; title = r.title ? [...cleanLine(r.title)].slice(0, 200).join('').trim() || null : null;
+  } else {
+    const d = decodeText(bytes);
+    if(d.error) return fail(d.error);
+    text = d.text;
+  }
   const songs = state.songs.filter(s => !s.deleted);
-  const plan = planText(d.text, songs);
+  const plan = planText(text, songs);
   if(plan.error) return fail(plan.error);
-  const base = nameFromFile(file.name), name = freeSetName({name:base});
-  const chosen = await review(plan, name);
-  if(!chosen) return;
+  const base = title || nameFromFile(file.name), name = freeSetName({name:base});
+  const gig = (title && importDate(title)) || importDate(nameFromFile(file.name));
+  const answer = await review(plan, name, gig);
+  if(!answer) return;
+  const chosen = answer.items;
   const songsIn = chosen.filter(it => it.type === 'song').length, phIn = chosen.filter(it => it.placeholder).length;
   if(!songsIn && !phIn){ toast('No songs were chosen, so no setlist was made.'); return; }
-  /* ONE write: the new setlist and nothing else (fresh id and break ids, the collections every new setlist gets, no gig date) */
+  /* ONE write: the new setlist and nothing else (fresh id and break ids, the collections every new setlist gets, the gig date if ticked) */
   const taken = new Set([...state.songs.map(s => s.id), ...state.sets.map(s => s.id)]);
   const id = unique(taken), t = Date.now(), setName = freeSetName({name:base});       // asked again: a setlist made while the box was open
   const items = chosen.map(it => it.type === 'break' ? {...it, id:unique(taken)} : it);
   const w = modal('<h2>Adding the setlist</h2><p class="hint" role="status">Saving…</p><button data-x hidden></button>');   // Escape (and back) do nothing mid-write
-  try{ await track(`Import setlist ${setName.length > 40 ? setName.slice(0, 40) + '\u2026' : setName}`, [{store:'sets', key:id}], () => putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}])); }
+  try{ await track(`Import setlist ${setName.length > 40 ? setName.slice(0, 40) + '\u2026' : setName}`, [{store:'sets', key:id}], () => putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), ...(answer.gig ? {gig:answer.gig} : {}), created:t, updated:t}}])); }
   catch(err){ w.remove(); return notice('Nothing was added', explainError(err, 'The setlist could not be saved. Nothing was changed.')); }
   w.remove();
   try{ await load(); if(show) show(id); hooks.render(); }

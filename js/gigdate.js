@@ -70,6 +70,20 @@ export function dateInName(name){
   else [d, mo, y] = [+m[10], mon(m[11]), +m[12]];
   return validGig(`${String(y).padStart(4, '0')}-${pad(mo)}-${pad(d)}`);
 }
+/* The gig date of an IMPORTED setlist (Jonathan, 2026-12-12: "Ameswell - 12-18-26" is December 18, 2026), from the PDF's title
+   or the file's name. Looser than dateInName (the fill-in renames nothing, but this is shown in the review box, ticked, before
+   anything is saved): what dateInName finds, else exactly one month-day-year in figures, US order, with "-", "/" or "." between
+   and the same mark twice, a two-digit year meaning 20YY ("12-18-26", "12/18/2026", "3.7.27"). null when there is none or two. */
+const SHORT_DATE = /(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})(?![\d/.-])/g;
+export function importDate(text){
+  if(typeof text !== 'string') return null;
+  const full = dateInName(text);
+  if(full) return full;
+  const found = [...text.matchAll(SHORT_DATE)].filter(m => !(m.index && /[\d/.-]/.test(text[m.index - 1])));
+  if(found.length !== 1) return null;
+  const [, mo, , d, y] = found[0];
+  return validGig(`${y.length === 2 ? '20' + y : y}-${pad(+mo)}-${pad(+d)}`);
+}
 /* The setlists the fill-in would offer: no real gig yet, and a name that clearly holds a date. [{set, gig}] */
 export const fillCandidates = sets => sets.filter(st => !st.deleted && !gigOf(st)).map(st => ({set:st, gig:dateInName(st.name)})).filter(c => c.gig);
 

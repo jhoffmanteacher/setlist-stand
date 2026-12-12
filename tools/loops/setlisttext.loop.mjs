@@ -1,5 +1,5 @@
 /*
- * Text setlist loops: Setlists -> Import from a text file.
+ * Text setlist loops: Setlists -> Import from a file (text files and setlist PDFs).
  *
  * What is closed here: text files are written in Node, each with a setlist written down BY HAND beside it (song titles
  * and break names, in order: an independent expectation, not computed by the app's matcher). They go in through the real
@@ -8,8 +8,13 @@
  * (songs, files, ink, colls) must be exactly as it was. Hostile files (too big, too many lines, binary, a script line,
  * a 100,000-character line, HTML in the file name) are refused or shown as text, and change nothing. The setlist made
  * survives a reload and a backup -> wipe -> restore.
+ *
+ * Setlist PDFs (2026-12-12): typed PDFs are drawn in Node with pdf-lib in the layout of Jonathan's real setlist (a title with
+ * the date, SET 1 / SET 2 / SET 3 side by side, tempo notes in brackets in a smaller size, pieces of one name drawn apart, an
+ * Alternates block and a Legend under the sets), with the expected setlist written by hand beside them; the gig date read
+ * from the title (or the file name) is saved only while its box is ticked. A PDF with no text (a scan) is refused.
  */
-import {PDFDocument, assert, sleep, snapshot, diff, idbAll, backupNow, wipe, restoreZip} from './harness.mjs';
+import {PDFDocument, PDFLib, assert, sleep, snapshot, diff, idbAll, backupNow, wipe, restoreZip} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 /* Wraps IDBDatabase.prototype.transaction before the app starts (the same probe as the share import loop). */
@@ -35,6 +40,18 @@ const ARCHIVED = 'Old Song - Someone';
 async function pdfFor(title){
   const d = await PDFDocument.create(); const p = d.addPage([300, 300]);
   p.drawText(title.replace(/[^\x20-\x7e]/g, '?'), {x: 20, y: 150, size: 10});
+  return Buffer.from(await d.save());
+}
+/* A typed setlist PDF. texts: [x, y (from the TOP), text, size?]; a text given as an array is drawn piece by piece, each
+   piece starting where the one before ended (as Word writes "Miracles (116," + "faster solo" + ")"). */
+async function setlistPdf(texts, {w = 968, h = 888} = {}){
+  const d = await PDFDocument.create(), font = await d.embedFont(PDFLib.StandardFonts.Helvetica), p = d.addPage([w, h]);
+  for(const [x, y, t, size = 15] of texts){
+    let cx = x;
+    for(const one of Array.isArray(t) ? t : [t]){
+      const [piece, ps] = typeof one === 'string' ? [one, size] : one; p.drawText(piece, {x: cx, y: h - y, size: ps, font}); cx += font.widthOfTextAtSize(piece, ps);
+    }
+  }
   return Buffer.from(await d.save());
 }
 async function waitFor(fn, what, ms = 10000){
@@ -74,7 +91,7 @@ async function importText(page, name, data, opts = {}){
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#view [data-importtext]')]);
     await fc.setFiles(file);
   } else await page.setInputFiles('#setTextFile', file);
-  await page.locator('.modal h2').first().waitFor({timeout: 10000});
+  await page.waitForFunction(() => { const h = document.querySelector('.modal h2'); return h && h.textContent !== 'Reading the PDF'; }, null, {timeout: 10000});   // a PDF is read first
   const title = await page.locator('.modal h2').first().textContent();
   if(title !== 'Import setlist'){
     const text = await page.locator('.modal').textContent();
@@ -86,6 +103,8 @@ async function importText(page, name, data, opts = {}){
     rows: await box.locator('li.tl').evaluateAll(ls => ls.map(l => ({cls: l.className, in: l.querySelector('.tl-in').textContent, out: l.querySelector('.tl-out')?.textContent || ''})))};
   if(opts.cancel === 'escape'){ await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.modal')); res.set = null; return res; }
   if(opts.cancel){ await box.locator('[data-x]').click(); await page.waitForFunction(() => !document.querySelector('.modal')); res.set = null; return res; }
+  res.gigLabel = await box.locator('label:has([data-gig])').count() ? await box.locator('label:has([data-gig])').textContent() : null;
+  if(opts.untickGig) await box.locator('[data-gig]').uncheck();
   const choose = Object.entries(opts.choices || {});
   if(choose.length) assert(await box.locator('[data-ok]').isDisabled(), 'Add works before the choices are made');
   for(const [line, option] of choose){
@@ -143,6 +162,27 @@ const CASES = [
     text: 'a'.repeat(100000) + '\nSuperstition\n'},
   {name: 'exactly 1 MB.txt', want: [['S', 'Superstition - Stevie Wonder']],
     data: (() => { const head = enc('Superstition\n# '); return Buffer.concat([head, Buffer.alloc(1024 * 1024 - head.length, 0x61)]); })()},
+  {name: 'Gig 12-18-26.txt', want: [['S', '1999 - Prince']], text: '1999\n', gig: '2026-12-18', gigLabel: /December 18, 2026/},
+  {name: 'Unticked 12-18-26.txt', want: [['S', '1999 - Prince']], text: '1999\n', untickGig: true, gigLabel: /December 18, 2026/},
+  /* Jonathan's layout: three sets side by side, drawn in a jumbled order (as his PDF stores them), tempo notes, a smaller note,
+     a curly apostrophe drawn as its own piece, an archived-only song, a version in brackets kept, alternates and a legend */
+  {name: 'Set List - Fake Club 3-7-27.pdf', type: 'application/pdf', setName: 'Fake Club - 3-7-27', gig: '2027-03-07', gigLabel: /March 7, 2027/,
+    want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', 'Hallelujah - Jeff Buckley'], ['B', 'Set break'],
+      ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'War Pigs (in G) - Black Sabbath'], ['P', 'Mango Jam'], ['S', '99 Luftballons - Nena'], ['B', 'Set break'],
+      ['S', '1999 - Prince'], ['S', 'Yesterday (for duo) - The Beatles'], ['P', 'Old Song']],
+    pdf: () => setlistPdf([
+      [400, 58, 'Fake Club - 3-7-27', 18],
+      [140, 96, 'SET 1', 18], [460, 92, 'SET 2', 18], [770, 92, 'SET 3', 18],
+      [700, 200, 'Yesterday (for duo) - The Beatles'],
+      [110, 150, 'Superstition (102)'], [380, 150, ['Don', '’', 't Stop Believin’ - Journey (185)'], 13],
+      [90, 250, 'Hallelujah - Jeff Buckley (6/8 160)'], [720, 150, '1999 (88)'],
+      [400, 200, 'War Pigs (in G) - Black Sabbath'], [100, 200, [['Café del Mar (116,', 15], [' faster solo', 10], [')', 15]]],
+      [420, 250, 'Mango Jam (2/4 121)'], [430, 300, '99 Luftballons'], [740, 250, 'Old Song (95)'],
+      [230, 745, 'Alternates', 18], [220, 790, 'Seoul Kitchen'], [655, 747, 'Legend', 14], [545, 775, '= DH Tune', 14], [550, 803, '= Cover, CS lead voc', 14],
+    ])},
+  /* no SET headings: one column, read top to bottom */
+  {name: 'one column.pdf', type: 'application/pdf', want: [['S', 'Superstition - Stevie Wonder'], ['S', '1999 - Prince'], ['B', 'Break']],
+    pdf: () => setlistPdf([[60, 160, '1999 (120)'], [60, 120, 'Superstition'], [60, 200, '---']], {w: 400, h: 400})},
   {name: '<b onmouseover=x>Html</b> name.txt', want: [['S', '1999 - Prince']], setName: '<b onmouseover=x>Html</b> name', text: '1999\n'},
 ];
 const REFUSED = [
@@ -152,7 +192,11 @@ const REFUSED = [
   {what: '501 lines', name: '501.txt', text: 'Superstition\n'.repeat(501), re: /more than 500 lines/},
   {what: '1 MB and one byte', name: 'big.txt', data: Buffer.concat([enc('Superstition\n'), Buffer.alloc(1024 * 1024 - 12, 0x61)]), re: /too big for a setlist/},
   {what: 'a binary file named .txt', name: 'binary.txt', data: Buffer.from(Array.from({length: 4000}, (_, i) => (i * 37 + 11) % 256)), re: /not a plain text file/},
-  {what: 'a PDF', name: 'chart.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.4\n1 0 obj\n'), re: /not a plain text file/},
+  {what: 'a broken PDF', name: 'chart.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.4\n1 0 obj\n'), re: /PDF could not be opened/},
+  {what: 'a PDF with no text (a scan)', name: 'scan.pdf', type: 'application/pdf', pdf: async () => { const d = await PDFDocument.create(); d.addPage([300, 300]).drawRectangle({x: 20, y: 20, width: 200, height: 100}); return Buffer.from(await d.save()); }, re: /no typed song names in it \(it may be a scan or a photo\)/},
+  {what: 'a PDF named .txt with no text', name: 'scan.txt', pdf: async () => { const d = await PDFDocument.create(); d.addPage([300, 300]); return Buffer.from(await d.save()); }, re: /no typed song names/},
+  {what: 'a text file named .pdf', name: 'list.pdf', type: 'application/pdf', text: 'Superstition\n', re: /PDF could not be opened/},
+  {what: 'a picture', name: 'photo.png', type: 'image/png', data: Buffer.from([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0]), re: /not a text file or a PDF/},
 ];
 
 async function mainLoop(ctx){
@@ -173,13 +217,13 @@ async function mainLoop(ctx){
     /* the button on the Setlists list opens a chooser for text files */
     await page.click('#tSets');
     const btn = page.locator('#view [data-importtext]');
-    assert(await btn.textContent() === 'Import from a text file', 'the button is not on the Setlists list');
+    assert(await btn.textContent() === 'Import from a file', 'the button is not on the Setlists list');
     const bb = await btn.boundingBox(); assert(bb.height >= 44, 'the button is smaller than a touch target: ' + bb.height);
-    assert(await page.getAttribute('#setTextFile', 'accept') === '.txt,text/plain', 'the chooser does not ask for text files');
+    assert(await page.getAttribute('#setTextFile', 'accept') === '.txt,text/plain,.pdf,application/pdf', 'the chooser does not ask for text files and PDFs');
 
     for(const [i, c] of CASES.entries()){
       const before = await snapshot(page);
-      const r = await importText(page, c.name, c.data || c.text, {choices: c.choices, button: i === 0});
+      const r = await importText(page, c.name, c.pdf ? await c.pdf() : c.data || c.text, {choices: c.choices, button: i === 0, type: c.type, untickGig: c.untickGig});
       assert(!r.refused, `${c.name}: refused: ${r.refused}`);
       assert(r.set, `${c.name}: no setlist was made (toast: ${r.toast})`);
       oneWrite(r, c.name);
@@ -189,9 +233,10 @@ async function mainLoop(ctx){
       assert(!d.length, `${c.name}: songs, files, ink or collections changed: ` + d.join('; '));
       assert(Object.keys(after.sets).length === Object.keys(before.sets).length + 1, `${c.name}: other setlists changed`);
       for(const id of Object.keys(before.sets)) assert(!diff(before.sets[id], after.sets[id]).length, `${c.name}: setlist ${id} changed`);
-      const want = c.setName || c.name.replace(/\.txt$/, '');
+      const want = c.setName || c.name.replace(/\.(txt|pdf)$/, '');
       assert(r.set.name === want, `${c.name}: the setlist is named "${r.set.name}", not "${want}"`);
-      assert(!('gig' in r.set) && JSON.stringify(r.set.colls) === '["bandA"]' && r.set.created === r.set.updated, `${c.name}: gig, colls or dates: ` + JSON.stringify({gig: r.set.gig, colls: r.set.colls, c: r.set.created, u: r.set.updated}));
+      assert(c.gigLabel ? c.gigLabel.test(r.gigLabel || '') : r.gigLabel === null, `${c.name}: the gig date line says ${JSON.stringify(r.gigLabel)}`);
+      assert((c.gig ? r.set.gig === c.gig : !('gig' in r.set)) && JSON.stringify(r.set.colls) === '["bandA"]' && r.set.created === r.set.updated, `${c.name}: gig, colls or dates: ` + JSON.stringify({gig: r.set.gig, colls: r.set.colls, c: r.set.created, u: r.set.updated}));
       if(c.counts) assert(r.counts === c.counts + '.', `${c.name}: the counts say "${r.counts}", want "${c.counts}."`);
       if(c.left) assert(new RegExp(`${c.left} lines? left out`).test(r.toast), `${c.name}: toast "${r.toast}"`);
       const nph = c.want.filter(w => w[0] === 'P').length;
@@ -235,7 +280,7 @@ async function mainLoop(ctx){
     for(const c of REFUSED){
       const before = await snapshot(page);
       await page.evaluate(() => { window.__tx.length = 0; });
-      const r = await importText(page, c.name, c.data || c.text, {type: c.type});
+      const r = await importText(page, c.name, c.pdf ? await c.pdf() : c.data || c.text, {type: c.type});
       assert(r.refused && c.re.test(r.refused), `${c.what}: not refused as expected: ` + (r.refused || 'a review box opened'));
       assert(!(await writes(page)).length && !diff(before, await snapshot(page)).length, `${c.what}: something was written`);
     }
