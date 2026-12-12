@@ -118,8 +118,8 @@ const oneWrite = (r, what) => assert(r.writes.length === 1 && r.writes[0].stores
 const others = s => ({songs: s.songs, files: s.files, ink: s.ink, colls: s.colls});
 
 const CASES = [
-  {name: 'numbers and bullets, case, accents, quotes.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena'], ['S', '1999 - Prince'], ['S', ARCHIVED], ['S', '99 Luftballons - Nena'], ['S', 'Superstition - Stevie Wonder']],
-    text: '1. cafe DEL mar\n2) Don\'t Stop Believin\' - Journey\n- superstition\n* 99 Luftballons\n• 1999\n(6) old  song\n99 Luftballons\n12 Superstition\n'},
+  {name: 'numbers and bullets, case, accents, quotes.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena'], ['S', '1999 - Prince'], ['P', 'old song'], ['S', '99 Luftballons - Nena'], ['S', 'Superstition - Stevie Wonder'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena']],
+    text: '1. cafe DEL mar\n2) Don\'t Stop Believin\' - Journey\n- superstition\n* 99 Luftballons\n• 1999\n(6) old  song\n99 Luftballons\n12 Superstition\nThe Superstition\nan 99 Luftballons - Nena\n'},
   {name: 'Song - Artist and choices.txt', want: [['S', 'War Pigs - Black Sabbath'], ['S', 'War Pigs (in G) - Black Sabbath'], ['S', 'Hallelujah - Jeff Buckley'], ['S', 'Hallelujah - Leonard Cohen'], ['S', 'Yesterday - The Beatles'], ['S', 'War Pigs (in G) - Black Sabbath'], ['P', 'Nothing Like This']],
     text: 'War Pigs - Black Sabbath\nWar Pigs (in G) - Black Sabbath\nHallelujah\nhallelujah - leonard cohen\nYesterday\nYesterday – The Beatles\nWar Pigs\nNothing Like This\n',
     choices: {'Hallelujah': 'Hallelujah - Jeff Buckley', 'Yesterday': 'Leave this line out', 'War Pigs': 'War Pigs (in G) - Black Sabbath'}, counts: '4 songs found, 3 to choose, 1 not in your Library (a placeholder)', left: 1},
@@ -204,8 +204,8 @@ async function mainLoop(ctx){
       }
       if(c.long) assert(r.rows[0].cls.includes('none') && r.rows[0].in.length < 100, 'the long line was not shortened and marked no match: ' + r.rows[0].in.length);
       if(i === 0){
-        assert(r.rows.find(x => /old/i.test(x.in)).out === ARCHIVED + ' (archived)', 'the archived song is not marked "(archived)" in the box');
-        assert(r.rows.every(x => x.cls.includes('ok')), 'case 1 rows: ' + JSON.stringify(r.rows.map(x => x.cls)));
+        assert(/placeholder/.test(r.rows.find(x => /old/i.test(x.in)).out), 'the archived song was used instead of a placeholder');
+        assert(r.rows.filter(x => !x.cls.includes('ok')).length === 1, 'case 1 rows: ' + JSON.stringify(r.rows.map(x => x.cls)));
       }
       if(c.name.startsWith('Song - Artist')){
         const ch = r.box;

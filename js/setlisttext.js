@@ -62,18 +62,20 @@ export function breakName(s){
 export const norm = s => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[‘’‚‛′`´]/g, "'").replace(/[“”„‟″]/g, '"')
   .replace(/[‐-―−]/g, '-').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+/* A leading "The", "A" or "An" does not matter on either side ("Tomorrow Man" finds "The Tomorrow Man"); never when it would leave nothing. */
+const key = s => { const q = norm(s), r = q.replace(/^(?:the|an|a) /, ''); return r || q; };
 const titleOf = s => s.title || [s.song, s.version ? `(${s.version})` : '', s.artist ? `- ${s.artist}` : ''].filter(Boolean).join(' ');
 /* The songs a line could mean: the whole line against the full title ("Song (version) - Artist"), else against the song
    name alone, else, when the line has " - ", the part before as the song name and the part after as the artist. */
 export function matchLine(line, songs){
-  const q = norm(line); if(!q) return [];
-  let hit = songs.filter(s => norm(titleOf(s)) === q);
-  if(!hit.length) hit = songs.filter(s => norm(s.song || s.title) === q);
+  const q = key(line); if(!q) return [];
+  let hit = songs.filter(s => key(titleOf(s)) === q);
+  if(!hit.length) hit = songs.filter(s => key(s.song || s.title) === q);
   if(!hit.length && q.includes(' - ')){
-    const parts = q.split(' - '), found = new Set();
+    const parts = q.split(' - ').map((x, i) => i ? x : x), found = new Set();
     for(let i = 1; i < parts.length; i++){
       const name = parts.slice(0, i).join(' - '), artist = parts.slice(i).join(' - ');
-      for(const s of songs) if(norm(s.song) === name && norm(s.artist) === artist) found.add(s);
+      for(const s of songs) if(key(s.song) === name && key(s.artist) === artist) found.add(s);
     }
     hit = [...found];
   }
@@ -85,7 +87,8 @@ export function matchLine(line, songs){
    'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'ph' (no match: a placeholder named `name`), 'none'
    (a line too long for a song name: left out). Empty lines and lines that begin with '#' are left out. Resolves to
    {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song). */
-export function planText(text, songs){
+export function planText(text, allSongs){
+  const songs = allSongs.filter(s => !s.archived);       // an archived song is never used (Jonathan, 2026-12-12): its line matches the live copy, or becomes a placeholder
   const raw = String(text).split(/\r\n|\r|\n/);
   const lines = [];
   for(let i = 0; i < raw.length; i++){

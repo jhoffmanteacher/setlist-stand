@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-12-1';
+const VERSION = '2026-12-12-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -161,7 +161,7 @@ const HASHES = {
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
   'js/setlists.js': '2c0180bf1c43d5127ff71d47168e6133b0b3736070a6b782fb4228eff1db03e7',
-  'js/setlisttext.js': '8ab0e2820b857d8ee441a240d70d17b4969bc9f02fb4b2a6abd8b73dd281ab66',
+  'js/setlisttext.js': '39ae3198f9b98975806be2c1b19fb17d48bae9d9ae3e229b2163467ce169c219',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',
   'js/shareimport.js': '571d8bb030e4f9f90c241e0f40647fe271fc434721008500cad537d9f207f0ff',
   'js/sharein.js': '862ec131a80f7ce31cc2d6847a300e85789cc9a0f68b9aa0402e50460d4289cf',

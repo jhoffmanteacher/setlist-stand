@@ -5,6 +5,7 @@
 - **To swap in the real chart,** add the song to your Library, open the setlist and tap the placeholder. The song list opens already searched for its name: tap the song and **Use**. Undo puts the placeholder back.
 - **While playing,** a placeholder shows a page with the song's name and "Not in your Library yet", like a break page. Print and Download PDF skip it.
 - A file where nothing matches yet now makes a setlist of placeholders instead of being refused.
+- **The import ignores a leading "The", "A" or "An"** (a line "Tomorrow Man" finds the song "The Tomorrow Man", and the other way round), and **never uses an archived song**: a line finds the current chart, or becomes a placeholder.
 
 ## 2026-12-05: Even bigger text on a phone
 - **Song names on a phone are now a third bigger than they were this morning, and the rest of the text about a quarter bigger** (it was still too small on an Android phone). The search box, tabs and menu buttons at the top stay a little smaller, so the first songs still show without scrolling. Tablets and the music are unchanged.
