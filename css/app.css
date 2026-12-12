@@ -266,6 +266,8 @@ body.playing #update,body.splitting #update,body.busy #update{display:none}   /*
 button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "Undo: <what>": a long name is cut (js/undo.js) */
 #libSafety{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:16px}
 #libSafety:empty{display:none}
+/* Chrome's Desktop site on a phone (js/desktopmode.js): the page is shrunk to about 40%, so the note is set big enough to read */
+.desknote{margin:0;padding:24px 32px;padding-top:calc(24px + env(safe-area-inset-top));background:var(--acc);color:#fff;font-size:40px;line-height:1.3}
 #libStorage{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .warnline{color:var(--ink);font-weight:600}
 .plbtn{min-height:36px;font-size:14px;color:var(--mute)}

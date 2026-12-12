@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-12-6';
+const VERSION = '2026-12-12-7';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -31,6 +31,7 @@ const PRECACHE = [
   'css/app.css',
   'js/util.js',
   'js/device.js',
+  'js/desktopmode.js',
   'js/store.js',
   'js/library.js',
   'js/newversion.js',
@@ -114,13 +115,13 @@ const PRECACHE = [
    (VERSION and this table together); never edit by hand. tools/checks.mjs fails when it is not exactly right. Keyed by the
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
-  './': 'd7c7c36650b35d5df639c102f9191a48585ed5c3adca2239dc40cb42eb869889',
-  'css/app.css': 'ab330ee64e7fac294429e3b83a9d6ad09a3a94e16ec51deee69ff102b2362eaf',
+  './': '9fbe8b867f9c7d0931810aac67735c715db0198717c7d677ab62e268518c336b',
+  'css/app.css': '33e69b1761f34c1bcd4de4d065e89fb9ff5d8ffcfda174dfd1572d170aebc9ca',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
-  'index.html': 'd7c7c36650b35d5df639c102f9191a48585ed5c3adca2239dc40cb42eb869889',
+  'index.html': '9fbe8b867f9c7d0931810aac67735c715db0198717c7d677ab62e268518c336b',
   'js/awake.js': '5e2c189dbaf850421b76a1a8dafc1143d22903913832c0ec93875ff7a7277563',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
   'js/backnav.js': 'd39acc3113a466b40a2ddbd4174b62e7ffc3233bd79db8bf4aadfccc2f754d41',
@@ -134,6 +135,7 @@ const HASHES = {
   'js/copysong.js': '5783e04aa3bd130acd64c6ec1529358cc9ff43432c87b65e49cd37064395828f',
   'js/crop.js': 'facb18e9daa60e60511ec7206d3a7ed7181aa75a6535c139b3cc23bbe2a78287',
   'js/deleteops.js': '34c31be6a6a25c8a4abe999ea224559392c6a7e3feb6581aa5cee10ab16a080d',
+  'js/desktopmode.js': '7a58074f7d7066627a93e6a4746aef233a3e3c3e822493c755aa83998be7fbee',
   'js/device.js': 'f040a45b500dc82aa5d64886368891d481a1a74cdd32b1098cdf658041a94e4d',
   'js/downloadall.js': '800a4df93d718a7d1d351b0ebd607d9638194d436aba1d87cfa8affde027303d',
   'js/drive.js': '25261083d1bc431f9865de4f01bc666c7abf88f478f91b01c7568c4d14ba8afd',
@@ -148,7 +150,7 @@ const HASHES = {
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
   'js/library.js': '04c3174301b61ae4f3bb272b946d29f36529caf4fade729cc538f20bd06e763a',
-  'js/main.js': 'bdca39d374f44c88bb3ab6078cd29040122bc722bdb337c531e960704894000b',
+  'js/main.js': 'd96dbff884735a22e5d81762e5a75b7c182e9febf097c12778a5de6d4ae8318b',
   'js/menubox.js': '5305d845fda8119a31724224241ec3ead8d37ad5817828bb7f0ef5e180e62cc5',
   'js/names.js': '1913f3a67efaace7a8b7502b404b652469883b12060d823df405be87ce0e11bd',
   'js/newversion.js': '75187c37c570b3e9d2218920a77481d9caad8c5e47d91136ae54c35cb109daac',

@@ -18,6 +18,7 @@ import {onClick as collClick, initShown} from './collections.js';
 import {takeShared, handleShared} from './sharein.js';
 import {undo} from './undo.js';
 import {renderStatus} from './nudge.js';
+import {initDesktopNote} from './desktopmode.js';
 
 /* FIRST, before anything else runs: if the page has just come back from Google's sign-in, read the answer and take the
    `#` part (it holds the token) off the address. Nothing else in the app reads the address. */
@@ -123,7 +124,7 @@ if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // ever
   try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){}
   if(!window.pdfjsLib) $('#warn').innerHTML += '<p class="warn">The PDF reader did not load. Reload the page.</p>';
   else pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-  initViewer(); initInk(); initCrop(); initSetlists(); initSplit();
+  initViewer(); initInk(); initCrop(); initSetlists(); initSplit(); initDesktopNote();
   await load(); initShown(); ready = true; render();
   initChanged().catch(() => {});             // after the first draw: the newest change among the ink pages, for the backup reminder
   announceSignIn(signIn).catch(() => {});      // only when the page came back from a sign-in the person started

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-12: A note when Chrome shows the desktop site on a phone
+- **If Chrome's "Desktop site" is switched on for ChartShark on a phone**, a red note at the top of the screen now says so and how to switch it off (Chrome ⋮ menu, untick Desktop site, then reopen ChartShark). With Desktop site on, Chrome shows the app as if on a computer screen, so everything is tiny and the phone layout never appears. The app cannot switch it off by itself.
+
 ## 2026-12-12: The app no longer opens zoomed out on a phone
 - **Fixed: on an Android phone with a bigger text size, the whole app opened shrunk** until a box such as Sync popped up. Chrome on Android makes a page narrower when the phone's text is set bigger, and one long button at the foot of the Library ("Ask the browser to protect it") could not fit, so Chrome shrank the whole page to make room. On a phone, long button labels now wrap onto two lines, so the app opens at its proper size.
 
