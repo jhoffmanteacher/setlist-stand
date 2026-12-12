@@ -21,8 +21,8 @@ export const showSet = id => { openSet = id; };          // a setlist made elsew
 const HANDLE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>';
 const MOVE_LABEL = 'Drag to reorder, or press the up and down arrow keys';
 const songCount = st => liveItems(st).filter(it => it.type === 'song').length;
-/* The viewer plays a list of {type:'song', id} and {type:'break', name} entries. */
-const entriesOf = st => liveItems(st).map(it => it.type === 'break' ? {type:'break', id:it.id, name:it.name} : {type:'song', id:it.id});
+/* The viewer plays a list of {type:'song', id} and {type:'break', name, placeholder?} entries. */
+const entriesOf = st => liveItems(st).map(it => it.type === 'break' ? {type:'break', id:it.id, name:it.name, ...(it.placeholder === true ? {placeholder:true} : {})} : {type:'song', id:it.id});
 
 export function renderSetlists(v){
   const {sets} = state;
@@ -34,6 +34,7 @@ export function renderSetlists(v){
     v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}
       <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button></div>
       ${items.length ? `<ul class="list" id="items">${items.map((it, i) => {
+        if(isPlaceholder(it)) return `<li class="row brk ph"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-swapph="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Placeholder</span></span><span class="s">Not in your Library. Tap to choose the song</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
         if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Break</span></span><span class="s">Tap to rename</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
         const s = songById(it.id); k++;
         return `<li class="row"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num">${esc(k)}</span><button class="main" data-playat="${esc(i)}"><span class="t">${esc(s.title)}${s.archived ? '<span class="tag">Archived</span>' : ''}</span><span class="s">${esc(s.pages)} page${s.pages == 1 ? '' : 's'}</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
@@ -103,12 +104,27 @@ const saveItems = (st, next, label) => commit(() => saveSetUndo(label, {...st, i
    was before the Remove (the item at its place, a break with its name and id). It is the same step as the Undo button's (js/undo.js), and
    only while it is still the newest change. Each is ONE write under once(), like every other setlist edit, and a refused save says so
    and changes nothing. A second Remove (or any other message) replaces the toast. */
-const itemName = it => it.type === 'break' ? `the break \u201c${cutT(it.name)}\u201d` : cutT((songById(it.id) || {}).title || 'the song');
+const itemName = it => isPlaceholder(it) ? `the placeholder \u201c${cutT(it.name)}\u201d` : it.type === 'break' ? `the break \u201c${cutT(it.name)}\u201d` : cutT((songById(it.id) || {}).title || 'the song');
 const cutT = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 async function removeItem(st, k){
   const items = liveItems(st), it = items[k]; if(!it) return;
   const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Remove ${itemName(it)}`));
   if(ok){ const id = lastStep(); if(id) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); else toast(`Removed ${itemName(it)}.`); }
+}
+
+/* A placeholder (Jonathan, 2026-12-12): a line of an imported text setlist that matched no song is kept in its place as a break
+   item marked placeholder:true (js/setlisttext.js). Older versions of the app see it as a break with that name. Tapping it opens
+   the song picker, searched for its name; the songs picked take its place, in the order tapped, in ONE setlist write (Undo puts
+   the placeholder back). */
+const isPlaceholder = it => it && it.type === 'break' && it.placeholder === true;
+async function swapPlaceholder(st, items, k){
+  const it = items[k]; if(!isPlaceholder(it)) return;
+  const all = state.songs.filter(s => !s.deleted);
+  const add = await pick(all, {title:`Choose the song for \u201c${cutT(it.name)}\u201d`, button:'Use', ordered:true, q:it.name});
+  if(!add.length) return;
+  const cur = state.sets.find(s => s.id === st.id), now = cur ? liveItems(cur) : [];
+  if(!now[k] || now[k].id !== it.id) return toast('The setlist changed while the list was open. Nothing was changed.');
+  await once('swapph', () => saveItems(cur, [...now.slice(0, k), ...add.map(id => ({type:'song', id})), ...now.slice(k + 1)], `Choose the song for \u201c${cutT(it.name)}\u201d`));
 }
 
 const menuTitle = st => st.name.length > 40 ? st.name.slice(0, 40) + '\u2026' : st.name;
@@ -190,6 +206,7 @@ export async function onClick(b, d){
     if(n) await saveItems(st, items.map((x, i) => i === k ? {...x, name:n} : x), `Rename break \u201c${cutT(it.name)}\u201d`);
     return true;
   }
+  if(d.swapph){ await swapPlaceholder(st, items, +d.swapph); return true; }
   if(d.rm){ await removeItem(st, +d.rm); return true; }
   return false;
 }

@@ -49,7 +49,7 @@ function checkShare(d){
     for(const it of st.items){
       if(!isObj(it)) return 'a setlist item that is not a record';
       if(it.type === 'song'){ if(typeof it.id !== 'string' || !ids.has(it.id)) return 'a setlist item for a song that is not in the package'; }
-      else if(it.type === 'break'){ if(!okText(it.name)) return 'a break name that is not short text'; }
+      else if(it.type === 'break'){ if(!okText(it.name)) return 'a break name that is not short text'; if(it.placeholder != null && it.placeholder !== true) return 'a placeholder mark that is not true'; }
       else return 'a setlist item of type ' + short(it.type);
     }
   }
@@ -167,7 +167,7 @@ async function commit(plan){
   if(plan.setlist){
     setName = freeSetName(plan.setlist);
     const items = plan.setlist.items.map(it => {
-      if(it.type === 'break') return {type:'break', id:unique(taken), name:it.name.trim() || 'Break'};
+      if(it.type === 'break') return {type:'break', id:unique(taken), name:it.name.trim() || 'Break', ...(it.placeholder === true ? {placeholder:true} : {})};
       const g = plan.target.get(it.id);
       return {type:'song', id:g.id || ids[g.fresh]};
     });

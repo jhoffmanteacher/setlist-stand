@@ -48,7 +48,7 @@ export async function makePackage(songIds, set, opts = {}){
   }
   let setlist = null;
   if(set) setlist = {name:cutName(set.name), items:liveItems(set).filter(it => it.type === 'break' || local.has(it.id))
-    .map(it => it.type === 'break' ? {type:'break', name:cutName(it.name)} : {type:'song', id:local.get(it.id)})};
+    .map(it => it.type === 'break' ? {type:'break', name:cutName(it.name), ...(it.placeholder === true ? {placeholder:true} : {})} : {type:'song', id:local.get(it.id)})};   // a placeholder stays one (an older app reads it as a break)
   zip.file('share.json', JSON.stringify({app:'setlist-stand', kind:'share', version:SHARE_VERSION, saved:new Date().toISOString(), songs, setlist}));
   return {blob:await zip.generateAsync({type:'blob'}), count:songs.length, skipped};
 }
