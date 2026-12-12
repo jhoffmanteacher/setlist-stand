@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-12: The app no longer opens zoomed out on a phone
+- **Fixed: on an Android phone with a bigger text size, the whole app opened shrunk** until a box such as Sync popped up. Chrome on Android makes a page narrower when the phone's text is set bigger, and one long button at the foot of the Library ("Ask the browser to protect it") could not fit, so Chrome shrank the whole page to make room. On a phone, long button labels now wrap onto two lines, so the app opens at its proper size.
+
 ## 2026-12-12: Import a setlist straight from a PDF, with its gig date
 - **On the Setlists list, Import from a file now takes your typed setlist PDFs** as well as text files. Pick the PDF and the same review box opens: SET 1, SET 2 and SET 3 become one setlist with a break after each set, tempo notes in brackets like "(102)" or "(6/8 160)" are taken off, and the title, Alternates and Legend are left out. Songs not in your Library become placeholders as before.
 - **The gig date is filled in for you** when the title or the file name has one, such as "Ameswell - 12-18-26" (December 18, 2026). The review box shows it with a tick; untick it to leave the date off. This works for text files too.

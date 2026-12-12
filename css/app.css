@@ -402,6 +402,12 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   .box h2{font-size:32px}
   .tabs,.collbar,.tonight,#libMenus,.bar input{font-size:18px}
   .readyline,.libcount{font-size:16px}      /* the header keeps its height: the first song row stays on screen (phone 1) */
+  /* A button never makes the page wider than the screen (Jonathan, 2026-12-12: the app opened zoomed out on his Android phone). With a
+     big text size set on the phone, Chrome makes the page narrower (412 px at 150% is about 275 px); one long button that would not wrap
+     ("Ask the browser to protect it") made it wider than that, and Chrome then shrank the WHOLE page to fit. Long labels wrap instead.
+     Undo keeps its one line, cut with "…". */
+  .app button:not(.undobtn),.box button{white-space:normal;max-width:100%}
+  .app .top button,.app .tonight button,.app .collbar button,.app .bar button{white-space:nowrap}      /* the header's short buttons keep one line: the first song row stays on screen */
 }
 
 /* ---------- ready for the gig (js/readycheck.js, js/boot.js; 2026-11-23) ---------- */

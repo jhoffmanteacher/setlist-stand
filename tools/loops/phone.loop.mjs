@@ -1,12 +1,12 @@
 /*
  * phone 1: the Library, the Setlists list and every dialog at phone size (Part 1 of the phone-layout work order, Jonathan, 2026-11-23).
  *
- * One loop per screen size (360x800, 390x844, 412x915, 360x640, 360x420 = 800 with the keyboard up, 800x360, 915x412, 844x390), each in a
+ * One loop per screen size (360x800, 390x844, 412x915, 360x640, 360x420 = 800 with the keyboard up, 800x360, 915x412, 844x390, and 317x704 and 280x620 for a phone with a big text size), each in a
  * phone-like Chromium context (isMobile, hasTouch, deviceScaleFactor 2, `screen` equal to the window) holding a library restored from a
  * backup built here: 37 songs (one with a very long title), two collections (one named "Thursday Jazz Trio at the Harbor"), dated and
  * undated setlists (one with a break and a very long name), and the backup reminder showing. Every screen below is opened through its
  * REAL button and read from the SCREEN; nothing is computed with the code under test. For each screen the loop asserts
- *   - the page does not scroll sideways (scrollWidth <= window width), before and after the last item is tapped;
+ *   - the page does not scroll sideways or come out wider than the screen (scrollWidth <= screen width), before and after the last item is tapped;
  *   - the dialog's buttons are fully on the screen, and nothing covers them (what is at a button's centre is the button);
  *   - the dialog's heading is on the screen;
  *   - the LAST item of the dialog can be reached (scrolled to) and tapped, and does what it should (a menu's last item opens the next
@@ -24,7 +24,9 @@ import {FIX, TMP, assert, sleep, sha256, snapshot, diff, restoreZip, JSZip, WEBK
 import {openTablet, syncTap, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
 import {openOn, closeViewer, uiLine, pageOf, entriesOf, PEN} from './sync-ink-kit.mjs';
 
-const SIZES = [[360, 800], [390, 844], [412, 915], [360, 640], [360, 420], [800, 360], [915, 412], [844, 390]];
+/* 317x704 and 280x620: a 412x915 phone with a big text size set (Chrome on Android zooms the page by the phone's text size: 130% and
+   about 150%) */
+const SIZES = [[360, 800], [390, 844], [412, 915], [360, 640], [360, 420], [800, 360], [915, 412], [844, 390], [317, 704], [280, 620]];
 const BAND = 'Thursday Jazz Trio at the Harbor';
 const NAMES = [
   ["'Round Midnight", 'Monk'], ['2 Fast', 'Dev'], ['A Day in the Life', 'Beatles'], ['Agua de Beber', 'Jobim'], ["Ain't No Sunshine", 'Withers'],
@@ -72,7 +74,10 @@ async function backupFile(){
 const textFile = () => Buffer.from([...NAMES.slice(0, 30).map(([s], i) => `${i + 1}. ${s}`), 'Break', 'A song that is not in the library at all', ...NAMES.slice(30).map(([s]) => s)].join('\n'));
 
 /* ---------- reading the screen ---------- */
-const sideways = page => page.evaluate(() => ({sw: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), w: window.innerWidth}));
+/* w: the SCREEN's width (the emulated screen is the window's size). A page wider than the screen makes a phone browser widen the window
+   itself and shrink the whole page to fit (Jonathan, 2026-12-12: the app opened zoomed out on his Android phone), so innerWidth grows
+   with the page and is no measure of it. */
+const sideways = page => page.evaluate(() => ({sw: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), w: Math.min(window.innerWidth, screen.width)}));
 const modalCount = page => page.locator('.modal').count();
 async function closeAll(page){
   for(let i = 0; i < 6 && await modalCount(page); i++){ await page.keyboard.press('Escape'); await sleep(120); }
