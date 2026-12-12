@@ -139,6 +139,75 @@ async function loopOrder(ctx){
   } finally { await s.close(); }
 }
 
+/* Sorted by date added (js/libsort.js; Jonathan, 2026-12-12). Each song's `added` is set here, NOT in name order, with one song that has
+   none (0), one with none at all, and one in seconds (a MobileSheets date); the expected orders are written out by hand. */
+const DATED = [   // [song, added, archived]
+  ['Mango', 1765000000000, false], ['banana', 1766000000000, false], ['Cherry', 0, false], ['Date', undefined, false],
+  ['Apple', 1764000000, false],     // seconds: 2025-11-24, older than Mango
+  ['Fig', 1767000000000, false], ['Grape', 1763000000000, true], ['Kiwi', 1768000000000, true],
+];
+const BY_ADDED = ['Fig', 'banana', 'Mango', 'Apple', 'Cherry', 'Date'];          // newest first; the two with no date last, A to Z
+const ARCH_BY_ADDED = ['Kiwi', 'Grape'];
+const AZ = ['Apple', 'banana', 'Cherry', 'Date', 'Fig', 'Mango'];
+
+async function datedBackup(){
+  const zip = new JSZip(), base = fs.readFileSync(path.join(FIX, 'one-page.pdf')), tag = Date.now().toString(36), songs = [];
+  DATED.forEach(([song, added, archived], i) => {
+    const id = `dat${i}x${tag}`, bytes = Buffer.concat([base, Buffer.from(`\n% dated ${i}\n`)]);
+    zip.file(`files/${id}.pdf`, bytes);
+    const r = {id, title: song, song, artist: '', version: '', archived, pages: 1, hash: sha256(bytes), updated: 1700000000000 + i};
+    if(added !== undefined) r.added = added;
+    songs.push(r);
+  });
+  zip.file('library.json', JSON.stringify({app: 'setlist-stand', version: 2, saved: new Date().toISOString(), songs, sets: [], ink: {}}));
+  const f = path.join(TMP, 'library-dated-backup.zip');
+  await fsp.writeFile(f, await zip.generateAsync({type: 'nodebuffer'}));
+  return f;
+}
+
+async function loopAdded(ctx){
+  const f = await datedBackup();
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await restoreZip(page, f);
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 6, null, {timeout: 10000});
+    const before = await snapshot(page);
+    same((await lists(page))[0], AZ, 'A to Z is the default');
+    assert(await page.$eval('#libSort', e => e.value) === 'az', 'the Sort choice does not say A to Z at first');
+
+    await page.selectOption('#libSort', 'added');
+    same((await lists(page))[0], BY_ADDED, 'newest added first');
+    await page.check('#showArch');
+    await page.waitForSelector('#libList h2');
+    const both = await lists(page);
+    same(both[0], BY_ADDED, 'newest added first with Archived shown'); same(both[1], ARCH_BY_ADDED, 'Archived list, newest added first');
+    const subs = await page.$$eval('#libList ul.list:first-of-type .s', ss => ss.map(e => e.textContent));
+    assert(/Added .*2025/.test(subs[0]), 'the newest row does not show its date: ' + subs[0]);
+    assert(/Added .*2025/.test(subs[3]) && !/1970/.test(subs[3]), 'the date in seconds is not read as seconds: ' + subs[3]);
+    assert(!/Added/.test(subs[4]) && !/Added/.test(subs[5]), 'a song with no date shows one: ' + subs.slice(4).join(' | '));
+    await page.fill('#q', 'an');
+    same((await lists(page))[0], ['banana', 'Mango'], 'search results keep the date order');
+    await page.fill('#q', ''); await page.uncheck('#showArch');
+    assert(!(await page.$('#azStrip')), 'the A to Z strip is shown while sorted by date');
+
+    /* the choice is kept on this tablet: a reload opens sorted by date */
+    await s.goto();
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 6, null, {timeout: 10000});
+    same((await lists(page))[0], BY_ADDED, 'newest added first after a reload');
+    assert(await page.evaluate(() => localStorage.getItem('ss-lib-sort')) === 'added', 'the choice is not in ss-lib-sort');
+
+    await page.selectOption('#libSort', 'az');
+    same((await lists(page))[0], AZ, 'back to A to Z');
+    const after = await snapshot(page);
+    const d = diff(before.songs, after.songs, '', [], 20);
+    assert(!d.length, 'sorting changed stored songs: ' + d.join('; '));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'library order: A to Z by song name in the library, Archived, search and both pickers; a setlist keeps its own order; nothing stored changes', run: loopOrder},
+  {name: 'library order by date added: newest first, songs with no date last, Archived and search too, the choice kept after a reload, nothing stored changes', run: loopAdded},
 ];
