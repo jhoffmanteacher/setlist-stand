@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-12: Sort the Library by date added
+- **The Library can now show your newest songs first.** Beside the song count there is a **Sort** choice: **A to Z** (as before) or **Newest added**. Each tablet remembers its own choice.
+- Sorted by date, each song shows the day it was added ("Added Dec 12, 2026"), and the A to Z letters on the right are hidden. Search and the Archived list follow the same order.
+- Songs brought over from MobileSheets keep the date they were added there. A song with no date at all is listed after the dated ones, A to Z.
+
 ## 2026-12-12: A note when Chrome shows the desktop site on a phone
 - **If Chrome's "Desktop site" is switched on for ChartShark on a phone**, a red note at the top of the screen now says so and how to switch it off (Chrome ⋮ menu, untick Desktop site, then reopen ChartShark). With Desktop site on, Chrome shows the app as if on a computer screen, so everything is tiny and the phone layout never appears. The app cannot switch it off by itself.
 

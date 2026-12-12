@@ -16,7 +16,7 @@ An installable web app (PWA) for a teacher and gigging musician who plays PDF ch
 - `index.html`, `css/app.css`, `manifest.webmanifest`, `icons/`, `vendor/`, `tests/fixtures/` (small text-only PDFs), `docs/` (`DECISIONS.md`, `THIRD-PARTY.md`, `SHARE-AND-PASTE.md`), `README.md`, `CHANGELOG.md`
 - `js/`, one job per file, named for it:
   - Core: `util` (dialogs, toasts, pdf.js wrapper), `device` (`isPhone()`), `desktopmode` (the note when Chrome's Desktop site is on for a phone), `store` (IndexedDB), `saving` (`commit()`, `once()`), `undo` (the Undo button: `track()`, `undo()`, `clearUndo()`), `names`, `importname`, `errors`, `nudge`, `backnav`, `main`
-  - Library and setlists: `library`, `copysong`, `azstrip`, `collections`, `setlists`, `gigdate`, `gigui`, `setlisttext`, `setlistpdf` (reads a setlist PDF for `setlisttext`), `menubox`
+  - Library and setlists: `library`, `libsort` (A to Z or newest added), `copysong`, `azstrip`, `collections`, `setlists`, `gigdate`, `gigui`, `setlisttext`, `setlistpdf` (reads a setlist PDF for `setlisttext`), `menubox`
   - Viewer: `viewer`, `pagecache`, `prerender`, `awake`, `ink`, `crop`, `zoom` (pinch to zoom on a phone)
   - Output and backup: `print`, `downloadall`, `backup`, `restoreplan`, `restoreask`, `zipread`, `deleteops`
   - Split and share: `songlist`, `songpdf`, `split`, `sharepack`, `share`, `shareimport`, `newversion`, `chartfile`, `chartupdate`

@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-12-7';
+const VERSION = '2026-12-12-8';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -60,6 +60,7 @@ const PRECACHE = [
   'js/print.js',
   'js/names.js',
   'js/azstrip.js',
+  'js/libsort.js',
   'js/importname.js',
   'js/crop.js',
   'js/songlist.js',
@@ -116,7 +117,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': '9fbe8b867f9c7d0931810aac67735c715db0198717c7d677ab62e268518c336b',
-  'css/app.css': '33e69b1761f34c1bcd4de4d065e89fb9ff5d8ffcfda174dfd1572d170aebc9ca',
+  'css/app.css': '9a8f7a5a702f481b59f325f2b6f6a9d8eaa6b002d8afc5d13e9a358a7fc519c7',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -149,7 +150,8 @@ const HASHES = {
   'js/importhelp.js': 'feab1b73d77183bd6965734d712f10ed380fb16bd6f828652effe105370c600d',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
-  'js/library.js': '04c3174301b61ae4f3bb272b946d29f36529caf4fade729cc538f20bd06e763a',
+  'js/library.js': '5e77ada883dbaf94ffae70f6f61c390536e2862d548c3f1470f596ad2775d4d5',
+  'js/libsort.js': '89bc6f740abec2ce2ad48db226403d62b9308c589c306ee43701945762ceabe5',
   'js/main.js': 'd96dbff884735a22e5d81762e5a75b7c182e9febf097c12778a5de6d4ae8318b',
   'js/menubox.js': '5305d845fda8119a31724224241ec3ead8d37ad5817828bb7f0ef5e180e62cc5',
   'js/names.js': '1913f3a67efaace7a8b7502b404b652469883b12060d823df405be87ce0e11bd',

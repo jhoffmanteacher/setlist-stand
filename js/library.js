@@ -1,7 +1,7 @@
 import {$, esc, toast, form, hooks, modal, busy, pdfPageCount} from './util.js';
 import {putAll, get, load, state, songById, saveSong, newSong, sha256, ensureHashes} from './store.js';
 import {parseFileName} from './importname.js';
-import {compareSongs, songMatches, cutName} from './names.js';
+import {songMatches, cutName} from './names.js';
 import {stripHtml, fitStrip, STRIP_MIN} from './azstrip.js';
 import {explainError, getProblems, showProblemLog} from './errors.js';
 import {openViewer} from './viewer.js';
@@ -21,6 +21,7 @@ import {askDelete, addToSetlist} from './songsets.js';
 import {tonightHtml} from './gigui.js';
 import {readyLineHtml} from './readycheck.js';
 import {track, keysOf, clearUndo} from './undo.js';
+import {SORTS, libSort, setLibSort, songOrder, addedLabel} from './libsort.js';
 
 let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
@@ -47,12 +48,13 @@ const backupItems = () => [
 ];
 
 export function renderLibrary(v){
-  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${menusRowHtml()}${readyLineHtml()}<p id="libCount" class="hint libcount" aria-live="polite"></p><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
+  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${menusRowHtml()}${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
     <label class="sw-row"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
     <p class="hint" id="libBackupHint">A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
     <div id="libDriveLine"></div>
     <div id="libSafety"><p class="hint" id="libLastBackup"></p><div id="libStorage"></div><div id="libProblems"></div></div>`;
   $('#q').oninput = e => { q = e.target.value; renderLib(); };
+  $('#libSort').onchange = e => { setLibSort(e.target.value); renderLib(); };
   $('#showArch').onchange = e => { showArchived = e.target.checked; renderLib(); };
   renderLib();
   showPicked();
@@ -73,20 +75,23 @@ const songItems = s => s.archived
      {id: 'archive', label: 'Archive', hint: 'Hide it from the Library; it still plays in setlists'},
      {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}];
 const pages = s => `${esc(s.pages)} page${s.pages == 1 ? '' : 's'}`;
+/* A row's second line: the page count, and when the list is sorted by date added, the date (none for a song without one). */
+const sub = (s, byAdded) => { const a = byAdded ? addedLabel(s) : ''; return pages(s) + (a ? ` \u00b7 ${esc(a)}` : ''); };
 function renderLib(){
-  const sorted = state.songs.filter(inShown).sort(compareSongs);      // A to Z by song name, when the list is drawn (the same for Archived and search); only the collection being shown
+  const byAdded = libSort() === 'added';
+  const sorted = state.songs.filter(inShown).sort(songOrder());      // A to Z by song name, or newest added first (js/libsort.js), when the list is drawn (the same for Archived and search); only the collection being shown
   const live = sorted.filter(s => !s.archived), arch = sorted.filter(s => s.archived);
   const list = live.filter(matches), alist = arch.filter(matches), coll = shownColl();
   let html = coll && !live.length
     ? `<div class="empty"><h2>No songs in ${esc(coll.name)} yet</h2><p>Add songs from your library to this collection.</p><button class="pri" data-addcollsongs="${esc(coll.id)}">Add songs to ${esc(coll.name)}</button></div>`
     : live.length
-    ? `<ul class="list">${list.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${pages(s)}</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>${list.length ? '' : '<p class="empty">No songs match.</p>'}`
+    ? `<ul class="list">${list.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${sub(s, byAdded)}</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>${list.length ? '' : '<p class="empty">No songs match.</p>'}`
     : arch.length
     ? `<div class="empty"><h2>All your songs are archived</h2><p>${showArchived ? 'They are listed under Archived below.' : 'Tick Show archived to see them.'}</p></div>`
     : `<div class="empty"><h2>No music yet</h2><p>Add PDF charts from your tablet's files or Drive. They're saved on this device.</p></div>`;
   if(showArchived){
     html += `<h2 style="margin-top:28px;font-size:26px">Archived</h2>` + (alist.length
-      ? `<ul class="list">${alist.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${pages(s)} · Archived</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>`
+      ? `<ul class="list">${alist.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${sub(s, byAdded)} · Archived</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>`
       : `<p class="hint">${arch.length ? 'No archived songs match.' : 'Nothing archived.'}</p>`);
   }
   $('#libList').innerHTML = html;
@@ -94,7 +99,8 @@ function renderLib(){
      a collection shows fewer. Both are left out when there are no songs to show. The strip is for a long list, and not while searching. */
   const total = state.songs.filter(s => !s.archived).length;
   $('#libCount').textContent = !live.length || !total ? '' : list.length === total ? plural(total, 'song') : `${list.length} of ${plural(total, 'song')}`;
-  const strip = !q.trim() && list.length >= STRIP_MIN;
+  $('#libSortRow').hidden = !live.length;
+  const strip = !byAdded && !q.trim() && list.length >= STRIP_MIN;      // letters only make sense for A to Z
   $('#libStrip').innerHTML = strip ? stripHtml(list) : '';
   $('#libWrap').classList.toggle('hasaz', strip);
   if(strip) fitStrip();
