@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12: Auto crop
+- **The Crop screen has a new Auto button.** Tap it and the box jumps to the music on the page, with a small margin left around it. Drag the edges if you want it tighter or looser, then tap Crop this page or Crop whole song as before.
+- **Auto, then Crop whole song, fits every page:** ChartShark checks each page of the song and uses a box big enough for all of them, so nothing gets cut off on any page. If you drag the box after Auto, your box is used as you left it.
+- Scanned charts work too: grey paper, a dark edge from the scanner and small specks are ignored. On a blank page Auto says it found no music and leaves the box alone.
+- Tablets only, like Crop. The PDF itself is never changed.
+
 ## 2026-12-12: A note when Chrome shows the desktop site on a phone
 - **If Chrome's "Desktop site" is switched on for ChartShark on a phone**, a red note at the top of the screen now says so and how to switch it off (Chrome ⋮ menu, untick Desktop site, then reopen ChartShark). With Desktop site on, Chrome shows the app as if on a computer screen, so everything is tiny and the phone layout never appears. The app cannot switch it off by itself.
 
