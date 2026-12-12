@@ -161,7 +161,7 @@ const HASHES = {
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
-  'js/setlistpdf.js': '65c7326cce44459a02713fe955ffa560deff56b4858fd7e8a3f5d895f7c7ffa3',
+  'js/setlistpdf.js': '4705249825556d7d9e56854bc527a7ac2d965fbb85dfd464b96ef45dc20844cd',
   'js/setlists.js': 'bf51afc6f4e042c2956b327dfadfd34047da3c391bf28f6feb1b0fc6702d4387',
   'js/setlisttext.js': '37ff5b3448b480101a57ccd96ece2315c746372dbd211a6202c291f100fbae4e',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',

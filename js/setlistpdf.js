@@ -18,6 +18,8 @@
 
    The first half (pieceLines, layout) is plain data in, plain data out, so the loop tests it without the screen. */
 
+import {} from './util.js';                          // installs the pdf.js stand-in (no eval) before any PDF opens
+
 export const PDF_LIMITS = {maxBytes:20 * 1024 * 1024, maxPages:10, maxItems:20000};
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
