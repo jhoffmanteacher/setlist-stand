@@ -16,7 +16,7 @@ const clock = t => {
   const d = new Date(t), time = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   return d.toDateString() === new Date().toDateString() ? time : `${time} on ${d.toLocaleDateString([], {month:'short', day:'numeric'})}`;
 };
-/* The manifest says display "fullscreen", so the installed Android app matches fullscreen, not standalone; the iPad's Home Screen app sets navigator.standalone. */
+/* The manifest says display "standalone" (2026-12-13; it was "fullscreen" before, which an app installed earlier may still have until Chrome updates it); the iPad's Home Screen app sets navigator.standalone. */
 const inApp = () => { try{ return ['fullscreen', 'standalone', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true; }catch(e){ return false; } };
 
 /* A message that stays until OK (never a toast that vanishes). */
