@@ -4,8 +4,7 @@
   "id": "./",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
-  "display_override": ["fullscreen", "standalone"],
+  "display": "standalone",
   "background_color": "#17181c",
   "theme_color": "#17181c",
   "share_target": {

@@ -28,6 +28,8 @@ export async function openViewer(entries, qi, page = 1){
   prune([]); V.queue = entries; V.hist = [];
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
+  if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
+  await chartFs();                            // the installed app hides the tablet's own bar while a chart shows, before the page is sized
   barFit();                                   // the stage starts under the top bar before the first page is sized
   document.body.style.overflow = 'hidden';
   document.body.classList.add('playing');      // hides the "Updated. Tap to reload" banner: a stray tap mid-song must not reload the app
@@ -70,6 +72,20 @@ function enterFs(){
   }
   let p; try{ p = f.call(root); }catch(e){ no(); return; }
   if(p && p.catch) p.catch(no);
+}
+/* The tablet's own bar at the foot of the screen (Android's Back, Home and app icons) (Jonathan, 2026-12-13: "It shouldn't be there
+   when I'm displaying a PDF, but on every other page it should be"): the manifest asks for "standalone", so the bar is always there,
+   and opening a chart in the INSTALLED app asks for full screen, which hides it; closeViewer() leaves full screen, so it is back on
+   every other screen. Only in the installed app (in a browser tab the Full screen button is the choice), never on the iPad's Home
+   Screen app (navigator.standalone: it already fills the screen and refuses the call). Asked in the tap that opened the chart; a
+   refusal (no tap, e.g. the song put back after a reload) is silent. Waits for the switch (at most 600 ms), so the page is drawn
+   once, at its full-screen size. */
+const installed = () => { try{ return navigator.standalone !== true && ['standalone', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches); }catch(e){ return false; } };
+async function chartFs(){
+  const root = document.documentElement;
+  if(fsElement() || !installed() || typeof root.requestFullscreen !== 'function') return;
+  let p; try{ p = root.requestFullscreen({navigationUI: 'hide'}); }catch(e){ return; }
+  if(p && p.then) await Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, 600))]);
 }
 const show = (qi, page) => V.queue[qi].type === 'break' ? showBreak(qi) : loadSong(qi, page);
 async function showBreak(qi){

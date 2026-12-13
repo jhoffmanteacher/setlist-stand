@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-12-9';
+const VERSION = '2026-12-13-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -187,13 +187,13 @@ const HASHES = {
   'js/syncmarks.js': 'ee3f2431455a41dcbdb9d1dd2c0de6849a260f96febb0195453ff159ad22af51',
   'js/syncmerge.js': '318a65f8882358cce4960500264cfa7e4ed8b706f30ac04a59896ff87536a78a',
   'js/syncplan.js': '51bd34f6612f3428da13a11669da6a9ffe3bff6e502135c47d4f44bcad51e16d',
-  'js/syncui.js': '6c90125f2cd4fb25db677e4dbd7eb4cdb621f6475fdf4e720007576f5464627e',
+  'js/syncui.js': '4d8880d770da209281f33a26d3ddb9fc767149b2cd9664f4c2e5c6db3ef2e4bf',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'ce6f2235fc87788cf6d8a9b2392ea8fe0df3613c6541e2ee95f5597a7e891328',
-  'js/viewer.js': '0b243218af0b35d9a29bcfef36f4ea57edef9418eb5f473cb2caee939d57be95',
+  'js/viewer.js': '095d1da837f45f603f800d5171c38d36aeb2ee40e1f0e2b3e6824e28f836817a',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
-  'manifest.webmanifest': '3a0be1acf5af2069de281099192bce14f2f04fc2fb56c86b331a1bed441e45d1',
+  'manifest.webmanifest': '79ec15330b282c216abfa4faef09f4ebf090a49bfbc5272c21220dfca9dd7b82',
   'vendor/fonts/barlow-400.ttf': 'a35caa4687f434d66453c1fe423d7074cfa9fd7ab80c19b0780f3862887d2fc9',
   'vendor/fonts/barlow-500.ttf': '91c841fdfa8e7b94ffedbb983a363947ba6ed720f3bbf0c71d48b618053655bc',
   'vendor/fonts/barlow-600.ttf': 'c15439e7a03af5714282ec1780ff7b0214ec6a7db96300b54928dbcd2569ca0c',

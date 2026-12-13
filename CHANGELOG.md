@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-13: The tablet's own bar stays put, and hides only for the music
+- **Android's bar at the foot of the screen (Back, Home and the app icons) is now always there on the Library, Setlists and every menu.** The installed app used to ask Android for the whole screen, so that bar hid and popped back as you tapped around, and the bottom of the app moved with it.
+- **Open a chart and the bar goes away,** so the music gets the whole screen. Back to the Library or a setlist and it is there again. The Full screen button in a song still switches it, if you want the bar back mid-song.
+- Chrome updates the installed app by itself: open ChartShark from its icon, and within about a day the change takes. Nothing to reinstall; your library is not touched.
+- On a phone, a song's top bar no longer jumps from two lines to one as the song opens.
+
 ## 2026-12-12: Auto crop
 - **The Crop screen has a new Auto button.** Tap it and the box jumps to the music on the page, with a small margin left around it. Drag the edges if you want it tighter or looser, then tap Crop this page or Crop whole song as before.
 - **Auto, then Crop whole song, fits every page:** ChartShark checks each page of the song and uses a box big enough for all of them, so nothing gets cut off on any page. If you drag the box after Auto, your box is used as you left it.
