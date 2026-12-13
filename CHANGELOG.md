@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12: Auto crop
+- **The Crop screen has a new Auto button.** Tap it and the box jumps to the music on the page, with a small margin left around it. Drag the edges if you want it tighter or looser, then tap Crop this page or Crop whole song as before.
+- **Auto, then Crop whole song, fits every page:** ChartShark checks each page of the song and uses a box big enough for all of them, so nothing gets cut off on any page. If you drag the box after Auto, your box is used as you left it.
+- Scanned charts work too: grey paper, a dark edge from the scanner and small specks are ignored. On a blank page Auto says it found no music and leaves the box alone.
+- Tablets only, like Crop. The PDF itself is never changed.
+
 ## 2026-12-12: Sort the Library by date added
 - **The Library can now show your newest songs first.** Beside the song count there is a **Sort** choice: **A to Z** (as before) or **Newest added**. Each tablet remembers its own choice.
 - Sorted by date, each song shows the day it was added ("Added Dec 12, 2026"), and the A to Z letters on the right are hidden. Search and the Archived list follow the same order.

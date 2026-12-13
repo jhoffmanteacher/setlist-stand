@@ -2,13 +2,15 @@
 import {$, toast} from './util.js';
 import {explainError} from './errors.js';
 import {saveSong, cropOf, CROP_MIN} from './store.js';
-import {V, renderPage, draw} from './viewer.js';
+import {V, renderPage, paintPage, draw} from './viewer.js';
+import {release} from './pagecache.js';
+import {contentBox, unionBox} from './autocrop.js';
 import {isPhone} from './device.js';
 import {clearUndo} from './undo.js';
 
 const MIN = CROP_MIN;                // the box can't get smaller than 8% of the page
 let loadTok = 0;
-let st = null;                       // {pn, rect, sw, sh} while the editor is open
+let st = null;                       // {pn, rect, auto?} while the editor is open; auto = the box Auto set, while it is unchanged
 
 const sheet = () => $('#cropSheet'), box = () => $('#cropBox');
 function place(){
@@ -33,7 +35,7 @@ async function showPage(pn){
   cv.getContext('2d').drawImage(r.cv, 0, 0);
   const sh = sheet(); sh.style.width = r.cw + 'px'; sh.style.height = r.ch + 'px';
   const cur = cropOf(V.song, pn);
-  st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}};
+  st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
   place();
   $('#cropHint').textContent = `Page ${pn} of ${V.n}`;
   $('#cropPrev').disabled = pn <= 1; $('#cropNext').disabled = pn >= V.n;
@@ -41,7 +43,12 @@ async function showPage(pn){
 /* Closing frees the editor's page-sized canvas (iPad Safari takes canvas memory back only from an emptied canvas). */
 function close(){ $('#cropper').hidden = true; st = null; loadTok++; const cv = $('#cropCv'); cv.width = 0; cv.height = 0; }
 async function apply(whole){
-  if(!st) return;
+  if(!st || busy) return;
+  if(whole && autoKept() && V.n > 1){                      // Auto, then Crop whole song: the box fits the music on EVERY page
+    const all = await everyPage();
+    if(!all) return;
+    st.rect = all; place();
+  }
   const song = V.song, rect = {x:round(st.rect.x), y:round(st.rect.y), w:round(st.rect.w), h:round(st.rect.h)}, pn = st.pn;
   const full = rect.x <= .002 && rect.y <= .002 && rect.w >= .996 && rect.h >= .996;
   const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -66,14 +73,64 @@ async function saveCrop(song, crop, fail){
 }
 const round = n => Math.round(n * 1e4) / 1e4;
 
+/* ---------- Auto (js/autocrop.js finds the music) ---------- */
+let busy = false;
+const AUTO_PX = 700;                 // pages are looked at this size (CSS px, times the pixel ratio): plenty to find the edges of the music
+/* The box around the music of page pn, drawn uncropped for this purpose only (not the viewer's cache); null for a blank page. */
+async function findOn(pn){
+  const {cv} = await paintPage(V.doc, pn, AUTO_PX, AUTO_PX, {x:0, y:0, w:1, h:1});
+  try{ return contentBox(cv.getContext('2d', {willReadFrequently:true}).getImageData(0, 0, cv.width, cv.height), MIN); }
+  finally{ release(cv); }
+}
+/* True while the box is still the one Auto set (a drag after Auto makes it the person's own box). */
+function autoKept(){
+  const a = st && st.auto, r = st && st.rect, eq = (p, q) => Math.abs(p - q) < 1e-6;
+  return !!a && eq(a.x, r.x) && eq(a.y, r.y) && eq(a.w, r.w) && eq(a.h, r.h);
+}
+function lockBar(on){
+  busy = on;
+  for(const id of ['#cropAuto', '#cropPage', '#cropSong', '#cropReset', '#cropPrev', '#cropNext']) $(id).disabled = on;
+  if(!on && st){ $('#cropPrev').disabled = st.pn <= 1; $('#cropNext').disabled = st.pn >= V.n; }
+}
+async function auto(){
+  if(!st || busy) return;
+  const s = st, doc = V.doc;
+  lockBar(true);
+  let box;
+  try{ box = await findOn(s.pn); }
+  catch(err){ if(st === s) toast('Could not look at this page. Drag the box instead.'); return; }
+  finally{ lockBar(false); }
+  if(st !== s || V.doc !== doc) return;                    // the page changed or the editor closed meanwhile
+  if(!box){ toast('No music found on this page. Drag the box instead.'); return; }
+  st.rect = box; st.auto = {...box}; place();
+  toast(V.n > 1 ? 'Box set around the music. Crop whole song fits every page.' : 'Box set around the music. Adjust it if you like.');
+}
+/* The box that holds the music of every page (each found like Auto, then joined), so a song-wide crop cuts nothing anywhere.
+   Any page that cannot be looked at stops it: null, the crop screen stays open as it was. */
+async function everyPage(){
+  const s = st, doc = V.doc, n = V.n, hint = $('#cropHint'), was = hint.textContent, boxes = [];
+  lockBar(true);
+  try{
+    for(let pn = 1; pn <= n; pn++){
+      hint.textContent = `Checking page ${pn} of ${n}…`;
+      boxes.push(pn === s.pn ? s.auto : await findOn(pn));
+      if(st !== s || V.doc !== doc) return null;
+    }
+  }
+  catch(err){ if(st === s) toast('Could not look at every page. Nothing was changed.'); return null; }
+  finally{ lockBar(false); if(st === s) hint.textContent = was; }
+  return unionBox(boxes);
+}
+
 export function initCrop(){
   $('#cropCancel').onclick = close;
+  $('#cropAuto').onclick = auto;
   $('#cropPage').onclick = () => apply(false);
   $('#cropSong').onclick = () => apply(true);
-  $('#cropPrev').onclick = () => st && showPage(st.pn - 1);
-  $('#cropNext').onclick = () => st && showPage(st.pn + 1);
+  $('#cropPrev').onclick = () => st && !busy && showPage(st.pn - 1);
+  $('#cropNext').onclick = () => st && !busy && showPage(st.pn + 1);
   $('#cropReset').onclick = async () => {
-    if(!st) return;
+    if(!st || busy) return;
     const song = V.song, pn = st.pn; let msg;
     const crop = song.crop && typeof song.crop === 'object' ? JSON.parse(JSON.stringify(song.crop)) : null;      // a copy, see apply()
     if(crop && crop.pages && crop.pages[pn]){ delete crop.pages[pn]; msg = 'Page crop removed'; }
@@ -88,7 +145,7 @@ export function initCrop(){
   let drag = null;
   const stageEl = $('#cropStage');
   stageEl.addEventListener('pointerdown', e => {
-    if(!st) return;
+    if(!st || busy) return;
     const h = e.target.closest('.ch'), inBox = e.target.closest('#cropBox');
     if(!h && !inBox) return;
     e.preventDefault();

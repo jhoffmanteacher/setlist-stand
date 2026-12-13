@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-12-8';
+const VERSION = '2026-12-12-9';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -30,6 +30,7 @@ const PRECACHE = [
   'manifest.webmanifest',
   'css/app.css',
   'js/util.js',
+  'js/autocrop.js',
   'js/device.js',
   'js/desktopmode.js',
   'js/store.js',
@@ -116,13 +117,14 @@ const PRECACHE = [
    (VERSION and this table together); never edit by hand. tools/checks.mjs fails when it is not exactly right. Keyed by the
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
-  './': '9fbe8b867f9c7d0931810aac67735c715db0198717c7d677ab62e268518c336b',
-  'css/app.css': '9a8f7a5a702f481b59f325f2b6f6a9d8eaa6b002d8afc5d13e9a358a7fc519c7',
+  './': '85417fe6077315673095575cf27c8e3dff208d4572df6e35d5c4016f9ca92b38',
+  'css/app.css': '12967592501b0f7fdaaed41841d7dd9318f6822e4968f66fb9e12a5882982bf1',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
-  'index.html': '9fbe8b867f9c7d0931810aac67735c715db0198717c7d677ab62e268518c336b',
+  'index.html': '85417fe6077315673095575cf27c8e3dff208d4572df6e35d5c4016f9ca92b38',
+  'js/autocrop.js': '484850d46faa7b4954cb7e12ef3fa850b777e0bb0c29e459d9ceebefdc71af0d',
   'js/awake.js': '5e2c189dbaf850421b76a1a8dafc1143d22903913832c0ec93875ff7a7277563',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
   'js/backnav.js': 'd39acc3113a466b40a2ddbd4174b62e7ffc3233bd79db8bf4aadfccc2f754d41',
@@ -134,7 +136,7 @@ const HASHES = {
   'js/chordtext.js': 'de38ea42dd2c7a0c17859e1de525479ea304483a79c5feb259c426f43be03a1b',
   'js/collections.js': 'a298e660979c2ff4f4ef26871110d76514c18e7343741880f7cb4cd648a1d34e',
   'js/copysong.js': '5783e04aa3bd130acd64c6ec1529358cc9ff43432c87b65e49cd37064395828f',
-  'js/crop.js': 'facb18e9daa60e60511ec7206d3a7ed7181aa75a6535c139b3cc23bbe2a78287',
+  'js/crop.js': '1aa1bbeba7df8fc4b40a866eb6dc67c3cf504092b790667d130de987776c7a39',
   'js/deleteops.js': '34c31be6a6a25c8a4abe999ea224559392c6a7e3feb6581aa5cee10ab16a080d',
   'js/desktopmode.js': '7a58074f7d7066627a93e6a4746aef233a3e3c3e822493c755aa83998be7fbee',
   'js/device.js': 'f040a45b500dc82aa5d64886368891d481a1a74cdd32b1098cdf658041a94e4d',
