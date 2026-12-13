@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13: Fixes from a code review
+- **The Ready check no longer says "All charts are ready" when a setlist still has placeholders** (songs from an imported setlist that are not in your Library yet). It now names them, so you know which charts are still missing before the gig.
+- **Setlist import: "Song - The Artist" finds the song again** when the artist's name starts with "The" (for example "Yesterday - The Beatles" matching a copy with a version). A change yesterday had broken this.
+- **Setlist PDFs with sets in a grid** (SET 1 and SET 2 on top, SET 3 and Encore below) now come in as Set 1, 2, 3, then Encore. Before, Set 3 could land ahead of Set 2.
+- **A tempo note set apart from its song name**, such as "(120)" in its own column, is no longer turned into a placeholder of its own.
+- In the installed app, a song's Back step is now saved before Android switches to full screen, and closing a song very quickly after opening it can no longer leave the app stuck in full screen.
+
 ## 2026-12-13: The tablet's own bar stays put, and hides only for the music
 - **Android's bar at the foot of the screen (Back, Home and the app icons) is now always there on the Library, Setlists and every menu.** The installed app used to ask Android for the whole screen, so that bar hid and popped back as you tapped around, and the bottom of the app moved with it.
 - **Open a chart and the bar goes away,** so the music gets the whole screen. Back to the Library or a setlist and it is there again. The Full screen button in a song still switches it, if you want the bar back mid-song.

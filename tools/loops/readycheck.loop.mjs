@@ -129,6 +129,18 @@ export const loops = [
       assert(res && res.ok.length === 3 && !res.missing.length && !res.bad.length && !res.stopped, 'readyCheck resolved to ' + JSON.stringify(res));
       const d = diff(before, await snapshot(page));
       assert(!d.length, 'the ready check changed the library: ' + d.join('; '));
+      /* a placeholder (an imported line that matched no song) is a song with no chart: never "All ready", and it is named */
+      const ph = {...setOf([one.id, two.id], 'With a placeholder'), id: 'rcph' + Date.now().toString(36)};
+      ph.items.push({type: 'break', id: 'rcph1', name: 'Tomorrow Man', placeholder: true});
+      await putSet(page, ph);
+      await page.reload(); await page.waitForSelector('#libList [data-open]');
+      await importCheck(page);
+      await startCheck(page, ph.id);
+      await finished(page);
+      const pbox = await readBox(page);
+      assert(!/All \d+ charts are ready/.test(pbox.status) && /Tomorrow Man is not in your Library/.test(pbox.status), `with a placeholder the last line says "${pbox.status}"`);
+      const pres = await closeBox(page);
+      assert(pres && JSON.stringify(pres.placeholders) === '["Tomorrow Man"]' && pres.ok.length === 2, 'readyCheck with a placeholder resolved to ' + JSON.stringify(pres));
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
     } finally { if(online) await online(); await s.close(); }
   }

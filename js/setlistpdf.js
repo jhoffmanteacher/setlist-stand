@@ -26,6 +26,17 @@ const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', '
 const SET_HEAD = new RegExp(`^(?:set\\s*(?:\\d{1,2}|[ivx]{1,4}|${WORDS.join('|')})|encore)\\s*:?$`, 'i');
 const END_HEAD = /^(?:alternates?|alts?|extras?|spares?|backups?|reserves?|legend|key|notes?)\s*:?$/i;
 const tidy = s => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+/* The number of a set heading ("Set 2", "SET II", "Set two" -> 2; "Encore" -> after every set), or null. */
+const ROMAN = {i:1, ii:2, iii:3, iv:4, v:5, vi:6, vii:7, viii:8, ix:9, x:10};
+function setNumber(text){
+  const t = text.toLowerCase().replace(/[\s:]+$/, '');
+  if(/^encore$/.test(t)) return Infinity;
+  const m = t.match(/^set\s*(.+)$/); if(!m) return null;
+  const w = m[1];
+  return /^\d+$/.test(w) ? +w : ROMAN[w] || (WORDS.indexOf(w) + 1) || null;
+}
+/* A line that is only a tempo note ("(120)", "[6/8 160]"), set apart from its song name: never a song. */
+const NOTE_ONLY = /^[([][^()[\]]*\d[^()[\]]*[)\]]$/;
 /* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. */
 export const stripNote = s => s.replace(/\s*[([][^()[\]]*\d[^()[\]]*[)\]]\s*$/, '').trim() || s;
 
@@ -85,12 +96,15 @@ export function layout(pages){
         const col = over.filter(s => d(s) <= best + 40);                       // the same column: the heading nearest above
         col.sort((a, b) => b.h.y - a.h.y)[0].lines.push(l);
       }
-      /* Sets read left to right; sets stacked in one column read top to bottom */
-      secs.sort((a, b) => Math.abs(mid(a.h) - mid(b.h)) < 40 ? a.h.y - b.h.y : mid(a.h) - mid(b.h));
+      /* Sets read in their own order when every heading has a number (Set 1 | Set 2 above Set 3 | Encore), else left to right,
+         sets stacked in one column top to bottom */
+      const nums = secs.map(x => setNumber(x.h.text));
+      if(nums.every(n => n !== null)) secs.sort((a, b) => (setNumber(a.h.text) - setNumber(b.h.text)) || a.h.y - b.h.y || a.h.x - b.h.x);
+      else secs.sort((a, b) => Math.abs(mid(a.h) - mid(b.h)) < 40 ? a.h.y - b.h.y : mid(a.h) - mid(b.h));
       body = secs;
     }
     for(const s of body){
-      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=')).map(stripNote);
+      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=') && !NOTE_ONLY.test(t)).map(stripNote);
       if(!s.h && !names.length) continue;
       if(s.h && sections++) out.push('Set break');
       out.push(...names);

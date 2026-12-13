@@ -339,6 +339,38 @@ async function activationLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- (g2) the installed app: opening a chart asks for full screen (js/viewer.js chartFs), which uses up the tap; the
+   song's entry must still be pushed inside the tap, and Back still closes the song and leaves full screen ---------- */
+const INSTALLED = () => {
+  const mm = window.matchMedia.bind(window);
+  window.matchMedia = q => /display-mode:\s*standalone/.test(q) ? {matches: true, media: q, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){}} : mm(q);
+};
+async function installedLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await page.addInitScript(PUSH_PROBE);
+    await page.addInitScript(INSTALLED);
+    await s.goto();
+    await page.setInputFiles('#file', SONGS.map(f => path.join(FIX, f)));
+    await page.waitForFunction(n => document.querySelectorAll('#libList [data-open]').length === n, SONGS.length, {timeout: 15000});
+    const hasApi = await page.evaluate(() => !!navigator.userActivation);
+    for(let i = 1; i <= 2; i++){
+      let st = await openSong(page);
+      assert(st.d === 1, `open ${i}: the song is not one entry: ` + show(st));
+      assert(await waitFor(() => page.evaluate(() => !!document.fullscreenElement), `open ${i}: the installed app did not go full screen for the chart`), 'full screen');
+      st = await back(page);
+      closedTo(st, ctx.base, `installed app, Back ${i}`);
+      await waitFor(() => page.evaluate(() => !document.fullscreenElement), `installed app, Back ${i}: still full screen on the Library`);
+    }
+    const pushes = await page.evaluate(() => window.__pushes);
+    assert(pushes.length === 2, 'expected 2 pushes (the song, twice): ' + JSON.stringify(pushes));
+    if(hasApi) assert(pushes.every(p => p.active === true), 'the song\'s entry was pushed without a tap (full screen used the tap up first): ' + JSON.stringify(pushes));
+    await leaves(page, 'after the installed-app walk');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 /* ---------- (h) the line-thickness menu is its own layer; a quick reopen after Back; Crop closed while it still draws ---------- */
 async function moreLayersLoop(ctx){
   const s = await fresh(ctx);
@@ -379,6 +411,7 @@ export const loops = [
   {name: 'backswipe: a setlist song and a break page return to the setlist; the Back button and Escape leave no entry', run: setlistLoop},
   {name: 'backswipe: fifty opens and closes leave the history length where it was', run: fiftyLoop},
   {name: 'backswipe: every history entry is pushed in a tap (song, Annotate, a note dialog, Crop), never from Back', run: activationLoop},
+  {name: 'backswipe: in the installed app (full screen while a chart shows) the song still gets its entry in the tap, and Back closes it', run: installedLoop},
   {name: 'backswipe: the thickness menu is its own layer; a song tapped right after Back gets its entry; Crop closes while it draws', run: moreLayersLoop},
   {name: 'backswipe: an update reload reuses the song\'s entry; a plain reload drops the leftover one', run: reloadLoop},
 ];

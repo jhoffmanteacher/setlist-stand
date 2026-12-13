@@ -4,7 +4,7 @@ import {openCropper} from './crop.js';
 import {awakeOpen, awakeClose, initAwake} from './awake.js';
 import {PageCache, release} from './pagecache.js';
 import {configure as configureReady, kick as kickReady, touch as touchReady, stopReady, snapKey, snapOf, snapCanvas, readyOff} from './prerender.js';
-import {initBackNav} from './backnav.js';
+import {initBackNav, sync as syncHistory} from './backnav.js';
 import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointerMove, inkPointerUp, inkPointerCancel} from './ink.js';
 import {jumpList} from './songjump.js';
 import {isPhone} from './device.js';
@@ -29,7 +29,9 @@ export async function openViewer(entries, qi, page = 1){
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
   if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
+  syncHistory();                              // the song's history entry NOW, inside the tap: asking for full screen uses up the tap (js/backnav.js)
   await chartFs();                            // the installed app hides the tablet's own bar while a chart shows, before the page is sized
+  if(!viewer.classList.contains('on') || V.queue !== entries) return;     // closed (or another song opened) while full screen was being asked for
   barFit();                                   // the stage starts under the top bar before the first page is sized
   document.body.style.overflow = 'hidden';
   document.body.classList.add('playing');      // hides the "Updated. Tap to reload" banner: a stray tap mid-song must not reload the app
@@ -85,7 +87,9 @@ async function chartFs(){
   const root = document.documentElement;
   if(fsElement() || !installed() || typeof root.requestFullscreen !== 'function') return;
   let p; try{ p = root.requestFullscreen({navigationUI: 'hide'}); }catch(e){ return; }
-  if(p && p.then) await Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, 600))]);
+  if(!p || !p.then) return;
+  p.then(() => { if(!viewer.classList.contains('on') && fsElement()) exitFs(); }, () => {});      // a switch that landed after the song was closed is undone
+  await Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, 600))]);
 }
 const show = (qi, page) => V.queue[qi].type === 'break' ? showBreak(qi) : loadSong(qi, page);
 async function showBreak(qi){

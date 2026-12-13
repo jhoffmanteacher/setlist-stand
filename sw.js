@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-13-2';
+const VERSION = '2026-12-13-3';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -163,13 +163,13 @@ const HASHES = {
   'js/pasteimport.js': 'ec70480580094e74c562c273b4433c117319ca858f8325ca43ab3b6903ac4e68',
   'js/prerender.js': 'f28d47f2eab8115f585b9f892d9bfc3bd1ac7ffa3b0f7d93c5ca11fee71e4651',
   'js/print.js': 'b27b90e8eb235ab3f93f483cbf3cb02d00250ce96b51f22ec593783c39a0a42b',
-  'js/readycheck.js': 'fcc18c45c419fef68bb7db4e2ec84568b6243f0d2969c0b715b32ee39a30b356',
+  'js/readycheck.js': '90954a0a92b5a228cdf2a3fe546c4c004e65bcb24942cf47f956b2d1817042e3',
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
-  'js/setlistpdf.js': '4705249825556d7d9e56854bc527a7ac2d965fbb85dfd464b96ef45dc20844cd',
+  'js/setlistpdf.js': '0b44519f916d0d29b620e86711258c51d66dfd2efc44f7d8f4bfd75211b427e7',
   'js/setlists.js': 'bf51afc6f4e042c2956b327dfadfd34047da3c391bf28f6feb1b0fc6702d4387',
-  'js/setlisttext.js': '37ff5b3448b480101a57ccd96ece2315c746372dbd211a6202c291f100fbae4e',
+  'js/setlisttext.js': '1ada133c09b522071c6361fe2928fd53c70380165e1ca33367e4f33d6b7e01f8',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',
   'js/shareimport.js': '571d8bb030e4f9f90c241e0f40647fe271fc434721008500cad537d9f207f0ff',
   'js/sharein.js': '862ec131a80f7ce31cc2d6847a300e85789cc9a0f68b9aa0402e50460d4289cf',
@@ -190,7 +190,7 @@ const HASHES = {
   'js/syncui.js': '4d8880d770da209281f33a26d3ddb9fc767149b2cd9664f4c2e5c6db3ef2e4bf',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'ce6f2235fc87788cf6d8a9b2392ea8fe0df3613c6541e2ee95f5597a7e891328',
-  'js/viewer.js': '095d1da837f45f603f800d5171c38d36aeb2ee40e1f0e2b3e6824e28f836817a',
+  'js/viewer.js': '915c9640d0fff3565f0d0009c7208a9571801ac3555951fd1f007f981fb4699e',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
   'manifest.webmanifest': '79ec15330b282c216abfa4faef09f4ebf090a49bfbc5272c21220dfca9dd7b82',

@@ -183,6 +183,14 @@ const CASES = [
   /* no SET headings: one column, read top to bottom */
   {name: 'one column.pdf', type: 'application/pdf', want: [['S', 'Superstition - Stevie Wonder'], ['S', '1999 - Prince'], ['B', 'Break']],
     pdf: () => setlistPdf([[60, 160, '1999 (120)'], [60, 120, 'Superstition'], [60, 200, '---']], {w: 400, h: 400})},
+  /* sets in a grid (SET 1 | SET 2 above SET 3 | ENCORE) play in their numbered order; a tempo note set apart from its name is never a song */
+  {name: 'grid.pdf', type: 'application/pdf', want: [['S', 'Superstition - Stevie Wonder'], ['B', 'Set break'], ['S', '1999 - Prince'], ['B', 'Set break'],
+      ['S', 'Café del Mar - Energy 52'], ['B', 'Set break'], ['S', '99 Luftballons - Nena']],
+    pdf: () => setlistPdf([[60, 60, 'SET 1'], [300, 60, 'SET 2'], [60, 90, 'Superstition'], [300, 90, '1999'], [370, 90, '(120)'],
+      [60, 250, 'SET 3'], [300, 250, 'ENCORE'], [60, 280, 'Café del Mar'], [300, 280, '99 Luftballons']], {w: 500, h: 400})},
+  /* a leading The on the artist side of "Song - Artist" does not matter, as on the song side */
+  {name: 'The on the artist side.txt', want: [['S', 'War Pigs - Black Sabbath']], text: 'War Pigs - The Black Sabbath\n',
+    choices: {'War Pigs - The Black Sabbath': 'War Pigs - Black Sabbath'}, counts: '0 songs found, 1 to choose'},
   {name: '<b onmouseover=x>Html</b> name.txt', want: [['S', '1999 - Prince']], setName: '<b onmouseover=x>Html</b> name', text: '1999\n'},
 ];
 const REFUSED = [

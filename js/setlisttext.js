@@ -77,9 +77,9 @@ export function matchLine(line, songs){
   let hit = songs.filter(s => key(titleOf(s)) === q);
   if(!hit.length) hit = songs.filter(s => key(s.song || s.title) === q);
   if(!hit.length && q.includes(' - ')){
-    const parts = q.split(' - ').map((x, i) => i ? x : x), found = new Set();
+    const parts = norm(line).split(' - '), found = new Set();      // each side loses its own leading The/A/An ("Song - The Artist")
     for(let i = 1; i < parts.length; i++){
-      const name = parts.slice(0, i).join(' - '), artist = parts.slice(i).join(' - ');
+      const name = key(parts.slice(0, i).join(' - ')), artist = key(parts.slice(i).join(' - '));
       for(const s of songs) if(key(s.song) === name && key(s.artist) === artist) found.add(s);
     }
     hit = [...found];

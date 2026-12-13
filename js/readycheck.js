@@ -88,18 +88,27 @@ function chartsOf(st){
   return out;
 }
 
+/* The placeholders of a setlist (an imported line that matched no song, js/setlisttext.js): songs with no chart yet, by name, each once. */
+function placeholdersOf(st){
+  const out = [];
+  for(const it of liveItems(st)) if(it.type === 'break' && it.placeholder === true && !out.includes(it.name)) out.push(it.name);
+  return out;
+}
+const phLine = phs => !phs.length ? '' : phs.length === 1 ? `${phs[0]} is not in your Library yet: it has no chart.` : `${phs.length} songs are not in your Library yet, so they have no chart: ${names(phs)}.`;
+
 function rowHtml(s, r){
   const what = r.state === 'ok' ? `${plural(r.pages, 'page')}. OK` : r.state === 'missing' ? 'Missing: no PDF on this tablet' : 'Will not open';
   return `<li class="row rc-${r.state}" data-rc="${r.state}"><span class="t">${esc(s.title)}</span><span class="s">${esc(what)}</span></li>`;
 }
 const names = list => list.length <= 5 ? list.join(', ') : list.slice(0, 5).join(', ') + ` and ${list.length - 5} more`;
-function summary(total, res, stopped){
+function summary(total, res, stopped, phs = []){
   const ok = res.filter(r => r.state === 'ok').length;
   const missing = res.filter(r => r.state === 'missing').map(r => r.title), bad = res.filter(r => r.state === 'bad').map(r => r.title);
   const parts = [];
   if(stopped) parts.push(`Stopped after ${res.length} of ${plural(total, 'chart')}.`);
   if(!missing.length && !bad.length){
-    if(!stopped) parts.push(total === 1 ? 'The chart is ready.' : `All ${total} charts are ready.`);
+    if(!stopped && phs.length) parts.push(total === 1 ? 'The one chart is ready.' : `The ${total} charts are ready.`);      // never "All ready" while songs have no chart
+    else if(!stopped) parts.push(total === 1 ? 'The chart is ready.' : `All ${total} charts are ready.`);
     else if(ok) parts.push(ok === 1 ? 'That one is ready.' : `Those ${ok} are ready.`);
   }else{
     if(missing.length) parts.push(`No PDF on this tablet for ${names(missing)}.`);
@@ -107,6 +116,7 @@ function summary(total, res, stopped){
     if(res.length > 1 && bad.length === res.length) parts.push('Every chart failed, so the app\u2019s own copy may be incomplete: open ChartShark with internet for a minute and check again.');
     else parts.push('Give each one its PDF again with New version (the song’s ⋯ menu in the Library), or restore a backup.');
   }
+  if(phs.length) parts.push(phLine(phs));
   return parts.join(' ');
 }
 
@@ -114,7 +124,7 @@ export function readyCheck(setOrId){
   const id = typeof setOrId === 'string' ? setOrId : setOrId && setOrId.id;
   const st = state.sets.find(x => x.id === id) || (typeof setOrId === 'object' ? setOrId : null);
   return new Promise(resolve => {
-    const charts = st ? chartsOf(st) : [];
+    const charts = st ? chartsOf(st) : [], phs = st ? placeholdersOf(st) : [];
     const m = modal(`<h2>Ready check</h2><p class="hint rcname">${esc(st ? st.name : '')}</p>
       <p class="hint" role="status" data-rcstatus></p><ul class="list rclist" data-rclist></ul>
       <div class="btns"><button data-x>Stop</button></div>`);
@@ -130,13 +140,13 @@ export function readyCheck(setOrId){
       x.onclick = () => { m.remove(); resolve(result()); };
     };
     const result = () => ({ok:res.filter(r => r.state === 'ok').map(r => r.title), missing:res.filter(r => r.state === 'missing').map(r => r.title),
-      bad:res.filter(r => r.state === 'bad').map(r => r.title), stopped:job.stopped});
+      bad:res.filter(r => r.state === 'bad').map(r => r.title), placeholders:phs, stopped:job.stopped});
     x.onclick = () => {
       if(job.done) return;
       job.stopped = true; say('Stopping…'); stopNow(new Error('stopped'));
       if(job.task) Promise.resolve().then(() => job.task && job.task.destroy()).catch(() => {});      // the chart being read is dropped at once
     };
-    if(!charts.length){ say('This setlist has no songs.'); finish(); return; }
+    if(!charts.length){ say(phs.length ? 'This setlist has no charts yet. ' + phLine(phs) : 'This setlist has no songs.'); finish(); return; }
     if(!window.pdfjsLib){ say('The PDF reader did not load. Reload the page, then check again.'); finish(); return; }
     (async () => {
       for(let i = 0; i < charts.length && !job.stopped; i++){
@@ -147,7 +157,7 @@ export function readyCheck(setOrId){
         res.push({...r, title:s.title});
         if(m.isConnected) list.insertAdjacentHTML('beforeend', rowHtml(s, r));
       }
-      say(summary(charts.length, res, job.stopped));
+      say(summary(charts.length, res, job.stopped, phs));
       finish();
     })();
   });
