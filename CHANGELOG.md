@@ -1,6 +1,10 @@
 # Changelog
 
 ## 2026-12-13: Fixes from a code review
+- **One Back closes a song in the installed app.** While a chart is full screen, Android's Back used to only bring its bar back, and a second Back closed the song. Now one Back does it. Leaving full screen with the song's Full screen button, or switching to another app, still keeps the song open.
+- **Setlist import keeps a number that is part of a song's name:** "7 Nation Army" stays "7 Nation Army" when it becomes a placeholder. Numbering such as "1." or "2)" is still taken off.
+- **When nothing in a file is in your Library,** the review box now says so plainly before you tap Add: every song will be a placeholder, to swap for its chart later.
+- **Setlist PDFs of two or more pages:** the title printed again on a later page and page numbers ("Page 2 of 2") are no longer read as songs.
 - **The Ready check no longer says "All charts are ready" when a setlist still has placeholders** (songs from an imported setlist that are not in your Library yet). It now names them, so you know which charts are still missing before the gig.
 - **Setlist import: "Song - The Artist" finds the song again** when the artist's name starts with "The" (for example "Yesterday - The Beatles" matching a copy with a version). A change yesterday had broken this.
 - **Setlist PDFs with sets in a grid** (SET 1 and SET 2 on top, SET 3 and Encore below) now come in as Set 1, 2, 3, then Encore. Before, Set 3 could land ahead of Set 2.

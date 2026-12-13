@@ -44,12 +44,15 @@ async function pdfFor(title){
 }
 /* A typed setlist PDF. texts: [x, y (from the TOP), text, size?]; a text given as an array is drawn piece by piece, each
    piece starting where the one before ended (as Word writes "Miracles (116," + "faster solo" + ")"). */
-async function setlistPdf(texts, {w = 968, h = 888} = {}){
-  const d = await PDFDocument.create(), font = await d.embedFont(PDFLib.StandardFonts.Helvetica), p = d.addPage([w, h]);
-  for(const [x, y, t, size = 15] of texts){
-    let cx = x;
-    for(const one of Array.isArray(t) ? t : [t]){
-      const [piece, ps] = typeof one === 'string' ? [one, size] : one; p.drawText(piece, {x: cx, y: h - y, size: ps, font}); cx += font.widthOfTextAtSize(piece, ps);
+async function setlistPdf(texts, {w = 968, h = 888, more = []} = {}){      // more: the texts of further pages
+  const d = await PDFDocument.create(), font = await d.embedFont(PDFLib.StandardFonts.Helvetica);
+  for(const page of [texts, ...more]){
+    const p = d.addPage([w, h]);
+    for(const [x, y, t, size = 15] of page){
+      let cx = x;
+      for(const one of Array.isArray(t) ? t : [t]){
+        const [piece, ps] = typeof one === 'string' ? [one, size] : one; p.drawText(piece, {x: cx, y: h - y, size: ps, font}); cx += font.widthOfTextAtSize(piece, ps);
+      }
     }
   }
   return Buffer.from(await d.save());
@@ -145,7 +148,10 @@ const CASES = [
   {name: 'breaks, CRLF.txt', want: [['S', 'Superstition - Stevie Wonder'], ['B', 'Break'], ['B', 'Break'], ['B', 'Set break 2'], ['B', 'Intermission'], ['P', 'Break My Stride'], ['B', 'Break'], ['S', 'Café del Mar - Energy 52']],
     text: 'Superstition\r\n---\r\nBreak\r\n[Set break 2]\r\n== Intermission ==\r\nBreak My Stride\r\n***\r\nCafé del Mar\r\n# a comment\r\n\r\n', counts: '2 songs found, 5 breaks, 1 not in your Library (a placeholder)'},
   {name: 'nothing found yet.txt', want: [['P', 'Nothing'], ['B', 'Break'], ['P', 'Also nothing']], text: '1. Nothing\n---\n2. Also nothing\n',
-    counts: '0 songs found, 1 break, 2 not in your Library (placeholders)'},
+    counts: '0 songs found, 1 break, 2 not in your Library (placeholders)', nothingNote: true},
+  /* a number with only a space after it is part of a placeholder's name; "1." and "2)" are numbering */
+  {name: 'a number in the name.txt', want: [['P', '7 Nation Army'], ['P', 'Fifty Ways'], ['P', 'Ninety Nine'], ['S', '1999 - Prince']],
+    text: '7 Nation Army\n1. Fifty Ways\n2) Ninety Nine\n3 1999\n', nothingNote: false},
   {name: 'CR and mixed line ends.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', 'War Pigs - Black Sabbath'], ['S', '1999 - Prince']],
     text: 'Superstition\rCafé del Mar\nWar Pigs - Black Sabbath\r\n1999'},
   {name: 'byte-order mark.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52']],
@@ -188,6 +194,11 @@ const CASES = [
       ['S', 'Café del Mar - Energy 52'], ['B', 'Set break'], ['S', '99 Luftballons - Nena']],
     pdf: () => setlistPdf([[60, 60, 'SET 1'], [300, 60, 'SET 2'], [60, 90, 'Superstition'], [300, 90, '1999'], [370, 90, '(120)'],
       [60, 250, 'SET 3'], [300, 250, 'ENCORE'], [60, 280, 'Café del Mar'], [300, 280, '99 Luftballons']], {w: 500, h: 400})},
+  /* two pages: the title printed again on page 2 and the page numbers are not songs */
+  {name: 'two pages.pdf', type: 'application/pdf', setName: 'Two Pages Club 5-1-27', gig: '2027-05-01', gigLabel: /May 1, 2027/,
+    want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', '1999 - Prince']],
+    pdf: () => setlistPdf([[60, 30, 'Two Pages Club 5-1-27', 18], [60, 70, 'SET 1'], [60, 100, 'Superstition'], [60, 130, 'Café del Mar'], [200, 380, 'Page 1 of 2', 10]],
+      {w: 500, h: 400, more: [[[60, 30, 'Two Pages Club 5-1-27', 18], [60, 100, '1999'], [240, 380, '2', 10]]]})},
   /* a leading The on the artist side of "Song - Artist" does not matter, as on the song side */
   {name: 'The on the artist side.txt', want: [['S', 'War Pigs - Black Sabbath']], text: 'War Pigs - The Black Sabbath\n',
     choices: {'War Pigs - The Black Sabbath': 'War Pigs - Black Sabbath'}, counts: '0 songs found, 1 to choose'},
@@ -245,6 +256,8 @@ async function mainLoop(ctx){
       assert(r.set.name === want, `${c.name}: the setlist is named "${r.set.name}", not "${want}"`);
       assert(c.gigLabel ? c.gigLabel.test(r.gigLabel || '') : r.gigLabel === null, `${c.name}: the gig date line says ${JSON.stringify(r.gigLabel)}`);
       assert((c.gig ? r.set.gig === c.gig : !('gig' in r.set)) && JSON.stringify(r.set.colls) === '["bandA"]' && r.set.created === r.set.updated, `${c.name}: gig, colls or dates: ` + JSON.stringify({gig: r.set.gig, colls: r.set.colls, c: r.set.created, u: r.set.updated}));
+      const note = /None of these songs are in your Library yet/.test(r.box);
+      assert(note === !!c.nothingNote, `${c.name}: the "none of these songs" note is ${note ? 'shown' : 'missing'}`);
       if(c.counts) assert(r.counts === c.counts + '.', `${c.name}: the counts say "${r.counts}", want "${c.counts}."`);
       if(c.left) assert(new RegExp(`${c.left} lines? left out`).test(r.toast), `${c.name}: toast "${r.toast}"`);
       const nph = c.want.filter(w => w[0] === 'P').length;

@@ -61,6 +61,7 @@ export function closeViewer(){
 /* Full screen, with the webkit-prefixed names where the plain ones are missing (iPadOS 16.0 to 16.3). */
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 function exitFs(){
+  autoFs = false;                              // our own leaving (the Full screen button, a closed song) is never a Back
   const f = document.exitFullscreen || document.webkitExitFullscreen;
   try{ const p = f && f.call(document); if(p && p.catch) p.catch(() => {}); }catch(e){}
 }
@@ -88,9 +89,29 @@ async function chartFs(){
   if(fsElement() || !installed() || typeof root.requestFullscreen !== 'function') return;
   let p; try{ p = root.requestFullscreen({navigationUI: 'hide'}); }catch(e){ return; }
   if(!p || !p.then) return;
-  p.then(() => { if(!viewer.classList.contains('on') && fsElement()) exitFs(); }, () => {});      // a switch that landed after the song was closed is undone
+  p.then(() => { if(!viewer.classList.contains('on')){ if(fsElement()) exitFs(); } else autoFs = true; }, () => {});      // a switch that landed after the song was closed is undone
   await Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, 600))]);
 }
+/* One Back closes the song (Jonathan, 2026-12-13). In the full screen chartFs() asked for, Android's Back only leaves full screen,
+   with no history step, so it would take a second Back to close the song. When that full screen ends by itself (not by exitFs():
+   the Full screen button or a closed song) and no history step came with it, the app takes the step back itself: the same as
+   one Back (js/backnav.js: the top layer closes, which is the song unless a dialog, Annotate or Crop is open over it). */
+let autoFs = false, lastPop = 0, lastHide = 0;
+addEventListener('popstate', () => { lastPop = Date.now(); });
+document.addEventListener('visibilitychange', () => { if(document.hidden) lastHide = Date.now(); });
+function fsLeft(){
+  if(fsElement() || !autoFs) return;
+  autoFs = false;
+  const t = Date.now();
+  setTimeout(() => {
+    if(!viewer.classList.contains('on') || fsElement() || lastPop >= t) return;      // closed already, back in full screen, or Back took its own step
+    if(document.hidden || Date.now() - lastHide < 1500) return;                       // left because the app went to the background (Home, another app, the screen off): the song stays
+    let mine = false; try{ mine = !!history.state && history.state.ss === 'viewer'; }catch(e){}
+    if(mine) history.back();
+  }, 250);
+}
+document.addEventListener('fullscreenchange', fsLeft);
+document.addEventListener('webkitfullscreenchange', fsLeft);
 const show = (qi, page) => V.queue[qi].type === 'break' ? showBreak(qi) : loadSong(qi, page);
 async function showBreak(qi){
   V.tok++; setAnnot(false);

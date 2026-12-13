@@ -35,6 +35,8 @@ function setNumber(text){
   const w = m[1];
   return /^\d+$/.test(w) ? +w : ROMAN[w] || (WORDS.indexOf(w) + 1) || null;
 }
+/* A page number ("Page 2", "Page 2 of 3", "2 of 3", "- 2 -", "2/3", or the page's own number alone): never a song. Any other bare number is kept ("1999" is a song). */
+const PAGE_NO = /^(?:page\s*\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?|\d{1,3}\s*(?:of|\/)\s*\d{1,3}|[-–—]\s*\d{1,3}\s*[-–—])$/i;
 /* A line that is only a tempo note ("(120)", "[6/8 160]"), set apart from its song name: never a song. */
 const NOTE_ONLY = /^[([][^()[\]]*\d[^()[\]]*[)\]]$/;
 /* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. */
@@ -72,8 +74,9 @@ export function layout(pages){
   let title = null;
   const out = [];
   let sections = 0;
-  for(const page of pages){
-    const lines = page.filter(l => l.text);
+  for(const [pi, page] of pages.entries()){
+    /* a page number, and on a later page the title printed again, are never songs (Jonathan, 2026-12-13) */
+    const lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && title !== null && l.text.toLowerCase() === title.toLowerCase()));
     const heads = lines.filter(l => SET_HEAD.test(l.text));
     const mid = l => l.x + l.w / 2;
     let body;

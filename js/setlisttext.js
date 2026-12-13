@@ -111,7 +111,7 @@ export function planText(text, allSongs){
     if(hit.length === 1){ ln.kind = 'song'; ln.ids = [hit[0].id]; }
     else if(hit.length > 1){ ln.kind = 'choice'; ln.ids = hit.map(s => s.id); }
     else if(brk){ ln.kind = 'break'; ln.name = brk; }
-    else { ln.kind = 'ph'; ln.name = bare || t; }
+    else { ln.kind = 'ph'; ln.name = /^\d{1,3}\s/.test(t) && !/^\d{1,3}\s+[-–—]/.test(t) ? t : bare || t; }    // "7 Nation Army": a number with only a space after it is part of the name (Jonathan, 2026-12-13); "1." and "1)" are numbering
   }
   if(!lines.length) return {error:'empty'};
   const c = k => lines.filter(l => l.kind === k).length;
@@ -163,7 +163,7 @@ function review(plan, name, gig){
       return `<li class="tl choose">${line}<fieldset><legend class="tl-out">Which one?</legend>${l.ids.map((id, k) =>
         `<label class="opt"><input type="radio" name="c${i}" value="${k}">${esc(label(id))}</label>`).join('')}<label class="opt"><input type="radio" name="c${i}" value="out">Leave this line out</label></fieldset></li>`;
     };
-    const m = modal(`<h2>Import setlist</h2><p>It will be saved as <b>${esc(name)}</b>.</p>${gig ? `<label class="opt"><input type="checkbox" data-gig checked>Gig date: ${esc(gigLong(gig))}</label>` : ''}<p class="hint" data-counts>${esc(countLine(plan.counts))}.</p>
+    const m = modal(`<h2>Import setlist</h2><p>It will be saved as <b>${esc(name)}</b>.</p>${gig ? `<label class="opt"><input type="checkbox" data-gig checked>Gig date: ${esc(gigLong(gig))}</label>` : ''}<p class="hint" data-counts>${esc(countLine(plan.counts))}.</p>${!plan.counts.song && !plan.counts.choice ? '<p class="warn" data-nomatch>None of these songs are in your Library yet, so every one will be a placeholder. Add their charts later, then tap each placeholder in the setlist to choose its song.</p>' : ''}
       <ol class="tlines">${plan.lines.map(row).join('')}</ol><p class="hint" data-left></p>
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Add</button></div>`);
     m.classList.add('textimport');

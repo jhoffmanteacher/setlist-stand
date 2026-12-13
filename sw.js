@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-13-3';
+const VERSION = '2026-12-13-4';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -167,9 +167,9 @@ const HASHES = {
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
-  'js/setlistpdf.js': '0b44519f916d0d29b620e86711258c51d66dfd2efc44f7d8f4bfd75211b427e7',
+  'js/setlistpdf.js': '4efb07e3a1fa147151e04783310110aa0b1fb92b3fe9ba4cd663c18823a8b216',
   'js/setlists.js': 'bf51afc6f4e042c2956b327dfadfd34047da3c391bf28f6feb1b0fc6702d4387',
-  'js/setlisttext.js': '1ada133c09b522071c6361fe2928fd53c70380165e1ca33367e4f33d6b7e01f8',
+  'js/setlisttext.js': '1178db4b5b8f96b0ba0c54464a51bfdbc8b2dca9b9de2f5e29a309dc0e303297',
   'js/share.js': '22a3acff79a05beee0c9d6d5fcdd5337037225df904e24d178fec8037e32c523',
   'js/shareimport.js': '571d8bb030e4f9f90c241e0f40647fe271fc434721008500cad537d9f207f0ff',
   'js/sharein.js': '862ec131a80f7ce31cc2d6847a300e85789cc9a0f68b9aa0402e50460d4289cf',
@@ -190,7 +190,7 @@ const HASHES = {
   'js/syncui.js': '4d8880d770da209281f33a26d3ddb9fc767149b2cd9664f4c2e5c6db3ef2e4bf',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': 'ce6f2235fc87788cf6d8a9b2392ea8fe0df3613c6541e2ee95f5597a7e891328',
-  'js/viewer.js': '915c9640d0fff3565f0d0009c7208a9571801ac3555951fd1f007f981fb4699e',
+  'js/viewer.js': '39c273759960fba5b49fa205863383d8267b9c91d92a44ac20c62abebab10713',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
   'manifest.webmanifest': '79ec15330b282c216abfa4faef09f4ebf090a49bfbc5272c21220dfca9dd7b82',

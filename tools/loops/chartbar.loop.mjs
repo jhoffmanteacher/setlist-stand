@@ -75,4 +75,35 @@ export const loops = [
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
     } finally { await s.close(); }
   }},
+  {name: 'chart bar 4: installed app: full screen ending by itself (Android\'s Back) closes the song in that one step, never two', async run(ctx){
+    const s = await setUp(ctx, true), {page} = s;
+    const hist = () => page.evaluate(() => ({url: location.href, len: history.length, ss: history.state && history.state.ss || null}));
+    const gone = what => page.waitForFunction(() => !document.querySelector('#viewer').classList.contains('on'), null, {timeout: 3000}).catch(() => { throw new Error(what); });
+    try{
+      const start = await hist();
+      /* Android's Back in full screen: full screen ends, no history step */
+      await openRow(page, 0);
+      assert((await fsState(page)).fs && (await hist()).ss === 'viewer', 'the chart did not open full screen with its own history entry');
+      await page.evaluate(() => document.exitFullscreen());
+      await gone('full screen ended by itself and the song stayed open (it would take a second Back)');
+      await sleep(400);
+      let h = await hist();
+      assert(h.url === start.url && h.ss === null && !(await fsState(page)).fs, 'after the one Back: ' + JSON.stringify(h));
+      /* a browser that ends full screen AND steps back: still one step, the app is not left */
+      await openRow(page, 1);
+      await page.evaluate(() => { document.exitFullscreen(); history.back(); });
+      await gone('full screen ended with a history step and the song stayed open');
+      await sleep(800);
+      h = await hist();
+      assert(h.url === start.url && h.ss === null, 'Back with full screen took two steps (the app was left?): ' + JSON.stringify(h));
+      assert(await page.locator('#libList [data-open]').count() === SONGS.length, 'the Library is not showing after Back');
+      /* the app going to the background ends full screen too: the song stays */
+      await openRow(page, 0);
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); document.exitFullscreen(); });
+      await sleep(800);
+      await page.evaluate(() => { delete document.hidden; });
+      assert((await fsState(page)).open, 'the song closed when full screen ended because the app went to the background');
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+  }},
 ];
