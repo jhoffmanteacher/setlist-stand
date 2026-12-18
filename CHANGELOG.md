@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2026-12-18: Try a capo on a chart you already have
-- **An open chart has a new Capo button** (on a tablet, beside Crop), and each song's ⋯ menu has **Try a capo** (phones too).
+- **Each song's ⋯ menu has a new item, Try a capo** (on phones too).
 - It reads the chords off the chart and opens them in a box with Easiest capo already pressed. You see the new chart as it will look. Pick another capo by hand if you like.
 - **Your chart is never changed.** Cancel throws the copy away. Add to library keeps it as a new song, named for its capo ("Wonderwall (Capo 2) - Oasis"), in the same collections.
 - It works for charts with typed text: ones made with Paste chords, and PDFs printed from chord sites. A scan or a handwritten chart has no text to read, and ChartShark says so.

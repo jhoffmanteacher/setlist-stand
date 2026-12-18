@@ -5,12 +5,11 @@ import {chartText} from './chartread.js';
 import {readChart} from './chordtext.js';
 import {openPaste} from './pasteimport.js';
 
-/* Try a capo (the viewer's Capo button and the Try a capo item of a library row's menu): reads the chart's typed text back
+/* Try a capo (the Try a capo item of a library row's menu; not on an open chart, Jonathan 2026-12-18): reads the chart's typed text back
    (js/chartread.js) and opens the Paste chords box on a COPY of it (js/pasteimport.js, `from`): Easiest capo is pressed at
    once, a capo can be chosen by hand, Add keeps the result as a new song and Cancel throws it away. The song, its stored PDF and
    its marks are only read, never written (the PDF is never changed in this app). A scan has no text to read: said plainly.
-   The back gesture needs nothing here: the box is a modal(), which counts as one layer over the viewer (js/backnav.js pushes
-   its entry from the tap's user activation, still on a moment after this quick read). One at a time: a second tap while the
+   One at a time: a second tap while the
    chart is being read, or the box is open, does nothing. */
 let working = false;
 
