@@ -2,7 +2,8 @@
    straight into Paste chords. Only the PDF's text layer is read (pdf.js getTextContent): nothing is drawn, stored or changed.
    A scan has no text layer; js/ocr.js reads the picture instead and gives its words to itemsToText below.
 
-   pdfText(bytes, {drop}) -> {text, pages, chars}. chars is the number of letters, digits and marks found: a few of them (under 20)
+   pdfText(bytes, {drop}) -> {text, pages, chars, pageChars}. pageChars counts each page (a chart of typed pages and scanned pages
+   has a page under 20). chars is the number of letters, digits and marks found: a few of them (under 20)
    means the PDF is a picture. Throws when pdf.js cannot open the file. This is the ONE reader of a chart's typed text (Reformat and
    Try a capo both use it). drop = [song, artist] says what the chart's own heading prints again (see itemsToText).
    itemsToText(pages, {title, drop}) -> text. pages = one list per page of pieces of text {s, x, y, w, fs}: the string, its left edge, its
@@ -176,15 +177,21 @@ function dropLines(all, drop){
     const f = flat(t.replace(/\s*\([^)]*\)\s*$/, ''));
     return !!song && [song, song + artist, song + 'by' + artist].includes(f);
   };
+  /* Only page 1's heading can repeat the names: its first lines, up to the first chord line (at most 4). A chorus that sings the
+     song's name ("Hallelujah") is never left out. A page foot "N / M" is only ever a page's last line. */
+  let headEnd = 0;
+  while(headEnd < Math.min(4, all.length) && !all[headEnd].pageBreak && !isChordish(all[headEnd].text)) headEnd++;
+  const lastOfPage = i => i === all.length - 1 || all[i + 1].pageBreak;
   const out = [];
-  let carry = false;                                             // a dropped line's blank line before moves to the line after it
-  for(const L of all){                                           // the title is the big first line, or just the first line (a scan)
+  let carry = false;
+  all.forEach((L, i) => {                                        // the title is the big first line, or just the first line (a scan)
     const t = L.pageBreak ? '' : L.text.trim();
-    const gone = !L.pageBreak && (L.isTitle || L === all[0] ? titleOk(t) : /^\d+\s*\/\s*\d+$/.test(t) || same(t) || (!!artist && flat(t) === 'by' + artist));
-    if(gone){ carry = carry || !!L.blankBefore; continue; }
+    const gone = !L.pageBreak && ((L.isTitle || i === 0) ? titleOk(t)
+      : (i < headEnd && (same(t) || (!!artist && flat(t) === 'by' + artist))) || (lastOfPage(i) && /^\d+\s*\/\s*\d+$/.test(t)));
+    if(gone){ carry = carry || !!L.blankBefore; return; }
     if(carry && !L.pageBreak){ L.blankBefore = true; carry = false; }
     out.push(L);
-  }
+  });
   return out;
 }
 
@@ -211,6 +218,7 @@ export async function pdfText(bytes, {drop = null} = {}){
     if(doc.numPages > PDF_TEXT_LIMITS.maxPages) throw new Error('This PDF has too many pages to read.');
     const pages = [];
     let count = 0, chars = 0;
+    const pageChars = [];
     for(let n = 1; n <= doc.numPages; n++){
       const page = await doc.getPage(n), vp = page.getViewport({scale:1});
       const tc = await page.getTextContent();
@@ -220,13 +228,15 @@ export async function pdfText(bytes, {drop = null} = {}){
         if(++count > PDF_TEXT_LIMITS.maxItems) throw new Error('This PDF has too much text to read.');
         const m = pdfjsLib.Util.transform(vp.transform, it.transform);          // y down the page, the page's rotation applied
         if(Math.abs(m[1]) > Math.abs(m[0]) * 0.1) continue;                    // turned text (a stamp, a margin note)
-        chars += it.str.replace(/\s/g, '').length;
+        const c = it.str.replace(/\s/g, '').length;
+        chars += c; pageChars[n - 1] = (pageChars[n - 1] || 0) + c;
         items.push({s:it.str, x:m[4], y:vp.height - m[5], w:Math.abs(it.width * vp.scale), fs:Math.hypot(m[2], m[3]) || 10});
       }
       pages.push(items);
       page.cleanup();
     }
-    return {text:itemsToText(pages, {drop}), pages:doc.numPages, chars};
+    for(let i = 0; i < doc.numPages; i++) pageChars[i] = pageChars[i] || 0;
+    return {text:itemsToText(pages, {drop}), pages:doc.numPages, chars, pageChars};
   }finally{
     task.destroy();
   }

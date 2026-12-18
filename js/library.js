@@ -226,7 +226,7 @@ async function runNewVersion(file, id, s){
 async function commitNewVersion(s, r, old){
   const id = s.id;
   try{
-    const {ops, copy} = await newVersionOps(s, r.buf, {pages:r.pages, hash:r.hash}, old);
+    const {ops, copy} = await newVersionOps(s, r.buf, {pages:r.pages, hash:r.hash}, old, undefined, {check:true});
     /* load() makes new records: a different one here means the song was edited or deleted while the dialogs were open
        (do not bring it back). Checked last, with no wait between it and putAll, because the reads above take time. */
     const cur = await get('songs', id);          // the stored record too: another tab's edit or delete never reaches this tab's list

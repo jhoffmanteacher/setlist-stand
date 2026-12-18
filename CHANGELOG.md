@@ -5,7 +5,7 @@
 - **Scans work too.** When a chart is only a picture, ChartShark asks, then reads the words from the picture on the tablet, with no internet needed. It takes a few seconds a page and gets some chords wrong, so check the text before you save.
 - It tidies what chord sites and scans leave behind: Ultimate Guitar lines, page numbers, and chord names a scan misread ("Cc" becomes C).
 - **New Chords panel** in Paste chords and Reformat: type a chord in "Play as" to swap it everywhere, or tap Simplify chords to turn chords like Cmaj7, G/B and Dsus4 into C, G and D.
-- The app download is about 9 MB bigger, for the text reading.
+- The app download is about 8 MB bigger, for the text reading.
 
 ## 2026-12-18: Try a capo on a chart you already have
 - **Each song's ⋯ menu has a new item, Try a capo** (on phones too).

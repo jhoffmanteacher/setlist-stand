@@ -13,10 +13,6 @@ export const OCR_LIMITS = {maxPages: 12, dpi: 300, maxSide: 3300, maxPixels: 16e
 const DIR = 'vendor/tesseract/';
 const here = rel => new URL(rel, document.baseURI).href;      // one file of this app, as an address the worker can fetch
 
-/* The smallest WebAssembly module that uses SIMD: the browser accepts it only when it can run SIMD (Safari 16.4 and newer, Chrome 91
-   and newer). The two cores are the same engine; the SIMD one is faster. */
-const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
-const hasSimd = () => { try{ return WebAssembly.validate(SIMD_PROBE); }catch(e){ return false; } };
 
 const abortError = () => { try{ return new DOMException('Reading stopped.', 'AbortError'); }catch(e){ const x = new Error('Reading stopped.'); x.name = 'AbortError'; return x; } };
 
@@ -84,13 +80,15 @@ export async function scanText(bytes, {onProgress, signal, drop = null} = {}){
     const T = await until(loadLibrary());
     const pending = T.createWorker('eng', 1, {
       workerPath: here(DIR + 'worker.min.js'),
-      corePath: here(DIR + (hasSimd() ? 'tesseract-core-simd-lstm.js' : 'tesseract-core-lstm.js')),
+      corePath: here(DIR + 'tesseract-core-lstm.js'),           // the plain core runs everywhere (the SIMD one is not shipped: 2.9 MB more per update)
       langPath: here(DIR),
       workerBlobURL: false,
-      gzip: true,
+      gzip: false,                                           // eng.traineddata is stored unzipped
       cacheMethod: 'none',
       logger: m => { if(m && m.status === 'recognizing text' && typeof m.progress === 'number') progress = m.progress; },
-      errorHandler: () => {},                                // a failed job rejects its own promise; nothing else needs to throw
+      /* Tesseract.js rejects createWorker only for a failed 'load': a failed language load or engine start would otherwise leave
+         the wait hanging forever (a missing or refused eng.traineddata offline). */
+      errorHandler: e => stop(new Error(typeof e === 'string' ? e : (e && e.message) || 'The text reader stopped working.')),
     });
     let progress = 0;
     pending.then(w => { if(finished) w.terminate(); else { worker = w; w.worker.addEventListener('error', () => stop(new Error('The text reader stopped working.'))); } }, () => {});

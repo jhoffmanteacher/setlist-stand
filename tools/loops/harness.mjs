@@ -53,7 +53,7 @@ export function privatePath(name){
 
 /* ---------- static server; `overrides` (Map of "/path" -> Buffer) lets a test serve a changed file ---------- */
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm', '.gz': 'application/gzip', '.png': 'image/png',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm', '.gz': 'application/gzip', '.traineddata': 'application/octet-stream', '.png': 'image/png',
   '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.pdf': 'application/pdf', '.zip': 'application/zip'};
 export async function startServer({root = ROOT, overrides = new Map()} = {}){
   /* srv.root can be switched while the server runs (the update loop serves "version 1" then "version 2"). */

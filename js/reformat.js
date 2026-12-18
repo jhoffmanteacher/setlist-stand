@@ -20,7 +20,7 @@ export const PICTURE_CHARS = 20, SCAN_MAX_PAGES = 12;          // under 20 lette
 /* "This chart is a picture": resolves true for Read the picture. */
 function askScan(s, pages){
   return new Promise(res => {
-    const m = modal(`<h2>Reformat</h2><p><b>${esc(s.title)}</b> is a picture, so it has no words ChartShark can read straight from it. ChartShark can read the words from the picture itself. It takes a while (${pages} ${pages == 1 ? 'page' : 'pages'}), it gets some chords wrong, and you check the text afterwards.</p>
+    const m = modal(`<h2>Reformat</h2><p><b>${esc(s.title)}</b> is a picture (a scan), or has pages that are, so ChartShark cannot read all its words straight from it. ChartShark can read the words from the picture itself. It takes a while (${pages} ${pages == 1 ? 'page' : 'pages'}), it gets some chords wrong, and you check the text afterwards.</p>
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Read the picture</button></div>`);
     m.querySelector('[data-x]').onclick = () => { m.remove(); res(false); };
     m.querySelector('[data-ok]').onclick = () => { m.remove(); res(true); };
@@ -53,7 +53,8 @@ export async function reformatSong(id){
   } finally { job.close(); }
 
   let text = got.text, scanned = false;
-  if(got.chars < PICTURE_CHARS){
+  /* one scanned page in a typed chart would be lost from the new chart: then the whole chart is read as a picture */
+  if(got.pageChars.some(c => c < PICTURE_CHARS)){
     if(got.pages > SCAN_MAX_PAGES){ toast(`This chart is a picture of ${got.pages} pages. ChartShark reads up to ${SCAN_MAX_PAGES} pages from a picture. Nothing was changed.`); return; }
     if(!(await askScan(s, got.pages))) return;
     const box = scanBox();
