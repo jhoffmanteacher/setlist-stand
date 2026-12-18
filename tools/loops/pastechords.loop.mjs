@@ -3,7 +3,8 @@
  *
  * What is closed here:
  * - the chord reader and transposer (js/chordtext.js), in Node, against a table written BY HAND: which lines are chords,
- *   what a chord becomes a number of semitones away, the key names, the song and artist taken from a page title;
+ *   what a chord becomes a number of semitones away, the key names, the song and artist taken from a page title, the capo
+ *   a chart says, how hard each chord shape is, and the easiest capo (every capo scored by hand);
  * - Paste chords through the real screen: text typed in, the key moved up two, Add; the PDF that was STORED is read back
  *   with pdf.js and must hold the hand-written transposed chart, line by line, as one write (songs and files only). The
  *   same paste again gives the same bytes, so the duplicate question comes up and Skip writes nothing; Cancel and Escape
@@ -81,6 +82,27 @@ function unitLoop(){
   if(!script || !doc.includes(script)) bad.push('docs/SHARE-AND-PASTE.md does not hold the Copy script of js/importhelp.js word for word');
   /* what a browser shares with a selection */
   if(C.sharedText('“G  D\nHello”\nhttps://example.com/x') !== 'G  D\nHello') bad.push('sharedText: ' + JSON.stringify(C.sharedText('“G  D\nHello”\nhttps://example.com/x')));
+  /* a capo note is read and is not a row; a lyric that only mentions a capo stays words */
+  const CAPOS = [['Capo 2\nG  D', 2, ['chords']], ['{capo: 4}\nG', 4, ['chords']], ['Capo: 3rd fret\nG', 3, ['chords']], ['Capo on the 5th fret\nG', 5, ['chords']],
+    ['No capo\nG', 0, ['chords']], ['I left my capo at home', 0, ['words']]];
+  for(const [t, capo, kinds] of CAPOS){ const got = C.readChart(t); if(got.capo !== capo || JSON.stringify(got.rows.map(r => r.kind)) !== JSON.stringify(kinds)) bad.push(`capo ${JSON.stringify(t)} -> ${got.capo} ${JSON.stringify(got.rows.map(r => r.kind))}`); }
+  /* how hard a shape is, by hand: open 0, B7 1, F 2, any other barre or odd chord 3 */
+  const COSTS = [['G', 0], ['Em7', 0], ['Cadd9', 0], ['F', 2], ['Fmaj7', 2], ['B7', 1], ['Bm', 3], ['F#m', 3], ['Bb', 3], ['Cm', 3], ['G/B', 0], ['Bdim', 3], ['(Am)', 0]];
+  for(const [ch, want] of COSTS){ const got = C.shapeCost(ch); if(got !== want) bad.push(`shapeCost ${ch} -> ${got}, not ${want}`); }
+  /* the easiest capo, every capo 0 to 7 scored by hand (0.4 a fret, 2 more past the fifth, plus each different shape) */
+  const BEST = [
+    ['G  C  D  Em', 'G', 0, 0, ['G', 'C', 'D', 'Em'], []],
+    ['Bb  Eb  F  Gm', 'Bb', 0, 3, ['G', 'C', 'D', 'Em'], []],                  // 11, 3.4, 12.8, 1.2, 13.6, 7, 10.4, 7.8
+    ['A  D  E  F#m  Bm', 'A', 0, 2, ['G', 'C', 'D', 'Em', 'Am'], []],          // 6, 15.4, 0.8, 16.2, 9.6, 11, 17.4, 7.8
+    ['G  C  D', 'G', 2, 0, ['A', 'D', 'E'], []],                              // sounds in A: A D E open at no capo (0) beats G C D at capo 2 (0.8)
+    ['Bb  Eb  F  Gm', 'Bb', 2, 0, ['C', 'F', 'G', 'Am'], ['F']],             // 2 at no capo ties capo 5 (2): the lower capo wins
+  ];
+  for(const [t, key, sound, capo, shapes, hard] of BEST){
+    const got = C.bestCapo(C.readChart(t).rows, key, sound);
+    if(got.capo !== capo || JSON.stringify(got.shapes) !== JSON.stringify(shapes) || JSON.stringify(got.hard) !== JSON.stringify(hard)) bad.push(`bestCapo ${JSON.stringify(t)} ${sound} -> ${JSON.stringify(got)}`);
+  }
+  const none = C.bestCapo(C.readChart('Just some words').rows, '', 0);
+  if(none.capo !== 0 || none.shapes.length || none.hard.length) bad.push('bestCapo with no chords: ' + JSON.stringify(none));
   assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
 }
 
@@ -195,6 +217,23 @@ async function pasteLoop(ctx){
     assert(!(await writes(page)).length, 'a chart with no name was written');
     await page.keyboard.press('Escape');
 
+    /* Easiest capo: a chart in Bb (written at "Capo 1" as A shapes) becomes Capo 3, G shapes; the stored chart says so */
+    await openBox(page);
+    await fill(page, {text: 'Capo 1\nA          D\nOne two three four\nE      F#m\nFive six seven', song: 'Capo Test', artist: ''});
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '1', 'a "Capo 1" line did not start the box at capo 1');
+    assert(await page.locator('.pastebox [data-key]').textContent() === 'Bb', 'the sounding key is not Bb');
+    await page.click('.pastebox [data-bestcapo]');
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'Easiest capo did not pick 3');
+    const said = await page.locator('.pastebox [data-capomsg]').textContent();
+    assert(said === 'Capo 3: play G shapes. Every chord is an open shape.', 'the capo line reads ' + said);
+    await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const capoSong = (await songs(page)).find(x => x.title === 'Capo Test');
+    const capoLines = capoSong ? await storedText(page, capoSong.id) : [];
+    for(const l of ['Capo Test Key: Bb · Capo 3', 'G C', 'D Em']) assert(capoLines.includes(l), `the capo chart lacks ${JSON.stringify(l)}; it reads:\n${capoLines.join('\n')}`);
+    assert(!capoLines.some(l => /^Capo 1/.test(l)), 'the "Capo 1" line was printed');
+
     await page.reload(); await page.waitForSelector('#libList');
     assert((await songs(page)).some(x => x.id === made[0].id), 'the song is gone after a reload');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
@@ -271,7 +310,7 @@ async function shareLoop(ctx){
 }
 
 export const loops = [
-  {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup)', run: unitLoop},
+  {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},
 ];

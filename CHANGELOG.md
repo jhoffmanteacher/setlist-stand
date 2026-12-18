@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-18: Easiest capo in Paste chords
+- **The Paste chords box has a Capo choice and an Easiest capo button.** Tap Easiest capo and ChartShark tries capo None to 7 and picks the one where the chords are the easiest shapes to play (open chords like G, C, D, Em, Am), while the song still sounds in the same key. A chart in Bb, for example, comes out as Capo 3 with G, C, D and Em.
+- The Key shown is the key the song sounds in. Under it, ChartShark says which shapes to play ("Capo 3: play G shapes.") and names any chord that is still a barre.
+- The chart's heading says the capo too ("Key: Bb · Capo 3").
+- Pasted text that says "Capo 2" (as Ultimate Guitar often does) starts at Capo 2, and that line is no longer printed as words.
+- Same idea as the Lyric Sheet Formatter's "Find the easiest capo".
+
 ## 2026-12-13: Fixes from a code review
 - **One Back closes a song in the installed app.** While a chart is full screen, Android's Back used to only bring its bar back, and a second Back closed the song. Now one Back does it. Leaving full screen with the song's Full screen button, or switching to another app, still keeps the song open.
 - **Setlist import keeps a number that is part of a song's name:** "7 Nation Army" stays "7 Nation Army" when it becomes a placeholder. Numbering such as "1." or "2)" is still taken off.

@@ -9,9 +9,13 @@
    - Ultimate Guitar's own markup, [ch]G[/ch] and [tab]...[/tab], if it is in what was pasted.
    Nothing is fetched: this only sees text the person copied.
 
-   readChart(text) -> {title, artist, key, rows:[{kind, text}]}. kind is 'chords' (a line of chords, columns kept),
-   'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed) or 'blank'.
-   transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at. */
+   readChart(text) -> {title, artist, key, capo, rows:[{kind, text}]}. kind is 'chords' (a line of chords, columns kept),
+   'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed) or 'blank'. capo (0 to 9) is the fret
+   the chart says it is played at ({capo: 2}, or a line that is only "Capo 2", "Capo on the 5th fret", "No capo"; those
+   lines are not rows); the chords are shapes played at that capo.
+   transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at.
+   shapeCost(chord) says how hard a chord shape is to play (0 open, 3 a barre or an odd chord) and bestCapo(rows, key, sound)
+   tries the capo at 0 to CAPO_MAX and gives the one whose shapes are easiest while the song sounds the same. */
 
 const ROOT = '[A-G](?:#|b|♯|♭)?';
 const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|mi|m|M|°|ø|\\+|-|6/9|/\\d{1,2}|[#b♯♭]?\\d{1,2}|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
@@ -20,6 +24,8 @@ const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\*{0,2})$`);
 const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.+|%|\*+|[x×]|[x×]?\d{1,2}[x×]?|[([{]?[x×]\s?\d{1,2}[)\]}]?|\(\d{1,2}[x×]\)|\(?\d{1,2}|times\)?|\(?repeat\)?|N\.?C\.?|\(N\.?C\.?\)|→|-+>|>|\(|\)|\[|\]|,)$/i;
 const LABEL = /^(?!(?:key|tuning|capo|tempo|bpm)\b)[A-Za-z][A-Za-z\-]{1,15}\d?:$/i;   // "Intro:", "Riff:" in front of the chords (never "Key:" or "Tuning:")
 const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
+const NO_CAPO = /^\s*(?:no\s+capo|capo\s*[:=-]?\s*(?:none|no|off))\s*\.?\s*$/i;                 // "No capo", "Capo: none"
+const CAPO = /^\s*capo\s*[:=-]?\s*(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?(?:\s+fret)?\s*\.?\s*$/i;   // "Capo 2", "Capo: 3rd fret", "Capo on the 5th fret"
 const SECTION = new RegExp(`^(?:${SECTION_WORDS})\\b[^a-z]{0,12}$`, 'i');
 const TAB = /^\s*[A-Ga-g]?[#b]?\s*[|:][-0-9hpbrsx/\\|~^().*\s]{6,}$/;
 
@@ -82,7 +88,8 @@ function splitInline(line){
 const DIRECTIVE = /^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i;
 
 export function readChart(text){
-  const out = {title:'', artist:'', key:'', rows:[]};
+  const out = {title:'', artist:'', key:'', capo:0, rows:[]};
+  let capoSeen = false;                                          // the first capo found wins, like the key
   const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:t});
   for(const raw of cleanText(text).split('\n')){
     const d = raw.match(DIRECTIVE);
@@ -91,6 +98,7 @@ export function readChart(text){
       if(k === 'title' || k === 't'){ if(!out.title) out.title = v; }
       else if(k === 'artist' || k === 'subtitle' || k === 'st'){ if(!out.artist) out.artist = v; }
       else if(k === 'key'){ if(!out.key) out.key = v; }
+      else if(k === 'capo'){ const n = v.match(/^\d{1,2}$/); if(n && +n[0] <= 9 && !capoSeen){ out.capo = +n[0]; capoSeen = true; } }
       else if(k === 'comment' || k === 'c' || k === 'comment_bold' || k === 'cb' || k === 'comment_italic' || k === 'ci'){ if(v) push('section', v); }
       else if(k === 'start_of_chorus' || k === 'soc') push('section', v || 'Chorus');
       else if(k === 'start_of_verse' || k === 'sov') push('section', v || 'Verse');
@@ -103,6 +111,8 @@ export function readChart(text){
     if(TAB.test(line)){ push('tab', line); continue; }
     const km = line.match(/^\s*key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)\s*$/i);
     if(km){ if(!out.key) out.key = km[1]; continue; }        // "Key: Em": the heading says the key (moved, when it is)
+    const cm = line.match(CAPO);
+    if((cm && +cm[1] <= 9) || NO_CAPO.test(line)){ if(!capoSeen){ out.capo = cm ? +cm[1] : 0; capoSeen = true; } continue; }   // a capo note is not a row
     if(isChordLine(line)){ push('chords', line); continue; }
     if(SECTION.test(line.trim()) || /^\s*[A-Za-z][A-Za-z\- ]{1,20}\d?:\s*$/.test(line) && SECTION.test(line.trim().replace(/:$/, ''))){ push('section', line.trim()); continue; }
     const two = line.includes('[') ? splitInline(line) : null;
@@ -186,6 +196,40 @@ export function moveChordLine(line, steps, flats){
 
 export function transposeRows(rows, steps, flats){
   return rows.map(r => r.kind === 'chords' ? {kind:'chords', text:moveChordLine(r.text, steps, flats)} : r);
+}
+
+/* ---------- the easiest capo ---------- */
+/* How hard one chord shape is: 0 for the open shapes (C D E G A, Am Dm Em), 1 for B7, 2 for F, 3 for any other barre or odd
+   chord (flat and sharp roots, other minors, dim, aug). The bass after a slash does not count; not a chord is 0. */
+export function shapeCost(chord){
+  const m = bare(String(chord)).match(CHORD);
+  if(!m) return 0;
+  const suffix = m[2], i = noteIndex(m[1]);
+  if(/dim|aug|°|ø|\+/.test(suffix)) return 3;
+  if(/^m(?!aj)|^min/.test(suffix)) return [2, 4, 9].includes(i) ? 0 : 3;
+  if([0, 2, 4, 7, 9].includes(i)) return 0;
+  if(i === 5) return 2;
+  if(i === 11 && suffix === '7') return 1;
+  return 3;
+}
+
+export const CAPO_MAX = 7;
+/* The capo (0 to CAPO_MAX) whose shapes are easiest. `sound` = semitones from the written chords to the pitch that sounds
+   (the capo the chart was written for plus any transposing). For each capo the chords are moved by sound - capo; the score is
+   0.4 a fret, 2 more past the fifth fret, plus shapeCost of each different chord. The lowest wins; a tie keeps the lower capo.
+   -> {capo, shapes: the different chords as played, hard: those with a cost of 2 or more}. */
+export function bestCapo(rows, key, sound){
+  const toks = [];
+  for(const r of rows) if(r.kind === 'chords') for(const t of r.text.trim().split(/\s+/)) if(t && isChordToken(t)) toks.push(t);
+  if(!toks.length) return {capo:0, shapes:[], hard:[]};
+  let best = null;
+  for(let c = 0; c <= CAPO_MAX; c++){
+    const shift = sound - c, flats = useFlats(key, shift);
+    const shapes = [...new Set(toks.map(t => bare(moveChord(t, shift, flats))))];
+    const score = c * 0.4 + (c > 5 ? 2 : 0) + shapes.reduce((n, s) => n + shapeCost(s), 0);
+    if(!best || score < best.score) best = {score, capo:c, shapes};
+  }
+  return {capo:best.capo, shapes:best.shapes, hard:best.shapes.filter(s => shapeCost(s) >= 2)};
 }
 
 /* ---------- a name from what came with the text ---------- */
