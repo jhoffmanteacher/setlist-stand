@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-18: Try a capo on a chart you already have
+- **An open chart has a new Capo button** (on a tablet, beside Crop), and each song's ⋯ menu has **Try a capo** (phones too).
+- It reads the chords off the chart and opens them in a box with Easiest capo already pressed. You see the new chart as it will look. Pick another capo by hand if you like.
+- **Your chart is never changed.** Cancel throws the copy away. Add to library keeps it as a new song, named for its capo ("Wonderwall (Capo 2) - Oasis"), in the same collections.
+- It works for charts with typed text: ones made with Paste chords, and PDFs printed from chord sites. A scan or a handwritten chart has no text to read, and ChartShark says so.
+- Pasted text that says "Key: Bb" with "Capo 3" is now read the way chord sites mean it: the song sounds in Bb, and the chords are G shapes.
+
 ## 2026-12-18: Easiest capo in Paste chords
 - **The Paste chords box has a Capo choice and an Easiest capo button.** Tap Easiest capo and ChartShark tries capo None to 7 and picks the one where the chords are the easiest shapes to play (open chords like G, C, D, Em, Am), while the song still sounds in the same key. A chart in Bb, for example, comes out as Capo 3 with G, C, D and Em.
 - The Key shown is the key the song sounds in. Under it, ChartShark says which shapes to play ("Capo 3: play G shapes.") and names any chord that is still a barre.

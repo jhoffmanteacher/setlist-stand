@@ -97,6 +97,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #vtop{top:0;padding-top:4px;padding-bottom:4px;gap:6px}
 /* a slim bar (Jonathan, 2026-12-04): less padding round the buttons (they keep the 44 px touch size), and the title and page line on ONE line */
 #vtop button{padding:0 12px}
+#vtop .ttl{flex-basis:90px}                            /* room for the Capo button (2026-12-18): the title still shows, cut with ... when long */
 .ttl{flex:1 1 160px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ttl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
 .ttl span{font-size:13px;color:#aeaba3}

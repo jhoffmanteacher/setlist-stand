@@ -7,7 +7,12 @@
    the text size (Fit, or a size), and a picture of the pages as they will be. Add makes the PDF (js/chordpdf.js) and saves it exactly as Add PDFs saves a file: the
    duplicate question when the same PDF is already in the library, then the song and its PDF in ONE putAll, in the
    collection shown (or the default). The PDF is never changed after that (it is the song's chart, marks go on top).
-   Nothing is fetched from any site: the app only sees what was copied or shared to it. */
+   Nothing is fetched from any site: the app only sees what was copied or shared to it.
+
+   Try a capo (js/capocopy.js, from the viewer's Capo button and a library row's menu) opens the same box with `from` (the song
+   record): the chart's own text is in the box, the heading says "Capo: <song>", Easiest capo is pressed at once, the Version
+   follows the capo until it is typed in, and Add keeps the result as a NEW song in the original's collections. The original
+   is never touched; Cancel throws the copy away. */
 import {esc, toast, modal, hooks} from './util.js';
 import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
 import {joinColls} from './collections.js';
@@ -27,17 +32,18 @@ const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<opti
 /* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
 const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
 
-/* openPaste({text, title, note}): text to start with, a page title to take the song and artist from, a note shown above
-   the box (a shared web address). Resolves when the box closes (true when a song was added). */
-export function openPaste({text = '', title = '', note = ''} = {}){
+/* openPaste({text, title, note, song, artist, version, colls, from}): text to start with, a page title to take the song and artist
+   from, a note shown above the box (a shared web address). With `from` (a song record: try a capo on its chart) song, artist
+   and version are the original's, colls are what Add puts the copy in. Resolves when the box closes (true when a song was added). */
+export function openPaste({text = '', title = '', note = '', song = '', artist = '', version = '', colls = [], from = null} = {}){
   if(open){ toast('The Paste chords box is already open.'); return Promise.resolve(false); }
   open = true;
   const guess = nameFromTitle(title);
   return new Promise(res => {
-    const m = modal(`<h2>Paste chords</h2>
+    const m = modal(`<h2>${from ? `Capo: ${esc(from.title)}` : 'Paste chords'}</h2>
       ${note ? `<p class="warnline" role="note">${esc(note)}</p>` : ''}
-      <p class="hint">Copy the chords and words from a web page, then paste them here. Chords above the words, ChordPro and [ch] markup all work.</p>
-      <div class="pastetop"><button type="button" data-clip>Paste</button><span class="hint" data-cliphint>or touch and hold in the box, then tap Paste</span></div>
+      <p class="hint">${from ? 'A copy to try capos on. Your chart stays as it is. Cancel throws the copy away; Add keeps it as a new song.' : 'Copy the chords and words from a web page, then paste them here. Chords above the words, ChordPro and [ch] markup all work.'}</p>
+      <div class="pastetop"${from ? ' hidden' : ''}><button type="button" data-clip>Paste</button><span class="hint" data-cliphint>or touch and hold in the box, then tap Paste</span></div>
       <textarea class="pastetext" data-text rows="9" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Chords and words" placeholder="[Verse]&#10;G              D&#10;Today is gonna be the day"></textarea>
       <div class="pastenames">
         <label class="fld"><span>Song</span><input type="text" maxlength="200" data-k="song"></label>
@@ -60,9 +66,9 @@ export function openPaste({text = '', title = '', note = ''} = {}){
     const err = m.querySelector('[data-err]'), keyOut = m.querySelector('[data-key]'), sizeSel = m.querySelector('[data-size]');
     const capoSel = m.querySelector('[data-capo]'), capoMsg = m.querySelector('[data-capomsg]');
     const field = k => m.querySelector(`[data-k="${k}"]`);
-    let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '';
+    let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '', typedVersion = false;
     ta.value = text;
-    field('song').value = guess.song; field('artist').value = guess.artist;
+    field('song').value = from ? song : guess.song; field('artist').value = from ? artist : guess.artist;
     const clip = m.querySelector('[data-clip]');
     if(!(navigator.clipboard && navigator.clipboard.readText)){ clip.hidden = true; m.querySelector('[data-cliphint]').textContent = 'Touch and hold in the box, then tap Paste.'; }
 
@@ -79,6 +85,12 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       if(chart.artist && !a.value.trim()) a.value = chart.artist;
       return '';
     }
+    /* Try a capo: the version follows the capo ("Capo 3", "in G, capo 3", "No capo") until the person types in the field. */
+    const syncVersion = () => {
+      if(!from || typedVersion) return;
+      const was = (version || '').trim(), c = capo ? `capo ${capo}` : 'no capo';
+      field('version').value = was ? `${was}, ${c}` : c[0].toUpperCase() + c.slice(1);
+    };
     /* how far the written chords move to be played at the chosen capo, and the key that sounds */
     const shiftNow = () => steps + (chart ? chart.capo : 0) - capo;
     function keyText(){
@@ -94,6 +106,7 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
       const shift = shiftNow();
       const rows = transposeRows(chart.rows, shift, useFlats(chart.key, shift));
+      syncVersion();
       const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
       made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, chart.capo + steps) : '', capo, rows, size:+sizeSel.value});
       made.name = n;
@@ -131,19 +144,21 @@ export function openPaste({text = '', title = '', note = ''} = {}){
     const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(draw, ms); };
     ta.addEventListener('input', later);
     for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', later);
+    field('version').addEventListener('input', () => { typedVersion = true; });
     sizeSel.onchange = () => later(0);
     /* "Capo 3: play G shapes." (the shapes' key), or nothing at no capo */
     const capoSay = () => { const k = chart && chart.key ? moveKey(chart.key, shiftNow()) : ''; return capo ? `Capo ${capo}${k ? `: play ${k} shapes` : ''}.` : ''; };
-    capoSel.onchange = () => { capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(0); };
-    m.querySelector('[data-bestcapo]').onclick = () => {
+    capoSel.onchange = () => { capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); syncVersion(); later(0); };
+    const easiest = () => {
       const r = read();
       if(r){ say(r); return; }
       if(!chart.rows.some(x => x.kind === 'chords')){ capoMsg.textContent = 'Paste a song with chords first.'; return; }
       const b = bestCapo(chart.rows, chart.key, chart.capo + steps);
       capo = b.capo; capoSel.value = String(capo); keyOut.textContent = keyText();
       capoMsg.textContent = (capo ? capoSay() : 'No capo.') + (b.hard.length ? ` Still a harder shape: ${b.hard.join(', ')}.` : ' Every chord is an open shape.');
-      later(0);
+      syncVersion(); later(0);
     };
+    m.querySelector('[data-bestcapo]').onclick = easiest;
     /* the key line changes at once; the pages follow when the taps stop */
     m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
     m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
@@ -167,27 +182,28 @@ export function openPaste({text = '', title = '', note = ''} = {}){
         const b = await build();
         if(!b){ if(!err.textContent) say('Paste the chords and words first.'); ta.focus(); return; }
         if(!b.name.song){ say('Type the song’s name.'); field('song').focus(); return; }
-        ok = await addChart(b);
+        ok = await addChart(b, from ? {colls, from} : null);
       }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); }
       finally{ saving = false; }
       if(ok) done(true); else draw();
     };
-    if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }
+    if(from) easiest();                                          // Try a capo starts at the easiest one
+    else if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }
   });
 }
 /* Saved like Add PDFs saves a file: the duplicate question, then the song and its PDF in one putAll. */
-async function addChart({bytes, pages, name}){
+async function addChart({bytes, pages, name}, copyOf = null){
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const hash = await sha256(buf);
   await ensureHashes().catch(() => {});
   const same = state.songs.find(s => !s.deleted && s.hash === hash);
   if(same && !(await askDuplicates([same.title]))) return false;
-  const s = newSong(name, pages, hash, joinColls());
+  const s = newSong(name, pages, hash, copyOf ? copyOf.colls : joinColls());
   try{ await putAll([{store:'files', key:s.id, value:new Blob([buf], {type:'application/pdf'})}, {store:'songs', key:s.id, value:s}]); clearUndo(); }
   catch(e){ toast(explainError(e)); return false; }
   /* the song is saved: a failed redraw must not send the person back to Add (that would make a second copy) */
   try{ await load(); hooks.render(); }catch(e){ toast(`Added ${s.title}. Reload the page to see it.`); return true; }
-  toast(`Added ${s.title}.`);
+  toast(`Added ${s.title}.` + (copyOf ? ' Your chart is unchanged.' : ''));
   const row = document.querySelector(`#libList [data-open="${CSS.escape(s.id)}"]`); if(row) row.scrollIntoView({block:'center'});
   return true;
 }

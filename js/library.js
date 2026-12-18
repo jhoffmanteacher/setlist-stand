@@ -14,6 +14,7 @@ import {deleteOps} from './deleteops.js';
 import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
 import {backupNow} from './backup.js';
 import {copySong} from './copysong.js';
+import {tryCapo} from './capocopy.js';
 import {renderNudge} from './nudge.js';
 import {commit, once} from './saving.js';
 import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
@@ -71,6 +72,7 @@ const songItems = s => s.archived
   : [{id: 'edit', label: 'Edit', hint: 'Change the title, artist, version or collections'},
      {id: 'addset', label: 'Add to setlist\u2026', hint: 'Put it at the end of a setlist'},
      {id: 'copy', label: 'Copy', hint: 'A second version of this chart, marked up another way'},
+     {id: 'capo', label: 'Try a capo', hint: 'A copy with the chords moved for a capo; the chart stays as it is'},
      {id: 'newversion', label: 'New version', hint: 'Use a new PDF; the old chart moves to Archived'},
      {id: 'archive', label: 'Archive', hint: 'Hide it from the Library; it still plays in setlists'},
      {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}];
@@ -300,6 +302,7 @@ export async function onClick(b, d){
       if(act === 'edit') return editSong(id);
       if(act === 'addset') return addToSetlist(id);
       if(act === 'copy') return copySong(id);
+      if(act === 'capo') return tryCapo(id);
       if(act === 'newversion'){ newVersionOf = id; $('#newVersionFile').click(); return; }    // inside the tap that chose it: a file chooser needs that. Nothing is lost: the confirm after the pick is the check
       if(act === 'archive' || act === 'restore') return setArchived(id, act === 'archive');
       if(act === 'del') return deleteSong(id);

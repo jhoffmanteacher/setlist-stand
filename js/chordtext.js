@@ -12,7 +12,9 @@
    readChart(text) -> {title, artist, key, capo, rows:[{kind, text}]}. kind is 'chords' (a line of chords, columns kept),
    'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed) or 'blank'. capo (0 to 9) is the fret
    the chart says it is played at ({capo: 2}, or a line that is only "Capo 2", "Capo on the 5th fret", "No capo"; those
-   lines are not rows); the chords are shapes played at that capo.
+   lines are not rows); the chords are shapes played at that capo. key is the key of the WRITTEN chords (the shapes): a plain
+   "Key: Bb" line next to a capo names the key that SOUNDS (chord sites and ChartShark's own heading write it so), so it is moved
+   down by the capo; a {key: } directive and the key of the first chord are taken as they are.
    transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at.
    shapeCost(chord) says how hard a chord shape is to play (0 open, 3 a barre or an odd chord) and bestCapo(rows, key, sound)
    tries the capo at 0 to CAPO_MAX and gives the one whose shapes are easiest while the song sounds the same. */
@@ -89,7 +91,7 @@ const DIRECTIVE = /^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/i;
 
 export function readChart(text){
   const out = {title:'', artist:'', key:'', capo:0, rows:[]};
-  let capoSeen = false;                                          // the first capo found wins, like the key
+  let capoSeen = false, lineKey = false;                         // the first capo found wins, like the key; lineKey: the key came from a plain "Key:" line
   const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:t});
   for(const raw of cleanText(text).split('\n')){
     const d = raw.match(DIRECTIVE);
@@ -110,7 +112,7 @@ export function readChart(text){
     if(/^\s*\[[^\]]+\]\s*$/.test(line) && !isChord(line.trim().slice(1, -1))){ push('section', line.trim()); continue; }
     if(TAB.test(line)){ push('tab', line); continue; }
     const km = line.match(/^\s*key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)\s*$/i);
-    if(km){ if(!out.key) out.key = km[1]; continue; }        // "Key: Em": the heading says the key (moved, when it is)
+    if(km){ if(!out.key){ out.key = km[1]; lineKey = true; } continue; }        // "Key: Em": the heading says the key (moved, when it is)
     const cm = line.match(CAPO);
     if((cm && +cm[1] <= 9) || NO_CAPO.test(line)){ if(!capoSeen){ out.capo = cm ? +cm[1] : 0; capoSeen = true; } continue; }   // a capo note is not a row
     if(isChordLine(line)){ push('chords', line); continue; }
@@ -124,6 +126,7 @@ export function readChart(text){
   while(rows.length && rows[rows.length - 1].kind === 'blank') rows.pop();
   out.rows = rows.filter((r, i) => !(r.kind === 'blank' && i > 1 && rows[i - 1].kind === 'blank' && rows[i - 2].kind === 'blank'));
   if(!out.key) out.key = firstKey(out.rows);
+  else if(lineKey && out.capo > 0) out.key = moveKey(out.key, -out.capo);      // "Key: Bb" with "Capo 3" is the sound: the shapes are in G
   out.key = normKey(out.key);
   return out;
 }

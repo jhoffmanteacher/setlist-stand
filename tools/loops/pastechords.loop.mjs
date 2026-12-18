@@ -16,6 +16,7 @@
  */
 import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, ROOT} from './harness.mjs';
 import {openShareMenu} from './harness.mjs';
+import {songAct} from './songrow.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -86,6 +87,10 @@ function unitLoop(){
   const CAPOS = [['Capo 2\nG  D', 2, ['chords']], ['{capo: 4}\nG', 4, ['chords']], ['Capo: 3rd fret\nG', 3, ['chords']], ['Capo on the 5th fret\nG', 5, ['chords']],
     ['No capo\nG', 0, ['chords']], ['I left my capo at home', 0, ['words']]];
   for(const [t, capo, kinds] of CAPOS){ const got = C.readChart(t); if(got.capo !== capo || JSON.stringify(got.rows.map(r => r.kind)) !== JSON.stringify(kinds)) bad.push(`capo ${JSON.stringify(t)} -> ${got.capo} ${JSON.stringify(got.rows.map(r => r.kind))}`); }
+  /* "Key: Bb" beside a capo is the key that SOUNDS (a chord site's, and ChartShark's own heading): the key of the written shapes is
+     the capo lower. A {key:} directive and a key taken from the first chord are as written. */
+  const KEYCAPO = [['Key: Bb\nCapo 3\nG  C', 'G', 3], ['Capo 3\nKey: Bb\nG', 'G', 3], ['{key: G}\n{capo: 3}\nG', 'G', 3], ['Key: Am\nAm  C', 'Am', 0]];
+  for(const [t, key, capo] of KEYCAPO){ const got = C.readChart(t); if(got.key !== key || got.capo !== capo) bad.push(`key and capo ${JSON.stringify(t)} -> ${got.key} ${got.capo}`); }
   /* how hard a shape is, by hand: open 0, B7 1, F 2, any other barre or odd chord 3 */
   const COSTS = [['G', 0], ['Em7', 0], ['Cadd9', 0], ['F', 2], ['Fmaj7', 2], ['B7', 1], ['Bm', 3], ['F#m', 3], ['Bb', 3], ['Cm', 3], ['G/B', 0], ['Bdim', 3], ['(Am)', 0]];
   for(const [ch, want] of COSTS){ const got = C.shapeCost(ch); if(got !== want) bad.push(`shapeCost ${ch} -> ${got}, not ${want}`); }
@@ -240,6 +245,115 @@ async function pasteLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- Try a capo: a temporary copy of a chart already in the library ---------- */
+async function capoLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await page.addInitScript(TX_PROBE);
+    await s.goto();
+    /* a chart in the library: written at Capo 1 (A D E F#m, which sound Bb Eb F Gm), with a collection */
+    await openBox(page);
+    await fill(page, {text: 'Capo 1\nA          D\nOne two three four\nE      F#m\nFive six seven', song: 'Capo Source', artist: ''});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const src0 = (await songs(page)).find(x => x.title === 'Capo Source');
+    assert(src0, 'the source chart was not added');
+    await page.evaluate(async id => {
+      const db = await new Promise((ok, no) => { const r = indexedDB.open('setlist-stand'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+      const song = await new Promise(ok => { const q = db.transaction('songs').objectStore('songs').get(id); q.onsuccess = () => ok(q.result); });
+      await new Promise(ok => { const t = db.transaction(['songs', 'colls'], 'readwrite'); t.objectStore('colls').put({id: 'collband', name: 'Band', created: 1, updated: 1}, 'collband'); t.objectStore('songs').put({...song, colls: ['collband']}, id); t.oncomplete = ok; });
+      db.close();
+    }, src0.id);
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    const src = (await songs(page)).find(x => x.id === src0.id);
+    assert(JSON.stringify(src.colls) === '["collband"]', 'the source has no collection: ' + JSON.stringify(src.colls));
+    const before = await snapshot(page), hash0 = (await fileHashes(page))[src.id];
+    const prevReady = () => page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    const tryIt = async () => { await page.click('#tLib'); await songAct(page, 'capo', src.id); await page.locator('.modal.pastebox').waitFor({timeout: 10000}); await prevReady(); };
+
+    /* the box: its own heading, Easiest capo already pressed, the version following the capo */
+    await tryIt();
+    const head = await page.locator('.pastebox h2').textContent();
+    assert(head === 'Capo: Capo Source', 'the heading reads ' + head);
+    assert(await page.locator('.pastebox [data-clip]').isHidden(), 'the Paste button shows in Try a capo');
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'Easiest capo was not applied (capo ' + await page.locator('.pastebox [data-capo]').inputValue() + ')');
+    const said = await page.locator('.pastebox [data-capomsg]').textContent();
+    assert(said === 'Capo 3: play G shapes. Every chord is an open shape.', 'the capo line reads ' + said);
+    assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 3', 'the version reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
+    assert(await page.locator('.pastebox [data-k=song]').inputValue() === 'Capo Source', 'the song field');
+
+    /* Cancel writes nothing; the original's PDF is the same bytes */
+    await page.evaluate(() => { window.__tx.length = 0; });
+    await page.click('.pastebox [data-x]');
+    await page.locator('.modal').waitFor({state: 'detached'});
+    assert(!(await writes(page)).length, 'Cancel wrote something');
+    assert((await fileHashes(page))[src.id] === hash0, 'the original PDF changed');
+    assert(!diff(before, await snapshot(page)).length, 'Cancel changed the library');
+
+    /* a capo chosen by hand: the version follows it; Add is ONE write */
+    await tryIt();
+    await page.locator('.pastebox [data-capo]').selectOption('5');
+    assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 5', 'the version did not follow the capo');
+    await page.waitForFunction(() => document.querySelector('.pastebox [data-sum]').textContent.includes('page'), null, {timeout: 10000});
+    await page.evaluate(() => { window.__tx.length = 0; });
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const w = await writes(page);
+    assert(w.length === 1 && JSON.stringify(w[0].stores) === '["files","songs"]', 'Add was not ONE write of the song and its PDF: ' + JSON.stringify(w));
+    const toastText = await page.locator('#toast').textContent();
+    assert(toastText.includes('Added Capo Source (Capo 5). Your chart is unchanged.'), 'the toast reads ' + toastText);
+    const all = await songs(page), made = all.find(x => x.title === 'Capo Source (Capo 5)');
+    assert(made && made.id !== src.id && made.version === 'Capo 5' && made.song === 'Capo Source', 'the new song: ' + JSON.stringify(made));
+    assert(JSON.stringify(made.colls) === '["collband"]', 'the copy is not in the original\'s collection: ' + JSON.stringify(made.colls));
+    const lines = await storedText(page, made.id), got = lines.join('\n');
+    for(const l of ['Capo Source (Capo 5) Key: Bb · Capo 5', 'F Bb', 'C Dm', 'One two three four', 'Five six seven']) assert(lines.includes(l), `the capo copy lacks ${JSON.stringify(l)}; it reads:\n${got}`);
+    assert(lines.indexOf('F Bb') < lines.indexOf('One two three four') && lines.indexOf('C Dm') < lines.indexOf('Five six seven'), 'a chord line is not above its words:\n' + got);
+    const now = (await songs(page)).find(x => x.id === src.id);
+    assert(JSON.stringify(now) === JSON.stringify(src) && (await fileHashes(page))[src.id] === hash0, 'the original changed');
+
+    /* the copy reads back too: Try a capo on it starts from ITS heading (Bb sounding at capo 5, so the easiest is capo 3 again) */
+    await page.click('#tLib');
+    await songAct(page, 'capo', made.id);
+    await page.locator('.modal.pastebox').waitFor({timeout: 10000}); await prevReady();
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'a copy at capo 5 did not come back to capo 3: ' + await page.locator('.pastebox [data-capo]').inputValue());
+    assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 5, capo 3', 'the copy\'s version reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
+    await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
+
+    /* from the viewer: the Capo button is on the bar and opens the same box over the song; Escape closes the box only */
+    await sleep(500);                                             // a tap within 400 ms of the menu item's tap, near it, is a double tap's second half (js/util.js)
+    await page.click(`#libList [data-open="${src.id}"]`);
+    await page.waitForSelector('#viewer.on #stage .sheet canvas', {timeout: 8000});
+    assert(await page.locator('#vCapo').isVisible(), '#vCapo is not shown in the viewer');
+    await page.click('#vCapo');
+    await page.locator('.modal.pastebox').waitFor({timeout: 10000});
+    assert((await page.locator('.pastebox h2').textContent()) === 'Capo: Capo Source', 'the box from the viewer');
+    const depth = () => page.evaluate(() => history.state && history.state.ss === 'viewer' ? history.state.d : 0);
+    await page.waitForFunction(() => history.state && history.state.d === 2, null, {timeout: 3000}).catch(() => {});
+    assert(await depth() === 2, 'the box over the song has no history entry of its own (depth ' + await depth() + ')');
+    await page.keyboard.press('Escape');
+    await page.locator('.modal').waitFor({state: 'detached'});
+    assert(await page.locator('#viewer.on').count() === 1, 'Escape on the box closed the song too');
+    await page.waitForFunction(() => history.state && history.state.d === 1, null, {timeout: 3000}).catch(() => {});
+    assert(await depth() === 1, 'the box left its history entry behind (depth ' + await depth() + ')');
+    await page.click('#vBack'); await page.waitForSelector('#viewer.on', {state: 'detached'});
+    await page.waitForFunction(() => !(history.state && history.state.ss === 'viewer'), null, {timeout: 3000});
+
+    /* a chart with no typed text (a scan) is said plainly: no box, nothing written */
+    const blank = await PDFDocument.create(); blank.addPage([300, 300]);
+    await page.click('#tLib');
+    await page.setInputFiles('#file', {name: 'Scan Only.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await blank.save())});
+    await page.waitForFunction(() => [...document.querySelectorAll('#libList .t')].some(e => e.textContent === 'Scan Only'), null, {timeout: 15000});
+    const scan = (await songs(page)).find(x => x.title === 'Scan Only');
+    await sleep(500);
+    await page.evaluate(() => { window.__tx.length = 0; });
+    await songAct(page, 'capo', scan.id);
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('is a picture (a scan)'), null, {timeout: 8000});
+    assert(await page.locator('.modal').count() === 0 && !(await writes(page)).length, 'a scan opened the box or wrote something');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 /* ---------- Share to ChartShark (the Android share target) ---------- */
 /* What Android sends: a multipart POST to share-target. Sent from the page, so the real worker answers it. */
 const share = (page, {title = '', text = '', url = '', files = []}) => page.evaluate(async ({title, text, url, files}) => {
@@ -310,7 +424,8 @@ async function shareLoop(ctx){
 }
 
 export const loops = [
-  {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, shape costs, the easiest capo)', run: unitLoop},
+  {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, the key beside a capo, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},
+  {name: 'pastechords 4: Try a capo on a chart in the library (row menu and viewer button): the chart is read back, Easiest capo applied, the version follows the capo, Cancel writes nothing, Add is one write of a new song in the same collections with the hand-written chord lines, and the original never changes', run: capoLoop},
 ];
