@@ -2,8 +2,8 @@
    straight into Paste chords. Only the PDF's text layer is read (pdf.js getTextContent): nothing is drawn, stored or changed.
    A scan has no text layer; js/ocr.js reads the picture instead and gives its words to itemsToText below.
 
-   pdfText(bytes, {drop}) -> {text, pages, chars, pageChars}. pageChars counts each page (a chart of typed pages and scanned pages
-   has a page under 20). chars is the number of letters, digits and marks found: a few of them (under 20)
+   pdfText(bytes, {drop}) -> {text, pages, chars, pageChars, pictures}. pageChars counts each page's letters; pictures[i] is true for a page
+   with under 20 letters that draws an image (a scanned page, also inside a typed chart). chars is the number of letters, digits and marks found: a few of them (under 20)
    means the PDF is a picture. Throws when pdf.js cannot open the file. This is the ONE reader of a chart's typed text (Reformat and
    Try a capo both use it). drop = [song, artist] says what the chart's own heading prints again (see itemsToText).
    itemsToText(pages, {title, drop}) -> text. pages = one list per page of pieces of text {s, x, y, w, fs}: the string, its left edge, its
@@ -174,7 +174,7 @@ function dropLines(all, drop){
   const song = flat(drop[0]), artist = flat(drop[1]);
   const same = t => flat(t) && drop.some(d => flat(d) === flat(t));
   const titleOk = t => {                                         // "Song", "Song (Version)", "Song Artist", "Song by Artist"
-    const f = flat(t.replace(/\s*\([^)]*\)\s*$/, ''));
+    const f = flat(t.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*\([^)]*$/, ''));     // "(version)", or one js/chordpdf.js cut short with "..."
     return !!song && [song, song + artist, song + 'by' + artist].includes(f);
   };
   /* Only page 1's heading can repeat the names: its first lines, up to the first chord line (at most 4). A chorus that sings the
@@ -218,7 +218,7 @@ export async function pdfText(bytes, {drop = null} = {}){
     if(doc.numPages > PDF_TEXT_LIMITS.maxPages) throw new Error('This PDF has too many pages to read.');
     const pages = [];
     let count = 0, chars = 0;
-    const pageChars = [];
+    const pageChars = [], pictures = [];
     for(let n = 1; n <= doc.numPages; n++){
       const page = await doc.getPage(n), vp = page.getViewport({scale:1});
       const tc = await page.getTextContent();
@@ -232,11 +232,16 @@ export async function pdfText(bytes, {drop = null} = {}){
         chars += c; pageChars[n - 1] = (pageChars[n - 1] || 0) + c;
         items.push({s:it.str, x:m[4], y:vp.height - m[5], w:Math.abs(it.width * vp.scale), fs:Math.hypot(m[2], m[3]) || 10});
       }
+      /* A page with almost no text is a picture only when it draws an image (a scan); a blank or short typed page is not. */
+      if((pageChars[n - 1] || 0) < 20){
+        const ops = await page.getOperatorList(), O = pdfjsLib.OPS;
+        pictures[n - 1] = ops.fnArray.some(f => f === O.paintImageXObject || f === O.paintInlineImageXObject || f === O.paintJpegXObject || f === O.paintImageXObjectRepeat);
+      }else pictures[n - 1] = false;
       pages.push(items);
       page.cleanup();
     }
     for(let i = 0; i < doc.numPages; i++) pageChars[i] = pageChars[i] || 0;
-    return {text:itemsToText(pages, {drop}), pages:doc.numPages, chars, pageChars};
+    return {text:itemsToText(pages, {drop}), pages:doc.numPages, chars, pageChars, pictures};
   }finally{
     task.destroy();
   }

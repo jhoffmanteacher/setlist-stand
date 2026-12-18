@@ -54,7 +54,7 @@ export async function reformatSong(id){
 
   let text = got.text, scanned = false;
   /* one scanned page in a typed chart would be lost from the new chart: then the whole chart is read as a picture */
-  if(got.pageChars.some(c => c < PICTURE_CHARS)){
+  if(got.chars < PICTURE_CHARS || got.pictures.some(Boolean)){
     if(got.pages > SCAN_MAX_PAGES){ toast(`This chart is a picture of ${got.pages} pages. ChartShark reads up to ${SCAN_MAX_PAGES} pages from a picture. Nothing was changed.`); return; }
     if(!(await askScan(s, got.pages))) return;
     const box = scanBox();

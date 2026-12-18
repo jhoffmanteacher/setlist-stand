@@ -64,7 +64,7 @@ export function repairChordLine(line){
 /* ---------- junk lines ---------- */
 const JUNK = [
   /ultimate[\s-]?guitar/i, /^https?:\/\//i, /^www\./i, /tabs\.ultimate/i,
-  /^page\s*\d+\s*(?:of|\/)\s*\d+$/i, /^\d+\s*\/\s*\d+$/, /^\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}/,
+  /^page\s*\d+\s*(?:of|\/)\s*\d+$/i, /* a bare "N/M" is a time signature here (4/4); page feet are dropped by js/pdftext.js at a page end only */ /^\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}/,
   /^(?:x|\d)(?:\s*(?:x|\d{1,2})){5}$/i,                          // the fingering of a chord: x32010, x 3 2 0 1 0
 ];
 export const isJunkLine = line => { const t = String(line ?? '').trim(); return !!t && JUNK.some(r => r.test(t)); };

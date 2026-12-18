@@ -16,11 +16,19 @@
  *              app goes on working), then read: the words and most chords are in the box; Save keeps the original in Archived;
  *              a 13-page picture is refused plainly with nothing changed
  *  reformat 4  a song edited or deleted while the box is open (this tab or another) is not written over: nothing written, said so
+ *  reformat 5  a chart of a typed page 1 and a picture-only page 2 is asked first and read whole: the words of BOTH pages are in the box and
+ *              in the saved PDF
+ *  reformat 6  "Hallelujah" by Leonard Cohen: the heading's title and artist are left out of the text, the chorus line "Hallelujah," (with
+ *              its chords) and a "4/4" line are kept; the "1 / 2" foot of a two-page chart made by Paste chords is left out; Try a capo
+ *              on that chart keeps the chorus line too
+ *  reformat 7  the reader's language file cannot be loaded (404, and not in the worker's cache): a picture chart ends within 30 s with a
+ *              plain toast, nothing written, the app still works
  * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, PDFLib, PDFDocument} from './harness.mjs';
+import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, openShareMenu, PDFLib, PDFDocument} from './harness.mjs';
+import {cacheName, precachePaths, waitInstalled, missing404} from './site-copy.mjs';
 import {songAct, songDelete} from './songrow.mjs';
 
 const {StandardFonts} = PDFLib;
@@ -93,6 +101,7 @@ const SCAN = [
   [[['G', 0], ['Am', 2], ['F', 4]], 'Left its seeds while I was sleeping'],
 ];
 async function pngOf(page, kind){
+  const lines = kind === 'second' ? SCAN2 : SCAN;
   const b64 = await page.evaluate(([kind, SCAN]) => {
     const c = document.createElement('canvas'), x = c.getContext('2d');
     if(kind === 'blank'){ c.width = 200; c.height = 260; x.fillStyle = '#fff'; x.fillRect(0, 0, 200, 260); x.fillStyle = '#ccc'; x.fillRect(20, 20, 160, 6); return c.toDataURL('image/png').split(',')[1]; }
@@ -107,9 +116,15 @@ async function pngOf(page, kind){
       y += 190;
     }
     return c.toDataURL('image/png').split(',')[1];
-  }, [kind, SCAN]);
+  }, [kind, lines]);
   return Buffer.from(b64, 'base64');
 }
+/* The second page of reformat 5: other words, so each page's words can be told apart in the box. */
+const SCAN2 = [
+  [[['Em', 0], ['D', 3]], 'Sailing over midnight water'],
+  [[['C', 0], ['G', 3]], 'Lanterns glowing in the harbor'],
+  [[['Am', 0], ['F', 2]], 'Morning finds the quiet shore'],
+];
 async function pictureChart(page, pages = 1, kind = 'chart'){
   const doc = await PDFDocument.create(), img = await doc.embedPng(await pngOf(page, kind));
   for(let i = 0; i < pages; i++){ const p = doc.addPage([612, 792]); p.drawImage(img, {x: 0, y: 0, width: 612, height: 792}); }
@@ -508,6 +523,205 @@ export const loops = [
     await s.goto();
     assert(!(await page.evaluate(() => [...document.querySelectorAll('#libList li.row .s')].some(e => /Archived/.test(e.textContent)))), 'an archived copy shows after a reload');
   } finally { await s.close(); }
+}},
+
+/* a typed page 1 and a picture-only page 2: asked first, then the WHOLE chart is read; the words of both pages are in the box and
+   in the saved PDF */
+{name: 'reformat 5: a chart with a typed page and a picture-only page is read whole (both pages\' words in the box and the saved PDF)', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Courier);
+    const p1 = doc.addPage([612, 792]);
+    const TYPED = [[740, 'Mixed Song', 22], [690, '[Verse 1]'], [674, 'G       D'], [658, 'Walking down the quiet road'], [642, 'Em      C'], [626, 'Counting every star above']];
+    for(const [y, text, size = 12] of TYPED) p1.drawText(text, {x: LEFT, y, size, font});
+    const img = await doc.embedPng(await pngOf(page, 'second'));
+    doc.addPage([612, 792]).drawImage(img, {x: 0, y: 0, width: 612, height: 792});
+    const mixed = Buffer.from(await doc.save());
+    const [A] = await addPdfs(page, [{name: 'Mixed Song.pdf', buf: mixed}]);
+    await inStore(page, async (S, A) => { const a = await S.get('songs', A); Object.assign(a, {song: 'Mixed Song', artist: ''}); await S.saveSong(a); }, A);
+    await s.goto();
+    const before = await snapshot(page);
+    assert(before.songs[A].pages === 2, 'set-up: the chart has ' + before.songs[A].pages + ' pages');
+
+    /* a page with no typed words: the question comes first (Cancel changes nothing) */
+    await startReformat(page, A);
+    await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+    assert(await page.locator('.modal [data-ok]').textContent() === 'Read the picture', 'the question\'s button reads ' + await page.locator('.modal [data-ok]').textContent());
+    await resetWrites(page);
+    await page.click('.modal [data-x]'); await noModal(page, 3000); await sleep(300);
+    assert(!(await writes(page)).length, 'Cancel on the question wrote');
+    expectSame(before, await snapshot(page), 'the library after Cancel on the question');
+
+    await startReformat(page, A);
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 240000);
+    const text = await boxText(page), low = text.toLowerCase();
+    const has = w => new RegExp('(^|[^a-z])' + w.toLowerCase() + '([^a-z]|$)').test(low);
+    const typedWords = ['Walking down the quiet road', 'Counting every star above'].join(' ').split(' ');
+    const scanWords = SCAN2.flatMap(([, l]) => l.split(' '));
+    const miss1 = typedWords.filter(w => !has(w)), miss2 = scanWords.filter(w => !has(w));
+    assert(miss1.length <= Math.floor(typedWords.length * 0.1), `the TYPED page's words are missing from the box (${miss1.join(', ')}); the box says:\n${text}`);
+    assert(miss2.length <= Math.floor(scanWords.length * 0.1), `the PICTURE page's words are missing from the box (${miss2.join(', ')}); the box says:\n${text}`);
+    console.log(`    reformat 5: ${typedWords.length - miss1.length}/${typedWords.length} typed-page words, ${scanWords.length - miss2.length}/${scanWords.length} picture-page words in the box`);
+
+    await resetWrites(page);
+    const days = [today()];
+    await page.click('.pastebox [data-ok]');
+    await waitToast(page, /^New version in place/);
+    days.push(today());
+    await noModal(page); await sleep(300);
+    const w = await writes(page);
+    assert(w.length === 1 && w[0] === 'files+ink+songs', 'Save wrote in ' + JSON.stringify(w));
+    const after = await snapshot(page);
+    const O = checkSaved(before, after, A, {days, what: 'after saving the mixed chart'});
+    assert(after.files[O] === sha256(mixed), 'the archived copy is not the original PDF');
+    const got = (await storedText(page, A)).join(' ').toLowerCase();
+    const inPdf = w => new RegExp('(^|[^a-z])' + w.toLowerCase() + '([^a-z]|$)').test(got);
+    const pdf1 = typedWords.filter(x => !inPdf(x)), pdf2 = scanWords.filter(x => !inPdf(x));
+    assert(pdf1.length <= Math.floor(typedWords.length * 0.1) && pdf2.length <= Math.floor(scanWords.length * 0.1),
+      `the saved PDF lacks words of page 1 (${pdf1.join(', ')}) or of page 2 (${pdf2.join(', ')}); it reads: ${got.slice(0, 300)}`);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* the song's own name and artist are left out of the text only where the heading prints them; a chorus that sings the name stays, so does
+   "4/4"; the "1 / 2" foot of a chart made by Paste chords goes; Try a capo reads the same text */
+{name: 'reformat 6: the heading goes, the chorus "Hallelujah," and "4/4" stay, the "1 / 2" foot goes (Reformat and Try a capo)', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    /* a typed chart made here: title and artist lines, then chords over words, a 4/4 line mid-page */
+    const doc = await PDFDocument.create(), page1 = doc.addPage([612, 792]), font = await doc.embedFont(StandardFonts.Courier);
+    const LINES = [[740, 'Hallelujah', 22], [715, 'Leonard Cohen'], [690, '[Verse 1]'], [674, 'C       Am'], [658, 'I heard there was a secret chord'],
+      [642, 'C         Am'], [626, 'That David played and it pleased the Lord'], [600, '4/4'], [580, '[Chorus]'], [564, 'F  Am'], [548, 'Hallelujah,'],
+      [532, 'C        G'], [516, 'Hallelujah, Hallelujah']];
+    for(const [y, text, size = 12] of LINES) page1.drawText(text, {x: LEFT, y, size, font});
+    const typed = Buffer.from(await doc.save());
+    const [A] = await addPdfs(page, [{name: 'Hallelujah - Leonard Cohen.pdf', buf: typed}]);
+    await inStore(page, async (S, A) => { const a = await S.get('songs', A); Object.assign(a, {song: 'Hallelujah', artist: 'Leonard Cohen'}); await S.saveSong(a); }, A);
+    await s.goto();
+    const KNOWN = ['C', 'Am', 'F', 'G'];
+    /* what the box must show for this chart, whichever way it was read */
+    const checkBox = (text, what, foot) => {
+      const lines = nonBlank(text);
+      assert(!lines.some(l => l.trim() === 'Hallelujah'), `${what}: the heading's title line "Hallelujah" is still in the text:\n${text}`);
+      assert(!lines.some(l => l.trim() === 'Leonard Cohen'), `${what}: the heading's artist line is still in the text:\n${text}`);
+      const at = lines.findIndex(l => l === 'Hallelujah,');
+      assert(at > 0, `${what}: the chorus line "Hallelujah," is gone from the text:\n${text}`);
+      assert(what.startsWith('Try a capo') ? lines[at - 1].trim().split(/\s+/).length === 2 : /^\s*F {2}Am\s*$/.test(lines[at - 1]), `${what}: the chords over the chorus line are ${JSON.stringify(lines[at - 1])}`);
+      assert(lines.includes('Hallelujah, Hallelujah'), `${what}: the line "Hallelujah, Hallelujah" is gone:\n${text}`);
+      assert(lines.includes('4/4'), `${what}: the "4/4" line is gone:\n${text}`);
+      assert(!lines.some(l => /^\s*\d+\s*\/\s*\d+\s*$/.test(l) && l.trim() !== '4/4'), `${what}: a page foot is still in the text:\n${text}`);
+      if(foot) assert(!/\b[12] \/ 2\b/.test(text), `${what}: the page foot "1 / 2" is still in the text:\n${text}`);
+      return lines;
+    };
+
+    /* 1) the typed chart: Reformat */
+    await startReformat(page, A);
+    await boxUp(page);
+    const text = await boxText(page), lines = checkBox(text, 'Reformat of the typed chart', false);
+    assert(lines[0] === '[Verse 1]', 'the text should start at [Verse 1], it starts with ' + JSON.stringify(lines[0]));
+    const over = chordsOver(text, KNOWN).map(x => x.join('>'));
+    assert(over.includes('F>H') && over.includes('Am>l'), 'the chorus chords are not over "H" and "l" of Hallelujah: ' + over.join(' '));
+    const before = await snapshot(page);
+    await resetWrites(page);
+    await page.click('.pastebox [data-x]'); await noModal(page);
+    assert(!(await writes(page)).length, 'Cancel wrote');
+
+    /* 2) a two-page chart made by ChartShark's own Paste chords (it prints "1 / 2" at the foot) */
+    const verse = n => `C       Am\nLine number ${n} of the long song\n`;
+    let pasted = 'C       Am\nI heard there was a secret chord\n\n';
+    for(let i = 1; i <= 5; i++) pasted += verse(i) + '\n';
+    pasted += '4/4\n\n[Chorus]\nF  Am\nHallelujah,\nC        G\nHallelujah, Hallelujah\n\n';
+    for(let i = 6; i <= 17; i++) pasted += verse(i) + '\n';
+    await page.click('#tLib');
+    await openShareMenu(page, 'paste');
+    await page.locator('.modal.pastebox').waitFor();
+    await page.locator('.pastebox [data-text]').fill(pasted);
+    await page.locator('.pastebox [data-k=song]').fill('Hallelujah');
+    await page.locator('.pastebox [data-k=artist]').fill('Leonard Cohen');
+    await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal.pastebox').waitFor({state: 'detached', timeout: 15000});
+    const made = Object.values(await idbAll(page, 'songs')).filter(x => x.id !== A && !x.deleted && x.song === 'Hallelujah');
+    assert(made.length === 1, 'the pasted chart was not added: ' + made.length);
+    const B = made[0].id;
+    assert(made[0].pages === 2, `set-up: the pasted chart has ${made[0].pages} pages, not 2 (make the paste longer or shorter)`);
+    const stored = (await storedText(page, B)).join('\n');
+    assert(/(^|\n)1 \/ 2(\n|$)/.test(stored), 'set-up: the pasted chart has no "1 / 2" foot: ' + stored.slice(-200));
+
+    await startReformat(page, B);
+    await boxUp(page);
+    const text2 = await boxText(page);
+    checkBox(text2, 'Reformat of the two-page chart', true);
+    await page.click('.pastebox [data-x]'); await noModal(page);
+
+    /* 3) Try a capo on the same chart keeps the chorus line (and the 4/4), and leaves out the foot */
+    await page.click('#tLib');
+    await songAct(page, 'capo', B);
+    await page.locator('.modal.pastebox').waitFor({timeout: 10000});
+    await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    assert((await page.locator('.pastebox h2').textContent()) === 'Capo: Hallelujah - Leonard Cohen', 'the Try a capo box says ' + await page.locator('.pastebox h2').textContent());
+    const text3 = await boxText(page);
+    checkBox(text3, 'Try a capo on the two-page chart', true);
+    await page.keyboard.press('Escape'); await noModal(page);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* the reader's language file is missing (404, and the worker's cache has no copy): a picture chart ends within 30 s with a plain toast,
+   nothing is written, the app goes on working */
+{name: 'reformat 7: the reader\'s language file cannot be loaded (offline or missing): a plain toast, nothing written, the app works', async run(ctx){
+  const s = await session(ctx), page = s.page, GONE = 'vendor/tesseract/eng.traineddata';
+  let restore = null;
+  try{
+    const scan = await pictureChart(page);
+    const [P] = await addPdfs(page, [{name: 'Scan Song.pdf', buf: scan}]);
+    await s.goto();
+    await s.swReady();
+    await waitInstalled(page, cacheName(ctx.root), precachePaths(ctx.root));
+    /* the worker's cache must not hold the file: take it out, and from now on the server says 404 */
+    const dropped = await page.evaluate(async rel => {
+      const scope = (await navigator.serviceWorker.getRegistration()).scope;
+      let n = 0;
+      for(const k of await caches.keys()) if(k.startsWith('setlist-stand-')){ if(await (await caches.open(k)).delete(scope + rel)) n++; }
+      return n;
+    }, GONE);
+    assert(dropped >= 1, 'set-up: the language file was not in the worker\'s cache');
+    assert(!(await page.evaluate(async rel => !!(await caches.match(new URL(rel, document.baseURI).href)), GONE)), 'set-up: the language file is still cached');
+    restore = missing404(ctx.server, ['/' + GONE]);
+    const before = await snapshot(page);
+
+    for(const attempt of [1, 2]){
+      await startReformat(page, P);
+      await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+      ctx.server.hits.length = 0;
+      await resetWrites(page);
+      await clearToast(page);
+      const t0 = Date.now();
+      await page.click('.modal [data-ok]');
+      const msg = (await waitToast(page, /\S/, 30000)).trim();
+      const took = Date.now() - t0;
+      assert(took < 30000, `attempt ${attempt}: it took ${took} ms to end`);
+      assert(msg.length > 15 && !/undefined|\[object|TypeError|NetworkError|Failed to fetch|traineddata|http|\.js\b|404/i.test(msg), `attempt ${attempt}: the toast is not plain: ${JSON.stringify(msg)}`);
+      assert(/Nothing was changed\.$/.test(msg), `attempt ${attempt}: the toast does not say nothing was changed: ${JSON.stringify(msg)}`);
+      assert(ctx.server.hits.includes('/' + GONE), `attempt ${attempt}: the reader never asked for the language file (hits: ${ctx.server.hits.join(', ')})`);
+      await noModal(page, 5000); await sleep(300);
+      assert(!(await writes(page)).length, `attempt ${attempt}: something was written: ` + JSON.stringify(await writes(page)));
+      expectSame(before, await snapshot(page), `the library after attempt ${attempt}`);
+      assert(!(await page.evaluate(() => document.body.classList.contains('busy'))), `attempt ${attempt}: the page is still marked busy`);
+      console.log(`    reformat 7: attempt ${attempt} ended in ${(took / 1000).toFixed(1)} s with "${msg}"`);
+    }
+    /* the app goes on working: the song opens, a setlist can be made */
+    await page.click('#tLib');
+    await page.click(`#libList [data-open="${P}"]`);
+    await page.waitForFunction(() => document.querySelector('#viewer').classList.contains('on'), null, {timeout: 8000});
+    await page.click('#vBack');
+    await page.waitForFunction(() => !document.querySelector('#viewer').classList.contains('on'), null, {timeout: 5000});
+    await startReformat(page, P);
+    await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+    await page.click('.modal [data-x]'); await noModal(page, 3000);
+    assert(!s.errors.filter(e => !/traineddata|404|Failed to load resource/i.test(e)).length, 'page errors: ' + s.errors.join(' | '));
+  } finally { if(restore) restore(); await s.close(); }
 }},
 
 ];

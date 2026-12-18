@@ -235,7 +235,7 @@ async function commitNewVersion(s, r, old){
     await load(); hooks.render();
     toast((copy ? 'New version in place. The old one is in Archived.' : 'New version in place. Its marks were cleared.') + (s.crop ? ' Its crop was cleared.' : ''));
     return true;
-  }catch(err){ await load(); hooks.render(); toast(explainError(err)); return false; }
+  }catch(err){ await load(); hooks.render(); toast(err && err.name === 'StaleWrite' ? 'That song changed in the meantime. Nothing was changed.' : explainError(err)); return false; }
 }
 /* Reformat's save (js/pasteimport.js): the clean chart's PDF `bytes` (a Uint8Array) with `pages` pages becomes song `s`'s New version.
    `s` is the record Reformat read (a song edited since is refused). The same duplicate question as New version, the same write; no
@@ -251,12 +251,15 @@ export async function saveNewVersionBytes(s, bytes, pages){
     /* deleted or edited elsewhere while the box was open: say so before looking for its chart (commitNewVersion checks again last) */
     const cur = await get('songs', s.id).catch(() => null);
     if(!cur || cur.deleted || cur.updated !== s.updated){ toast('That song changed in the meantime. Nothing was changed.'); return false; }
+    /* the record as this tab holds it now: after a failed write load() made new records, and the song is still the one read */
+    const live = songById(s.id);
+    if(!live || live.updated !== s.updated){ toast('That song changed in the meantime. Nothing was changed.'); return false; }
     let old = null;
     try{ const f = await get('files', s.id); if(f) old = await f.arrayBuffer(); }
     catch(err){ toast('Could not read the current chart, so it cannot be kept. Nothing was changed.'); return false; }
     if(!old){ toast('The current chart could not be found, so it cannot be kept. Nothing was changed.'); return false; }
     if(state.songs.some(x => x.hash === hash) && !(await askDuplicates([s.title]))){ toast('That chart is already in your library. Nothing was changed.'); return false; }
-    return await commitNewVersion(s, {buf, pages, hash}, old);
+    return await commitNewVersion(live, {buf, pages, hash}, old);
   } finally { nvRunning = false; }
 }
 /* The one question before New version writes anything. Resolves true for New version. */
