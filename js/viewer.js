@@ -1,6 +1,7 @@
 import {$, toast, hooks} from './util.js';
 import {get, getInkPages, songById, cropOf} from './store.js';
 import {openCropper} from './crop.js';
+import {tryCapo} from './capocopy.js';
 import {awakeOpen, awakeClose, initAwake} from './awake.js';
 import {PageCache, release} from './pagecache.js';
 import {configure as configureReady, kick as kickReady, touch as touchReady, stopReady, snapKey, snapOf, snapCanvas, readyOff} from './prerender.js';
@@ -28,7 +29,7 @@ export async function openViewer(entries, qi, page = 1){
   prune([]); V.queue = entries; V.hist = [];
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
-  if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
+  if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; $('#vCapo').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
   syncHistory();                              // the song's history entry NOW, inside the tap: asking for full screen uses up the tap (js/backnav.js)
   await chartFs();                            // the installed app hides the tablet's own bar while a chart shows, before the page is sized
   if(!viewer.classList.contains('on') || V.queue !== entries) return;     // closed (or another song opened) while full screen was being asked for
@@ -384,7 +385,7 @@ const entryLabel = e => e.type === 'break' ? e.name : (songById(e.id)?.title || 
 function updateChrome(){
   const nu = $('#nextup'), songs = V.queue.filter(e => e.type === 'song');
   const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
-  $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
+  $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit; $('#vCapo').hidden = noEdit;
   if(V.brk){
     $('#vTitle').textContent = V.brk.name; $('#vSub').textContent = V.brk.placeholder ? 'Not in your Library' : 'Break';
     nu.hidden = true; return;
@@ -479,6 +480,7 @@ export function initViewer(){
   initBackNav();
   initAwake();
   $('#vCrop').onclick = () => openCropper();
+  $('#vCapo').onclick = () => { if(V.song && !V.brk && !V.bad) tryCapo(V.song.id); };
   $('#vPrev').onclick = prev;
   /* pinch to zoom on a phone; a page zoomed in is drawn again, sharper, at the zoomed size once the fingers rest */
   initZoom({stage, viewer, fit:$('#vFit'), annot:() => V.annot, sharpen:async (sh, f) => {
