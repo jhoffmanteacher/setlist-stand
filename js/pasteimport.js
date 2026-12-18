@@ -12,17 +12,26 @@
    Try a capo (js/capocopy.js, from a library row's menu) opens the same box with `from` (the song
    record): the chart's own text is in the box, the heading says "Capo: <song>", Easiest capo is pressed at once, the Version
    follows the capo until it is typed in, and Add keeps the result as a NEW song in the original's collections. The original
-   is never touched; Cancel throws the copy away. */
+   is never touched; Cancel throws the copy away.
+
+   A Chords panel lists the chords as they will be printed, each with a "Play as" box (Simplify chords fills them), js/chordpanel.js.
+   With a `target` song (Reformat, js/reformat.js) the box holds the text read from that song's own chart: the song's name
+   fields are not shown, and Save as new version makes the clean chart that song's New version (the old chart and its marks
+   move to Archived, exactly as New version does) instead of adding a song.
+   */
 import {esc, toast, modal, hooks} from './util.js';
 import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
 import {joinColls} from './collections.js';
 import {explainError} from './errors.js';
-import {askDuplicates} from './library.js';
+import {askDuplicates, saveNewVersionBytes} from './library.js';
 import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord, bestCapo} from './chordtext.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
 import {clearUndo} from './undo.js';
+import {swapRows, chordsIn} from './chordswap.js';
+import {panelHtml, chordPanel} from './chordpanel.js';
 
 export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
+const SWAPS_CLEARED = 'The key or the capo changed, so the Play as boxes were cleared.';
 const release = c => { c.width = 0; c.height = 0; };
 let open = false;
 
@@ -32,20 +41,23 @@ const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<opti
 /* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
 const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
 
-/* openPaste({text, title, note, song, artist, version, colls, from}): text to start with, a page title to take the song and artist
-   from, a note shown above the box (a shared web address). With `from` (a song record: try a capo on its chart) song, artist
-   and version are the original's, colls are what Add puts the copy in. Resolves when the box closes (true when a song was added). */
-export function openPaste({text = '', title = '', note = '', song = '', artist = '', version = '', colls = [], from = null} = {}){
+/* openPaste({text, title, note, song, artist, version, colls, from, target}): text to start with, a page title to take the song
+   and artist from, a note shown above the box (a shared web address). With `from` (a song record: try a capo on its chart) song,
+   artist and version are the original's, colls are what Add puts the copy in. With `target` (a song record to reformat, see
+   above) Save makes the chart that song's New version. Resolves when the box closes (true when a song was added or saved). */
+export function openPaste({text = '', title = '', note = '', song = '', artist = '', version = '', colls = [], from = null, target = null} = {}){
   if(open){ toast('The Paste chords box is already open.'); return Promise.resolve(false); }
   open = true;
   const guess = nameFromTitle(title);
   return new Promise(res => {
-    const m = modal(`<h2>${from ? `Capo: ${esc(from.title)}` : 'Paste chords'}</h2>
+    const m = modal(`<h2>${target ? 'Reformat' : from ? `Capo: ${esc(from.title)}` : 'Paste chords'}</h2>
       ${note ? `<p class="warnline" role="note">${esc(note)}</p>` : ''}
-      <p class="hint">${from ? 'A copy to try capos on. Your chart stays as it is. Cancel throws the copy away; Add keeps it as a new song.' : 'Copy the chords and words from a web page, then paste them here. Chords above the words, ChordPro and [ch] markup all work.'}</p>
-      <div class="pastetop"${from ? ' hidden' : ''}><button type="button" data-clip>Paste</button><span class="hint" data-cliphint>or touch and hold in the box, then tap Paste</span></div>
+      <p class="hint">${target ? 'Check the text, then save: this becomes the song’s chart and the current chart and its marks move to Archived.'
+        : from ? 'A copy to try capos on. Your chart stays as it is. Cancel throws the copy away; Add keeps it as a new song.'
+        : 'Copy the chords and words from a web page, then paste them here. Chords above the words, ChordPro and [ch] markup all work.'}</p>
+      <div class="pastetop"${from || target ? ' hidden' : ''}><button type="button" data-clip>Paste</button><span class="hint" data-cliphint>or touch and hold in the box, then tap Paste</span></div>
       <textarea class="pastetext" data-text rows="9" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Chords and words" placeholder="[Verse]&#10;G              D&#10;Today is gonna be the day"></textarea>
-      <div class="pastenames">
+      <div class="pastenames"${target ? ' hidden' : ''}>
         <label class="fld"><span>Song</span><input type="text" maxlength="200" data-k="song"></label>
         <label class="fld"><span>Artist</span><input type="text" maxlength="200" data-k="artist"></label>
         <label class="fld"><span>Version</span><input type="text" maxlength="200" data-k="version" placeholder="optional"></label>
@@ -57,10 +69,11 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
         <label class="pastesize"><span>Text size</span><select data-size>${sizeOptions()}</select></label>
       </div>
       <p class="hint" data-capomsg role="status"></p>
+      ${panelHtml()}
       <p class="hint" data-sum role="status"></p>
       <p class="hint warnline" role="alert" data-err hidden></p>
       <div class="pasteprev" data-prev aria-label="How the chart will look"></div>
-      <div class="btns"><button type="button" data-x>Cancel</button><button type="button" class="pri" data-ok>Add to library</button></div>`);
+      <div class="btns"><button type="button" data-x>Cancel</button><button type="button" class="pri" data-ok>${target ? 'Save as new version' : 'Add to library'}</button></div>`);
     m.classList.add('pastebox');
     const ta = m.querySelector('[data-text]'), prev = m.querySelector('[data-prev]'), sum = m.querySelector('[data-sum]');
     const err = m.querySelector('[data-err]'), keyOut = m.querySelector('[data-key]'), sizeSel = m.querySelector('[data-size]');
@@ -68,7 +81,9 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
     const field = k => m.querySelector(`[data-k="${k}"]`);
     let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '', typedVersion = false;
     ta.value = text;
-    field('song').value = from ? song : guess.song; field('artist').value = from ? artist : guess.artist;
+    if(target){ field('song').value = target.song; field('artist').value = target.artist || ''; field('version').value = target.version || ''; }   // the chart's own heading
+    else{ field('song').value = from ? song : guess.song; field('artist').value = from ? artist : guess.artist; }
+    const panel = chordPanel(m.querySelector('[data-chords]'), () => later(0));
     const clip = m.querySelector('[data-clip]');
     if(!(navigator.clipboard && navigator.clipboard.readText)){ clip.hidden = true; m.querySelector('[data-cliphint]').textContent = 'Touch and hold in the box, then tap Paste.'; }
 
@@ -79,8 +94,9 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       const t = ta.value;
       if(t.length > MAX_TEXT || t.split('\n').length > MAX_LINES){ chart = null; return 'That is too long for one chart. Paste one song at a time.'; }
       chart = readChart(t);
-      if(chart.capo !== readCapo){ readCapo = chart.capo; capo = chart.capo; capoSel.value = String(capo); capoMsg.textContent = capoSay(); }   // text that says "Capo 2" starts there
+      if(chart.capo !== readCapo){ readCapo = chart.capo; capo = chart.capo; capoSel.value = String(capo); capoMsg.textContent = capoSay(); panel.reset(SWAPS_CLEARED); }   // text that says "Capo 2" starts there
       const s = field('song'), a = field('artist');
+      if(target) return '';                                      // the song keeps its own name, artist and version
       if(chart.title && (!s.value.trim() || s.value === namedFrom)){ const n = nameFromTitle(chart.title); s.value = n.song; namedFrom = n.song; if(n.artist && !a.value.trim()) a.value = n.artist; }
       if(chart.artist && !a.value.trim()) a.value = chart.artist;
       return '';
@@ -105,8 +121,10 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       say('');
       if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
       const shift = shiftNow();
-      const rows = transposeRows(chart.rows, shift, useFlats(chart.key, shift));
+      const moved = transposeRows(chart.rows, shift, useFlats(chart.key, shift));
+      panel.show(chordsIn(moved));
       syncVersion();
+      const rows = swapRows(moved, panel.map());                  // the swaps are made on the chords as printed (after the key and the capo)
       const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
       made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, chart.capo + steps) : '', capo, rows, size:+sizeSel.value});
       made.name = n;
@@ -148,20 +166,20 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
     sizeSel.onchange = () => later(0);
     /* "Capo 3: play G shapes." (the shapes' key), or nothing at no capo */
     const capoSay = () => { const k = chart && chart.key ? moveKey(chart.key, shiftNow()) : ''; return capo ? `Capo ${capo}${k ? `: play ${k} shapes` : ''}.` : ''; };
-    capoSel.onchange = () => { capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); syncVersion(); later(0); };
+    capoSel.onchange = () => { panel.reset(SWAPS_CLEARED); capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); syncVersion(); later(0); };
     const easiest = () => {
       const r = read();
       if(r){ say(r); return; }
       if(!chart.rows.some(x => x.kind === 'chords')){ capoMsg.textContent = 'Paste a song with chords first.'; return; }
       const b = bestCapo(chart.rows, chart.key, chart.capo + steps);
-      capo = b.capo; capoSel.value = String(capo); keyOut.textContent = keyText();
+      panel.reset(SWAPS_CLEARED); capo = b.capo; capoSel.value = String(capo); keyOut.textContent = keyText();
       capoMsg.textContent = (capo ? capoSay() : 'No capo.') + (b.hard.length ? ` Still a harder shape: ${b.hard.join(', ')}.` : ' Every chord is an open shape.');
       syncVersion(); later(0);
     };
     m.querySelector('[data-bestcapo]').onclick = easiest;
     /* the key line changes at once; the pages follow when the taps stop */
-    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
-    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
+    m.querySelector('[data-up]').onclick = () => { panel.reset(SWAPS_CLEARED); steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
+    m.querySelector('[data-down]').onclick = () => { panel.reset(SWAPS_CLEARED); steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
     clip.onclick = async () => {
       try{
         const t = await navigator.clipboard.readText();
@@ -182,7 +200,7 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
         const b = await build();
         if(!b){ if(!err.textContent) say('Paste the chords and words first.'); ta.focus(); return; }
         if(!b.name.song){ say('Type the song’s name.'); field('song').focus(); return; }
-        ok = await addChart(b, from ? {colls, from} : null);
+        ok = target ? await saveNewVersionBytes(target, b.bytes, b.pages) : await addChart(b, from ? {colls, from} : null);
       }catch(e){ say(explainError(e, 'This text could not be made into a chart.')); }
       finally{ saving = false; }
       if(ok) done(true); else draw();

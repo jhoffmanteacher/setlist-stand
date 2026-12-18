@@ -15,6 +15,7 @@ import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
 import {backupNow} from './backup.js';
 import {copySong} from './copysong.js';
 import {tryCapo} from './capocopy.js';
+import {reformatSong} from './reformat.js';
 import {renderNudge} from './nudge.js';
 import {commit, once} from './saving.js';
 import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
@@ -74,6 +75,7 @@ const songItems = s => s.archived
      {id: 'copy', label: 'Copy', hint: 'A second version of this chart, marked up another way'},
      {id: 'capo', label: 'Try a capo', hint: 'A copy with the chords moved for a capo; the chart stays as it is'},
      {id: 'newversion', label: 'New version', hint: 'Use a new PDF; the old chart moves to Archived'},
+     {id: 'reformat', label: 'Reformat', hint: 'Read its words and chords into a clean chart; the old one moves to Archived'},
      {id: 'archive', label: 'Archive', hint: 'Hide it from the Library; it still plays in setlists'},
      {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}];
 const pages = s => `${esc(s.pages)} page${s.pages == 1 ? '' : 's'}`;
@@ -216,16 +218,46 @@ async function runNewVersion(file, id, s){
     if(dup && !(await askDuplicates([file.name]))){ toast('That PDF is already in your library. Nothing was changed.'); return; }
   } finally { job.close(); }
   if(!(await askNewVersion(file.name, s, !!old))) return;
+  await commitNewVersion(s, r, old);
+}
+/* The write half of New version, shared with Reformat: `r` = {buf, pages, hash} (the new PDF), `old` = the bytes the song has now
+   (null: none stored). Checks the song is still as it was read, then ONE putAll of everything newVersionOps builds, then draws
+   the Library again and says what happened. Resolves true when it was written, false when nothing was changed. */
+async function commitNewVersion(s, r, old){
+  const id = s.id;
   try{
     const {ops, copy} = await newVersionOps(s, r.buf, {pages:r.pages, hash:r.hash}, old);
     /* load() makes new records: a different one here means the song was edited or deleted while the dialogs were open
        (do not bring it back). Checked last, with no wait between it and putAll, because the reads above take time. */
     const cur = await get('songs', id);          // the stored record too: another tab's edit or delete never reaches this tab's list
-    if(songById(id) !== s || !cur || cur.deleted || cur.updated !== s.updated || cur.hash !== s.hash){ toast('That song changed in the meantime. Nothing was changed.'); return; }
+    if(songById(id) !== s || !cur || cur.deleted || cur.updated !== s.updated || cur.hash !== s.hash){ toast('That song changed in the meantime. Nothing was changed.'); return false; }
     await putAll(ops); clearUndo();
     await load(); hooks.render();
     toast((copy ? 'New version in place. The old one is in Archived.' : 'New version in place. Its marks were cleared.') + (s.crop ? ' Its crop was cleared.' : ''));
-  }catch(err){ await load(); hooks.render(); toast(explainError(err)); }
+    return true;
+  }catch(err){ await load(); hooks.render(); toast(explainError(err)); return false; }
+}
+/* Reformat's save (js/pasteimport.js): the clean chart's PDF `bytes` (a Uint8Array) with `pages` pages becomes song `s`'s New version.
+   `s` is the record Reformat read (a song edited since is refused). The same duplicate question as New version, the same write; no
+   second confirm (the box it was saved from said what Save does), and the current chart must still be readable so it can move to
+   Archived. One New version at a time. Resolves true when written, false when nothing was changed (the box then stays open). */
+export async function saveNewVersionBytes(s, bytes, pages){
+  if(nvRunning){ toast('A New version is already in progress.'); return false; }
+  nvRunning = true;
+  try{
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const hash = await sha256(buf);
+    await ensureHashes().catch(() => {});
+    /* deleted or edited elsewhere while the box was open: say so before looking for its chart (commitNewVersion checks again last) */
+    const cur = await get('songs', s.id).catch(() => null);
+    if(!cur || cur.deleted || cur.updated !== s.updated){ toast('That song changed in the meantime. Nothing was changed.'); return false; }
+    let old = null;
+    try{ const f = await get('files', s.id); if(f) old = await f.arrayBuffer(); }
+    catch(err){ toast('Could not read the current chart, so it cannot be kept. Nothing was changed.'); return false; }
+    if(!old){ toast('The current chart could not be found, so it cannot be kept. Nothing was changed.'); return false; }
+    if(state.songs.some(x => x.hash === hash) && !(await askDuplicates([s.title]))){ toast('That chart is already in your library. Nothing was changed.'); return false; }
+    return await commitNewVersion(s, {buf, pages, hash}, old);
+  } finally { nvRunning = false; }
 }
 /* The one question before New version writes anything. Resolves true for New version. */
 function askNewVersion(name, s, keeps){
@@ -304,6 +336,7 @@ export async function onClick(b, d){
       if(act === 'copy') return copySong(id);
       if(act === 'capo') return tryCapo(id);
       if(act === 'newversion'){ newVersionOf = id; $('#newVersionFile').click(); return; }    // inside the tap that chose it: a file chooser needs that. Nothing is lost: the confirm after the pick is the check
+      if(act === 'reformat') return reformatSong(id);
       if(act === 'archive' || act === 'restore') return setArchived(id, act === 'archive');
       if(act === 'del') return deleteSong(id);
     }});

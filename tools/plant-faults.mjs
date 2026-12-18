@@ -1419,6 +1419,12 @@ const FAULTS = [
     loop: "readycheck 3", why: "Stop waits for the chart being read instead of ending at once (neither the early reject nor the task drop is done)"},
   {id: "review-nostart-reload-plain", file: "js/boot.js", find: "      try{ if(reg && reg.waiting && sw.controller){ asked = true; reg.waiting.postMessage('skip-waiting'); return; } }catch(e){ /* just reload */ }\n", replace: "",
     loop: "readycheck 8", why: "Reload on the \"did not start\" box reloads the broken version again when the fix is waiting"},
+  {id: 'reformat-save-no-archive', file: 'js/library.js', find: 'return await commitNewVersion(s, {buf, pages, hash}, old);', replace: 'return await commitNewVersion(s, {buf, pages, hash}, null);',
+    loop: 'reformat 1', why: 'Reformat saves the clean chart without keeping the old one (or its marks) in Archived'},
+  {id: 'reformat-simplify-ignored', file: 'js/pasteimport.js', find: 'const rows = swapRows(moved, panel.map());', replace: 'const rows = moved;',
+    loop: 'reformat 1', why: 'the Play as boxes and Simplify chords are filled in but the saved chart still prints the old chords'},
+  {id: 'reformat-junk-kept', file: 'js/reformat.js', find: 'const fixed = fixChartText(text);', replace: 'const fixed = {text, fixed: 0};',
+    loop: 'reformat 1', why: 'a web page\'s junk lines and a scan\'s misread chord names stay in the text that is saved'},
   /* left out on purpose: "paint() without its null-mark check" (js/ink.js) cannot be reached: upgradeInk() drops a mark that is not an object before any page is drawn (an equivalent mutant) */
 ];
 

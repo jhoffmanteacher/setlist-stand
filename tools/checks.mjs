@@ -41,7 +41,7 @@ const CSP_META = /<meta\b[^>]*?(?<![\w-])http-equiv\s*=\s*(["']?)content-securit
 
 // Google client secret markers, built from pieces so this file does not flag itself.
 const SECRET_MARKS = ['client' + '_secret', 'GOCSPX' + '-'];
-const BINARY_EXT = new Set(['.png', '.pdf', '.zip', '.ttf', '.ico', '.msb', '.woff', '.woff2']);
+const BINARY_EXT = new Set(['.png', '.pdf', '.zip', '.gz', '.wasm', '.ttf', '.ico', '.msb', '.woff', '.woff2']);
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const SKIP_DIRS = new Set(['node_modules', '.git']);           // at any depth
 const SKIP_ROOT_DIRS = new Set(['vendor', 'Claude outputs']);  // at the repo root only

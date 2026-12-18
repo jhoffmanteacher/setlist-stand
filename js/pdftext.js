@@ -1,0 +1,233 @@
+/* Read a chord chart PDF's words and chords as text (Reformat): chords stay over the letters they belong to, so the text can go
+   straight into Paste chords. Only the PDF's text layer is read (pdf.js getTextContent): nothing is drawn, stored or changed.
+   A scan has no text layer; js/ocr.js reads the picture instead and gives its words to itemsToText below.
+
+   pdfText(bytes, {drop}) -> {text, pages, chars}. chars is the number of letters, digits and marks found: a few of them (under 20)
+   means the PDF is a picture. Throws when pdf.js cannot open the file. This is the ONE reader of a chart's typed text (Reformat and
+   Try a capo both use it). drop = [song, artist] says what the chart's own heading prints again (see itemsToText).
+   itemsToText(pages, {title, drop}) -> text. pages = one list per page of pieces of text {s, x, y, w, fs}: the string, its left edge, its
+   baseline (y GROWS UP the page, as in a PDF), its width and its text height, all in one unit within a page. What it does:
+   - pieces on one baseline make a line; each piece is spread out one character at a time, using the width of a typical letter on
+     the page, so words and gaps come out in the columns they were drawn in;
+   - the left margin of the page is column 0; a gap bigger than 1.6 line steps becomes a blank line;
+   - a line of chords (js/chordtext.js isChordLine, after js/chordfix.js has repaired a scan's misread names) with a line of words
+     right under it: each chord is moved to the column of the letter that was under it on the page, and the two lines are kept
+     together;
+   - on page 1 the biggest text near the top, when it is clearly bigger than the rest, is the title and goes first (not for
+     OCR words: itemsToText(pages, {title:false}));
+   - on page 1 the "Key: X", "Key: X · Capo N" and "Capo N" pieces that js/chordpdf.js prints beside its title become the lines
+     "Key: X" and "Capo N" at the top, so js/chordtext.js readChart finds the key and the capo (with title:false they stay as read);
+   - with drop = [song, artist] (the song's own name and artist, which the chart's heading prints again): the title is left out
+     when it says the song (also "Song (Version)", "Song - Artist", "Song by Artist"), as are the lines that say only the song or
+     the artist ("by Artist" too) and "N / M" page feet. Without drop nothing is left out. */
+
+import {} from './util.js';                          // installs the pdf.js stand-in (no eval) before any PDF opens
+import {isChordLine} from './chordtext.js';
+import {repairChordLine, isJunkLine} from './chordfix.js';
+
+export const PDF_TEXT_LIMITS = {maxItems:60000, maxPages:40};
+
+const median = a => { if(!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+const isChordish = t => isChordLine(t) || repairChordLine(t) !== null;
+
+/* ---------- what is a line of words ---------- */
+const SEC_WORDS = 'intro|verse|pre-?chorus|chorus|post-?chorus|bridge|outro|interlude|guitar solo|solo|refrain|instrumental|coda|tag|hook|ending|riff|breakdown|break';
+const SEC_ALONE = new RegExp(`^\\s*(?:${SEC_WORDS})(?:\\s*\\d+)?\\s*:?\\s*(?:\\(.{0,20}\\))?\\s*$`, 'i');
+const SEC_CHORDS = new RegExp(`^\\s*(?:${SEC_WORDS})(?:\\s*\\d+)?\\s*:\\s*(.+)$`, 'i');
+const KEY_PIECE = /^Key:\s*([A-G](?:#|b|♯|♭)?m?)(?:\s*[·•]\s*Capo\s*(\d{1,2}))?$/;
+const CAPO_PIECE = /^Capo\s*(\d{1,2})$/;
+const CAPO = /^\s*(?:no\s+)?capo\b/i;
+function isTabLine(s){
+  const t = s.trim();
+  if(t.length < 6) return false;
+  const dashes = (t.match(/-/g) || []).length;
+  return dashes >= 4 && dashes / t.length > 0.3 && /^[A-Ga-g]?[#b]?\s*[|:]?[-0-9|hpbrsxX/\\~()^.*\s=<>]+$/.test(t);
+}
+/* Words that a chord line may sit over: not chords, a section name, a tab, a capo note or junk. */
+function isLyricish(line){
+  if(!line || !line.trim()) return false;
+  if(isChordish(line) || isTabLine(line) || CAPO.test(line) || isJunkLine(line)) return false;
+  if(/^\s*\[[^\]]{1,40}\]/.test(line) || SEC_ALONE.test(line)) return false;
+  const m = SEC_CHORDS.exec(line);
+  return !(m && isChordish(m[1]));
+}
+
+/* ---------- pieces -> lines ---------- */
+/* The pieces of one page as lines, top to bottom, each with its pieces left to right. */
+function groupLines(items){
+  const its = items.filter(it => it && typeof it.s === 'string' && it.s.length && Number.isFinite(it.x) && Number.isFinite(it.y))
+    .map(it => ({s:it.s, x:it.x, y:it.y, w:Number.isFinite(it.w) && it.w > 0 ? it.w : 0, fs:Number.isFinite(it.fs) && it.fs > 0 ? it.fs : 10}));
+  its.sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const lines = [];
+  for(const it of its){
+    const L = lines[lines.length - 1];
+    if(L && Math.abs(L.y - it.y) <= Math.max(1.5, Math.min(L.fs, it.fs) * 0.4)){ L.items.push(it); L.fs = Math.max(L.fs, it.fs); }
+    else lines.push({y:it.y, fs:it.fs, items:[it]});
+  }
+  return lines;
+}
+
+/* One line as text with one x position per character (xs), so a chord's column can be matched to a letter of the words under it. */
+function buildLine(L, cw){
+  let text = '', end = null;
+  const xs = [];
+  for(const it of L.items){
+    if(/^\s+$/.test(it.s)){                                      // pdf.js often folds a run of spaces into one wide space piece
+      let ns = Math.max(1, Math.round((it.w > 0 ? it.w : cw) / cw));
+      if(end !== null && it.x - end > cw * 0.35) ns += Math.round((it.x - end) / cw);
+      for(let q = 0; q < ns; q++){ text += ' '; xs.push(it.x + q * ((it.w > 0 ? it.w : cw) / ns)); }
+      end = it.x + (it.w > 0 ? it.w : cw);
+      continue;
+    }
+    if(end !== null){
+      const gap = it.x - end;
+      if(gap > cw * 0.35){
+        const n = Math.max(1, Math.round(gap / cw));
+        for(let k = 0; k < n; k++){ text += ' '; xs.push(end + k * (gap / n)); }
+      }
+    }
+    let per = it.s.length ? it.w / it.s.length : cw;
+    if(!(per > 0)) per = cw;
+    for(let j = 0; j < it.s.length; j++){ text += it.s[j]; xs.push(it.x + j * per); }
+    end = it.x + (it.w > 0 ? it.w : it.s.length * per);
+  }
+  L.text = text.replace(/\s+$/, '');
+  L.xs = xs.slice(0, L.text.length);
+  L.x0 = L.items[0].x;
+}
+
+/* A page's lines made ready: text, left padding in columns, a blank line before a big gap, the title moved first on page 1. */
+function pageLines(items, first, head){
+  const lines = groupLines(items);
+  if(first && head){                                             // the Key and Capo pieces beside the title become lines of their own
+    for(const L of lines.slice(0, 3)){
+      L.items = L.items.filter(it => {
+        const t = it.s.trim(), k = KEY_PIECE.exec(t), c = CAPO_PIECE.exec(t);
+        if(k){ head.push('Key: ' + k[1]); if(k[2]) head.push('Capo ' + k[2]); return false; }
+        if(c){ head.push('Capo ' + c[1]); return false; }
+        return true;
+      });
+      L.fs = Math.max(0, ...L.items.map(it => it.fs));
+    }
+    for(let i = lines.length - 1; i >= 0; i--) if(!lines[i].items.length) lines.splice(i, 1);
+  }
+  const cws = [];
+  for(const L of lines){
+    L.items.sort((a, b) => a.x - b.x);
+    for(const it of L.items) if(it.w > 0 && it.s.length >= 2) cws.push(it.w / it.s.length);
+  }
+  const cw = median(cws) || 6;
+  for(const L of lines) buildLine(L, cw);
+  const body = lines.filter(L => L.text.trim()).map(L => L.x0);
+  const minX = body.length ? Math.min(...body) : 0;
+  const pitch = median(lines.slice(1).map((L, i) => lines[i].y - L.y).filter(d => d > 0)) || 12;
+  lines.forEach((L, i) => {
+    L.pad = Math.max(0, Math.round((L.x0 - minX) / cw));
+    L.cw = cw; L.minX = minX;
+    L.blankBefore = i > 0 && (lines[i - 1].y - L.y) > pitch * 1.6;
+  });
+  if(first && lines.length){
+    const med = median(lines.map(L => L.fs));
+    let big = null;
+    for(const L of lines.slice(0, 8)) if(L.fs >= med * 1.3 && (!big || L.fs > big.fs)) big = L;
+    if(big){ lines.splice(lines.indexOf(big), 1); lines.unshift(big); big.pad = 0; big.blankBefore = false; big.isTitle = true; }
+  }
+  return lines;
+}
+
+/* ---------- lines -> text ---------- */
+function serialize(all){
+  const out = [];
+  for(let i = 0; i < all.length; i++){
+    const L = all[i];
+    if(L.pageBreak) continue;
+    if(L.blankBefore) out.push('');
+    const N = all[i + 1];
+    if(!L.isTitle && N && !N.pageBreak && !N.blankBefore && isChordish(L.text) && isLyricish(N.text)){
+      const lyr = ' '.repeat(N.pad) + N.text.replace(/^\s+/, '');
+      const lead0 = N.text.length - N.text.replace(/^\s+/, '').length;
+      let lxs = [];                                              // the x of every column of the words line
+      for(let a = 0; a < N.pad; a++) lxs.push(N.minX + a * N.cw);
+      lxs = lxs.concat(N.xs.slice(lead0));
+      const lastX = lxs.length ? lxs[lxs.length - 1] : N.minX;
+      let s = '';
+      for(const m of L.text.matchAll(/\S+/g)){
+        const x = L.xs[m.index];
+        let col = lxs.findIndex(v => v >= x - N.cw * 0.45);      // the first letter at or just left of the chord's start
+        if(col < 0) col = lyr.length + Math.max(0, Math.round((x - lastX - N.cw) / N.cw));
+        if(s.length && col < s.length + 1) col = s.length + 1;   // never touching the chord before it
+        s = s.padEnd(col) + m[0];
+      }
+      out.push(s, lyr);
+      i++;
+      continue;
+    }
+    out.push(' '.repeat(L.pad) + L.text.replace(/^\s+/, ''));
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n';   // not trim(): a first line may start with spaces
+}
+
+/* Lines the chart's own heading prints again, when drop = [song, artist] is given. */
+const flat = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function dropLines(all, drop){
+  const song = flat(drop[0]), artist = flat(drop[1]);
+  const same = t => flat(t) && drop.some(d => flat(d) === flat(t));
+  const titleOk = t => {                                         // "Song", "Song (Version)", "Song Artist", "Song by Artist"
+    const f = flat(t.replace(/\s*\([^)]*\)\s*$/, ''));
+    return !!song && [song, song + artist, song + 'by' + artist].includes(f);
+  };
+  const out = [];
+  let carry = false;                                             // a dropped line's blank line before moves to the line after it
+  for(const L of all){                                           // the title is the big first line, or just the first line (a scan)
+    const t = L.pageBreak ? '' : L.text.trim();
+    const gone = !L.pageBreak && (L.isTitle || L === all[0] ? titleOk(t) : /^\d+\s*\/\s*\d+$/.test(t) || same(t) || (!!artist && flat(t) === 'by' + artist));
+    if(gone){ carry = carry || !!L.blankBefore; continue; }
+    if(carry && !L.pageBreak){ L.blankBefore = true; carry = false; }
+    out.push(L);
+  }
+  return out;
+}
+
+/* opts.title false: no title is moved first (OCR word heights vary too much for "clearly bigger" to mean a title).
+   opts.drop: [song, artist], see the top of the file. */
+export function itemsToText(pages, {title = true, drop = null} = {}){
+  let all = [];
+  const head = [];
+  (pages || []).forEach((items, p) => {
+    all.push(...pageLines(Array.isArray(items) ? items : [], title && p === 0, title ? head : null));
+    if(p < pages.length - 1) all.push({pageBreak:true});
+  });
+  if(Array.isArray(drop)) all = dropLines(all, drop);
+  const body = serialize(all);
+  const text = head.length ? head.join('\n') + '\n\n' + (body.trim() ? body : '') : body;
+  return text.trim() ? text : '';
+}
+
+/* ---------- reading the PDF with pdf.js ---------- */
+export async function pdfText(bytes, {drop = null} = {}){
+  const task = pdfjsLib.getDocument({data:new Uint8Array(bytes.slice(0))});     // a copy: pdf.js takes its bytes away from the caller
+  try{
+    const doc = await task.promise;
+    if(doc.numPages > PDF_TEXT_LIMITS.maxPages) throw new Error('This PDF has too many pages to read.');
+    const pages = [];
+    let count = 0, chars = 0;
+    for(let n = 1; n <= doc.numPages; n++){
+      const page = await doc.getPage(n), vp = page.getViewport({scale:1});
+      const tc = await page.getTextContent();
+      const items = [];
+      for(const it of tc.items){
+        if(typeof it.str !== 'string' || !it.str.length || !Array.isArray(it.transform)) continue;
+        if(++count > PDF_TEXT_LIMITS.maxItems) throw new Error('This PDF has too much text to read.');
+        const m = pdfjsLib.Util.transform(vp.transform, it.transform);          // y down the page, the page's rotation applied
+        if(Math.abs(m[1]) > Math.abs(m[0]) * 0.1) continue;                    // turned text (a stamp, a margin note)
+        chars += it.str.replace(/\s/g, '').length;
+        items.push({s:it.str, x:m[4], y:vp.height - m[5], w:Math.abs(it.width * vp.scale), fs:Math.hypot(m[2], m[3]) || 10});
+      }
+      pages.push(items);
+      page.cleanup();
+    }
+    return {text:itemsToText(pages, {drop}), pages:doc.numPages, chars};
+  }finally{
+    task.destroy();
+  }
+}

@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-18-7';
+const VERSION = '2026-12-18-8';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -31,7 +31,6 @@ const PRECACHE = [
   'css/app.css',
   'js/util.js',
   'js/autocrop.js',
-  'js/chartread.js',
   'js/capocopy.js',
   'js/device.js',
   'js/desktopmode.js',
@@ -96,6 +95,12 @@ const PRECACHE = [
   'js/boot.js',
   'js/chordtext.js',
   'js/chordpdf.js',
+  'js/chordfix.js',
+  'js/pdftext.js',
+  'js/ocr.js',
+  'js/chordswap.js',
+  'js/chordpanel.js',
+  'js/reformat.js',
   'js/pasteimport.js',
   'js/sharein.js',
   'js/importhelp.js',
@@ -104,6 +109,13 @@ const PRECACHE = [
   'vendor/pdf.worker.min.js',
   'vendor/pdf-lib.min.js',
   'vendor/jszip.min.js',
+  'vendor/tesseract/tesseract.min.js',
+  'vendor/tesseract/worker.min.js',
+  'vendor/tesseract/tesseract-core-lstm.js',
+  'vendor/tesseract/tesseract-core-lstm.wasm',
+  'vendor/tesseract/tesseract-core-simd-lstm.js',
+  'vendor/tesseract/tesseract-core-simd-lstm.wasm',
+  'vendor/tesseract/eng.traineddata.gz',
   'vendor/fonts/barlow-400.ttf',
   'vendor/fonts/barlow-500.ttf',
   'vendor/fonts/barlow-600.ttf',
@@ -120,7 +132,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': '85417fe6077315673095575cf27c8e3dff208d4572df6e35d5c4016f9ca92b38',
-  'css/app.css': '6e89aeaccff411319863443b443dfd4791b2c45d01f405fe7a8369067776aced',
+  'css/app.css': '80c977f708611c77fabf9f03effd130201f893a33611dcc10e7ed4631ae70533',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -132,11 +144,13 @@ const HASHES = {
   'js/backnav.js': 'd39acc3113a466b40a2ddbd4174b62e7ffc3233bd79db8bf4aadfccc2f754d41',
   'js/backup.js': '5cc2a32ba460038b81957c35e4c9149df243171f1ce4a95d819f02c491587604',
   'js/boot.js': 'e41f709777a3ebae56f696518c4888fa0df1375d0832d2aed75384fd3e35f1e1',
-  'js/capocopy.js': 'fb543ddaa7eff5bbcead03590861d47f3bf6f54ceadf02142320bd64f78f184e',
+  'js/capocopy.js': 'd76da872b3a4bd221c8bca6541b10495f86c91a4c09606a4806434f11abf7f02',
   'js/chartfile.js': 'cf4161021caf3b43a9812c65482f0aeb0747215abee0209bb44df85da5277e6b',
-  'js/chartread.js': '282d972392fc18104a51b54b05bd5e586d687baccde481bf1342f7b781a5974a',
   'js/chartupdate.js': 'c338403d5ff00ac5e8c5d2ebcf86f28b5a673164c7966578b1d80062ef984476',
+  'js/chordfix.js': '7a1d501c15f19df8f945453f7f7826eae4e59c38655e9835713c399fd8e8c854',
+  'js/chordpanel.js': '930f4be3861b9419db7dae7c6585ed3dba53598df960ac2aa51ff45e443ba076',
   'js/chordpdf.js': '0b32865bc56b848d133063d7c5ade7a4e0456944a1e8b67462410cf962cb42ac',
+  'js/chordswap.js': 'b9a15e76bf47628ba6cc4505790a9cdb2f2641b140c305bceea5d9f7dcf3e3c3',
   'js/chordtext.js': 'c8fab59a105472d8c4e91119686cb988c9aad689b22e5a88a0381ffe3b8f0e31',
   'js/collections.js': 'a298e660979c2ff4f4ef26871110d76514c18e7343741880f7cb4cd648a1d34e',
   'js/copysong.js': '5783e04aa3bd130acd64c6ec1529358cc9ff43432c87b65e49cd37064395828f',
@@ -156,18 +170,21 @@ const HASHES = {
   'js/importhelp.js': 'feab1b73d77183bd6965734d712f10ed380fb16bd6f828652effe105370c600d',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
-  'js/library.js': '85b24763ebed57a27c11f41a9969ba0e0eecb0710699ac359ce612882c51b14a',
+  'js/library.js': 'a0db3cca1e3a9f523da71a6f05201b0eeb7d9204bcd51dd8b51038c7142518b1',
   'js/libsort.js': '89bc6f740abec2ce2ad48db226403d62b9308c589c306ee43701945762ceabe5',
   'js/main.js': 'd96dbff884735a22e5d81762e5a75b7c182e9febf097c12778a5de6d4ae8318b',
   'js/menubox.js': '5305d845fda8119a31724224241ec3ead8d37ad5817828bb7f0ef5e180e62cc5',
   'js/names.js': '1913f3a67efaace7a8b7502b404b652469883b12060d823df405be87ce0e11bd',
   'js/newversion.js': '75187c37c570b3e9d2218920a77481d9caad8c5e47d91136ae54c35cb109daac',
   'js/nudge.js': 'b95c86ec9f0479ff73c287f5cbc95a371e6dd6846e71ced0089c8425e30d88b9',
+  'js/ocr.js': '2c3bb85af0a08501a2ce8250b888b7469f99ec055b187e6ba98edda73d395e6b',
   'js/pagecache.js': 'd8ca855e0fef91f0c943ca50402fcbbe6f53e1505df5d4749f351ba36582f8fd',
-  'js/pasteimport.js': '57dd9011a9a759c0ff821715483672df42b9385a4de332e30b12db24c8261f27',
+  'js/pasteimport.js': 'e995ba2fec1af7b3bd25abfffd941ebba628cf4b7ce74df7ea563484a2cde8d4',
+  'js/pdftext.js': '83074bef1aab35af4bc3a28b4beb875cec664c9aa6f5fef0ec9c66cdab297900',
   'js/prerender.js': 'f28d47f2eab8115f585b9f892d9bfc3bd1ac7ffa3b0f7d93c5ca11fee71e4651',
   'js/print.js': 'b27b90e8eb235ab3f93f483cbf3cb02d00250ce96b51f22ec593783c39a0a42b',
   'js/readycheck.js': '90954a0a92b5a228cdf2a3fe546c4c004e65bcb24942cf47f956b2d1817042e3',
+  'js/reformat.js': 'f1c3f3dbf21a2a2a56951fd9025df90b34159ab645e4ae63ab089d0ac048dbdf',
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
@@ -207,16 +224,25 @@ const HASHES = {
   'vendor/pdf-lib.min.js': '0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f',
   'vendor/pdf.min.js': '5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946',
   'vendor/pdf.worker.min.js': 'feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b',
+  'vendor/tesseract/eng.traineddata.gz': '45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91',
+  'vendor/tesseract/tesseract-core-lstm.js': '48a3ee8e00924cb8c7f0cc0d099b1318fea120af56b3ee8fb3a70dd2311806c2',
+  'vendor/tesseract/tesseract-core-lstm.wasm': '220e2e87551edccb85519796a170469f8ab2a8055216789e3b8b1ada18b7bc2b',
+  'vendor/tesseract/tesseract-core-simd-lstm.js': 'be3504705d7111d1d1f3f7f9dff326c26d334031ede36e31c4d3cf883027e982',
+  'vendor/tesseract/tesseract-core-simd-lstm.wasm': '187d76742dfc0d8929f0b49a619f145bb6370730776c7bd0d3e20c6b2098808d',
+  'vendor/tesseract/tesseract.min.js': '9a4661785817fa85e73085494f15a90273783d55a6cced31815b76ab5713b074',
+  'vendor/tesseract/worker.min.js': '16720b5be911600547e1c61ba781e9e9c387566cabc2983aab0a88cd7f0b678d',
 };
 
 /* The Content-Type this worker answers with, by file extension. Never copied from a stored entry: a stored entry can carry
    any header (a Refresh, a wrong type) with correct bytes. tools/checks.mjs fails when a PRECACHE extension has no line here. */
 const TYPES = {
   css: 'text/css; charset=utf-8',
+  gz: 'application/gzip',
   html: 'text/html; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   png: 'image/png',
   ttf: 'font/ttf',
+  wasm: 'application/wasm',
   webmanifest: 'application/manifest+json',
 };
 

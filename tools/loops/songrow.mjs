@@ -1,7 +1,7 @@
 /* The Library's song rows have ONE button, ⋯ (data-songmenu="<song id>"), that opens a menu box (Jonathan, 2026-11-23). These
    helpers are what the loops and the smoke test use where they used to tap a row's own Edit / Copy / Archive / New version /
    Delete / Restore button. Pure Playwright, no app knowledge beyond the data keys; shared by tools/smoke.mjs and tools/loops/*.
-   Actions: 'edit' | 'copy' | 'newversion' | 'archive' | 'restore' | 'del'. 'del' only chooses the menu item: the app then asks
+   Actions: 'edit' | 'copy' | 'newversion' | 'reformat' | 'archive' | 'restore' | 'del'. 'del' only chooses the menu item: the app then asks
    "Delete <title>?" (a modal with Cancel and Delete); songDelete() answers it. */
 
 /* The menu box for a song, opened (or already open). */

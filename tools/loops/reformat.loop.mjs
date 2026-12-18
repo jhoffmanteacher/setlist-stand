@@ -1,0 +1,513 @@
+/*
+ * Reformat (the song menu's Reformat item: js/reformat.js, js/pdftext.js, js/ocr.js, js/chordfix.js, js/chordswap.js,
+ * js/chordpanel.js, js/pasteimport.js with a `target`, saveNewVersionBytes() in js/library.js).
+ *
+ * Every PDF is made here at run time with pdf-lib (no binary fixtures, no music): a typed chart in Courier whose chords sit over
+ * hand-picked letters, and a PICTURE chart (a canvas drawn in the page, as a PNG, in a PDF with no text layer at all).
+ * Closed loops: what the screen put in the box is read back and compared with a text written by hand; what Save stored is read
+ * from IndexedDB (every record, the SHA-256 of every PDF) and the stored PDF is read again with pdf.js; all of it again after a
+ * reload and after Back up -> wipe -> Restore.
+ *
+ *  reformat 1  a typed chart: junk lines gone, a misread "Cc" fixed (with the note), every chord over the letter it was over,
+ *              Simplify chords, Save as new version = ONE write; same id, setlist still plays it, ONE archived copy with the
+ *              ORIGINAL bytes and its marks; the stored PDF holds the simplified chart and the title once; reload; backup round trip
+ *  reformat 2  Cancel and Escape (box, with and without an edit) change nothing: every store is identical, nothing written
+ *  reformat 3  a picture chart: asked first (Cancel and Escape change nothing), "Reading page" box with Cancel (nothing changed, the
+ *              app goes on working), then read: the words and most chords are in the box; Save keeps the original in Archived;
+ *              a 13-page picture is refused plainly with nothing changed
+ *  reformat 4  a song edited or deleted while the box is open (this tab or another) is not written over: nothing written, said so
+ * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, PDFLib, PDFDocument} from './harness.mjs';
+import {songAct, songDelete} from './songrow.mjs';
+
+const {StandardFonts} = PDFLib;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const clearToast = page => page.evaluate(() => { document.querySelector('#toast').textContent = ''; });
+async function waitToast(page, re, ms = 20000){
+  await page.waitForFunction(src => new RegExp(src).test(document.querySelector('#toast').textContent), re.source, {timeout: ms})
+    .catch(async () => { throw new Error(`toast ${re} did not show; toast is "${await page.locator('#toast').textContent()}"`); });
+  return page.locator('#toast').textContent();
+}
+const expectSame = (a, b, what) => { const d = diff(a, b, '', [], 20); assert(!d.length, `${what}: ${d.length} difference(s):\n    ` + d.join('\n    ')); };
+const noModal = (page, ms = 8000) => page.waitForFunction(() => !document.querySelector('.modal'), null, {timeout: ms});
+const inStore = (page, fn, arg) => page.evaluate(`(async () => {
+  const S = await import(new URL('js/store.js', location.href).href);
+  return (${fn.toString()})(S, ${JSON.stringify(arg === undefined ? null : arg)});
+})()`);
+
+/* A session that lists every readwrite transaction (window.__tx, one "store+store" string each) so "ONE write" and "no write" can be asserted. */
+async function session(ctx){
+  const s = await ctx.session();
+  await s.context.addInitScript(() => {
+    window.__tx = [];
+    const tx = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function(names, mode, ...rest){
+      const t = tx.call(this, names, mode, ...rest);
+      if(mode === 'readwrite') window.__tx.push((typeof names === 'string' ? [names] : Array.from(names)).sort().join('+'));
+      return t;
+    };
+  });
+  await s.goto();
+  return s;
+}
+const writes = page => page.evaluate(() => window.__tx.slice());
+const resetWrites = page => page.evaluate(() => { window.__tx.length = 0; });
+
+/* ---------- the PDFs, made here ---------- */
+/* One page, Courier 12 (7.2 pt a letter), left edge x = 54. Chords sit over the letters named in the comments. */
+const LEFT = 54;
+const CHART_LINES = [
+  [740, 'Test Song', 22],                                       // the title, big
+  [715, 'Ultimate Guitar Tabs'],                                // a web page's own name: junk
+  [690, '[Verse 1]'],
+  [674, 'Cmaj7    G/B'],                                        // Cmaj7 over H, G/B over k
+  [658, 'Hello darkness my old friend'],
+  [642, 'Am7     Dsus4'],                                       // Am7 over I, Dsus4 over e
+  [626, "I've come to talk with you again"],
+  [594, '[Chorus]'],
+  [578, 'Cc      Am7'],                                         // a scan's "Cc" for C: over S; Am7 over l
+  [562, 'Silence like a cancer grows'],
+  [100, 'x32010'],                                              // the fingering of a chord: junk
+  [60, 'Page 1 of 3'],                                          // a print's footer: junk
+  [44, '12/18/26, 3:04 PM'],
+];
+async function typedChart(){
+  const doc = await PDFDocument.create(), page = doc.addPage([612, 792]), font = await doc.embedFont(StandardFonts.Courier);
+  for(const [y, text, size = 12] of CHART_LINES) page.drawText(text, {x: LEFT, y, size, font});
+  return Buffer.from(await doc.save());
+}
+/* What the box must hold, by hand: no title (the chart's own heading prints it), no junk, "Cc" read as C, every chord in the column it was in. */
+const WANT_BOX = ['[Verse 1]', 'Cmaj7    G/B', 'Hello darkness my old friend', 'Am7     Dsus4', "I've come to talk with you again",
+  '[Chorus]', 'C       Am7', 'Silence like a cancer grows'];
+const WANT_OVER = [['Cmaj7', 'H'], ['G/B', 'k'], ['Am7', 'I'], ['Dsus4', 'e'], ['C', 'S'], ['Am7', 'l']];
+/* After Simplify chords: Cmaj7 -> C, G/B -> G, Am7 -> Am, Dsus4 -> D (C stays). The stored page, line by line. */
+const WANT_PDF = ['[Verse 1]', 'C G', 'Hello darkness my old friend', 'Am D', "I've come to talk with you again", '[Chorus]', 'C Am', 'Silence like a cancer grows'];
+
+/* A picture chart: lines drawn on a canvas in the page, as PNG bytes. Each line: [chords as [name, index of the word it is over], words]. */
+const SCAN = [
+  [[['C', 0], ['G', 2], ['Am', 4]], 'Hello darkness my old friend'],
+  [[['F', 0], ['C', 3]], 'Because a vision softly creeping'],
+  [[['G', 0], ['Am', 2], ['F', 4]], 'Left its seeds while I was sleeping'],
+];
+async function pngOf(page, kind){
+  const b64 = await page.evaluate(([kind, SCAN]) => {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    if(kind === 'blank'){ c.width = 200; c.height = 260; x.fillStyle = '#fff'; x.fillRect(0, 0, 200, 260); x.fillStyle = '#ccc'; x.fillRect(20, 20, 160, 6); return c.toDataURL('image/png').split(',')[1]; }
+    c.width = 1275; c.height = 1650;                                  // 612 x 792 pt at 150 dpi
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.fillStyle = '#000'; x.font = 'bold 36px "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace'; x.textBaseline = 'alphabetic';
+    let y = 220;
+    for(const [chords, words] of SCAN){
+      const ws = words.split(' ');
+      for(const [name, i] of chords) x.fillText(name, 110 + x.measureText(ws.slice(0, i).join(' ') + (i ? ' ' : '')).width, y);
+      x.fillText(words, 110, y + 52);
+      y += 190;
+    }
+    return c.toDataURL('image/png').split(',')[1];
+  }, [kind, SCAN]);
+  return Buffer.from(b64, 'base64');
+}
+async function pictureChart(page, pages = 1, kind = 'chart'){
+  const doc = await PDFDocument.create(), img = await doc.embedPng(await pngOf(page, kind));
+  for(let i = 0; i < pages; i++){ const p = doc.addPage([612, 792]); p.drawImage(img, {x: 0, y: 0, width: 612, height: 792}); }
+  return Buffer.from(await doc.save());
+}
+
+/* ---------- the app ---------- */
+async function addPdfs(page, items){
+  await page.click('#tLib');
+  const n0 = await page.locator('#libList [data-open]').count();
+  await page.setInputFiles('#file', items.map(i => ({name: i.name, mimeType: 'application/pdf', buffer: i.buf})));
+  await page.waitForFunction(n => document.querySelectorAll('#libList [data-open]').length === n, n0 + items.length, {timeout: 20000});
+  const songs = Object.values(await idbAll(page, 'songs'));
+  return items.map(i => songs.find(x => x.hash === sha256(i.buf)).id);
+}
+const pen = (id, y) => ({id, t: 'pen', c: '#d62828', w: .003, p: [[.2, y], [.4, y + .01], [.6, y + .02]], updated: 100});
+
+/* Every line of the stored PDF, top to bottom, as pdf.js reads it. */
+async function storedText(page, id){
+  return page.evaluate(async id => {
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('setlist-stand'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const blob = await new Promise(ok => { const q = db.transaction('files').objectStore('files').get(id); q.onsuccess = () => ok(q.result); });
+    db.close();
+    const doc = await pdfjsLib.getDocument({data: new Uint8Array(await blob.arrayBuffer())}).promise, lines = [];
+    for(let p = 1; p <= doc.numPages; p++){
+      const tc = await (await doc.getPage(p)).getTextContent(), rows = new Map();
+      for(const it of tc.items){ if(!it.str.trim()) continue; const y = Math.round(it.transform[5]); rows.set(y, [...(rows.get(y) || []), it]); }
+      for(const y of [...rows.keys()].sort((a, b) => b - a)) lines.push(rows.get(y).sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ').replace(/\s+/g, ' ').trim());
+    }
+    doc.destroy();
+    return lines;
+  }, id);
+}
+
+/* Reformat from the song's menu. */
+async function startReformat(page, id){
+  await page.click('#tLib');
+  await clearToast(page);
+  await songAct(page, 'reformat', id);
+}
+/* The Reformat box is up and has drawn its first picture of the pages. */
+async function boxUp(page, ms = 30000){
+  await page.locator('.modal.pastebox').waitFor({timeout: ms});
+  await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 15000});
+}
+const boxText = page => page.locator('.pastebox [data-text]').inputValue();
+const nonBlank = t => t.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim());
+/* [chord, the letter of the words line under its first column] for every chord line followed by a words line */
+function chordsOver(text, known){
+  const L = text.split('\n'), out = [];
+  for(let i = 0; i + 1 < L.length; i++){
+    const toks = [...L[i].matchAll(/\S+/g)];
+    if(!toks.length || !toks.every(t => known.includes(t[0]))) continue;
+    for(const t of toks) out.push([t[0], L[i + 1][t.index] || '']);
+  }
+  return out;
+}
+const spine = async page => ({heading: await page.textContent('.modal.pastebox h2'), ok: await page.textContent('.pastebox [data-ok]'), namesHidden: await page.locator('.pastebox .pastenames').isHidden()});
+
+/* Everything a Reformat save must have changed in `after`, and nothing else; returns the archived copy's id. */
+function checkSaved(before, after, A, {days, what}){
+  const P = what + ': ';
+  const fresh = Object.keys(after.songs).filter(k => !(k in before.songs));
+  assert(fresh.length === 1, P + `${fresh.length} new song records, expected exactly one (the old chart): ` + fresh.join(', '));
+  const O = fresh[0], a0 = before.songs[A], a1 = after.songs[A], o = after.songs[O];
+  assert(!a1.deleted && !a1.archived, P + 'the song is archived or deleted');
+  for(const k of ['song', 'artist', 'version', 'title', 'colls', 'added']) assert(JSON.stringify(a1[k]) === JSON.stringify(a0[k]), P + `the song's ${k} changed: ${JSON.stringify(a0[k])} -> ${JSON.stringify(a1[k])}`);
+  assert(a1.hash === after.files[A] && a1.hash !== a0.hash, P + 'the song\'s hash is not that of its new PDF: ' + a1.hash);
+  assert(a1.updated > a0.updated, P + 'the song was not stamped newer');
+  assert(!('crop' in a1), P + 'the song kept a crop');
+  /* the old chart: archived, the ORIGINAL bytes, the details, a dated version, the live marks under its own id */
+  assert(o.archived === true && o.hash === a0.hash && after.files[O] === before.files[A] && before.files[A] === a0.hash, P + `the archived copy does not hold the original bytes (${after.files[O]} vs ${before.files[A]})`);
+  const tag = /old (\d{4}-\d\d-\d\d)$/.exec(o.version || '');
+  assert(tag && days.includes(tag[1]), P + `the archived copy's version ${JSON.stringify(o.version)}`);
+  assert(o.song === a0.song && o.artist === a0.artist && o.pages === a0.pages, P + 'the archived copy\'s details: ' + JSON.stringify(o));
+  const was = Object.keys(before.ink).filter(k => k.startsWith(A + ':'));
+  const withMarks = was.filter(k => before.ink[k].strokes.some(x => !x.deleted));
+  for(const k of was){
+    const pn = k.split(':')[1], live = before.ink[k].strokes.filter(x => !x.deleted);
+    if(live.length) expectSame(live, (after.ink[O + ':' + pn] || {}).strokes, P + `the marks moved to the archived copy, page ${pn}`);
+    const r = after.ink[k];
+    if(+pn <= a1.pages) for(const x of (r ? r.strokes : [])) assert(x.deleted === true, P + `a live mark stayed on the new chart, page ${pn}: ` + JSON.stringify(x).slice(0, 120));
+  }
+  assert(Object.keys(after.ink).filter(k => k.startsWith(O + ':')).length === withMarks.length, P + 'the archived copy has marks on other pages than the chart did');
+  /* nothing else: setlists, other songs, their PDFs and marks */
+  expectSame(before.sets, after.sets, P + 'the setlists');
+  const others = snap => ({songs: Object.fromEntries(Object.entries(snap.songs).filter(([k]) => k !== A && k !== O)), files: Object.fromEntries(Object.entries(snap.files).filter(([k]) => k !== A && k !== O)),
+    ink: Object.fromEntries(Object.entries(snap.ink).filter(([k]) => !k.startsWith(A + ':') && !k.startsWith(O + ':')))});
+  expectSame(others(before), others(after), P + 'the rest of the library');
+  return O;
+}
+
+export const loops = [
+
+/* a typed chart through the whole Reformat screen, saved; then read back every way there is */
+{name: 'reformat 1: a typed chart is read, cleaned, simplified and saved as the New version (one write, old chart in Archived)', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const original = await typedChart();
+    const [A, B] = await addPdfs(page, [{name: 'Test Song.pdf', buf: original}, {name: 'one-page.pdf', buf: fs.readFileSync(path.join(FIX, 'one-page.pdf'))}]);
+    await inStore(page, async (S, [A, B, p1, p2]) => {
+      const a = await S.get('songs', A); Object.assign(a, {song: 'Test Song', artist: 'Some Band', crop: {all: {x: .05, y: .04, w: .9, h: .92}}}); await S.saveSong(a);
+      await S.putInk(A, 1, [p1, {id: 'n1', t: 'text', x: .5, y: .3, text: 'Slowly', size: .018, c: '#1f5fd6', updated: 101}]);
+      await S.putInk(B, 1, [p2]);
+      await S.saveSet({id: 'gig', name: 'Gig', items: [{type: 'song', id: B}, {type: 'song', id: A}], created: 1});
+    }, [A, B, pen('p1', .2), pen('p2', .5)]);
+    await s.goto();
+    const before = await snapshot(page), title = 'Test Song - Some Band';
+    assert(before.songs[A].title === title && before.files[A] === sha256(original), 'set-up: ' + before.songs[A].title);
+
+    /* the box */
+    await startReformat(page, A);
+    await boxUp(page);
+    const sp = await spine(page);
+    assert(sp.heading === 'Reformat' && sp.ok === 'Save as new version' && sp.namesHidden, 'the box is not the Reformat box: ' + JSON.stringify(sp));
+    const text = await boxText(page);
+    assert(!/ultimate|page 1 of 3|12\/18\/26|x32010/i.test(text), 'a junk line is still in the box:\n' + text);
+    const lines = nonBlank(text);
+    if(lines[0] === 'Test Song') lines.shift();                // the chart's own heading prints the title; a copy at the top of the text is not wrong, a second one in the PDF is (below)
+    expectSame(WANT_BOX, lines, 'the text in the box');
+    expectSame(WANT_OVER, chordsOver(text, ['Cmaj7', 'G/B', 'Am7', 'Dsus4', 'C']), 'the letter under each chord');
+    const note = (await page.locator('.pastebox [role=note]').allTextContents()).join(' ');
+    assert(/1 chord name was misread and fixed/.test(note), 'the note about the repaired chord: ' + JSON.stringify(note));
+
+    /* Simplify chords */
+    await page.locator('.pastebox [data-chords] summary').click();
+    const names = await page.locator('.pastebox [data-chordgrid] input').evaluateAll(is => is.map(i => i.dataset.name));
+    assert(names.join() === 'Cmaj7,G/B,Am7,Dsus4,C', 'the Chords panel lists ' + names.join());
+    await page.click('.pastebox [data-simplify]');
+    const boxes = await page.locator('.pastebox [data-chordgrid] input').evaluateAll(is => Object.fromEntries(is.map(i => [i.dataset.name, i.value])));
+    expectSame({Cmaj7: 'C', 'G/B': 'G', Am7: 'Am', Dsus4: 'D', C: ''}, boxes, 'the Play as boxes after Simplify');
+    assert(await boxText(page) === text, 'Simplify changed the text in the box (it must only fill the Play as boxes)');
+
+    /* Save: ONE write */
+    await resetWrites(page);
+    const days = [today()];
+    await page.click('.pastebox [data-ok]');
+    const msg = await waitToast(page, /^New version in place/);
+    days.push(today());
+    assert(msg === 'New version in place. The old one is in Archived. Its crop was cleared.', 'toast: ' + msg);
+    await noModal(page); await sleep(300);
+    const w = await writes(page);
+    assert(w.length === 1 && w[0] === 'files+ink+songs', 'Save wrote in ' + JSON.stringify(w) + ' (expected ONE files+ink+songs transaction)');
+    const after = await snapshot(page);
+    const O = checkSaved(before, after, A, {days, what: 'after Save'});
+    /* the stored PDF, read again: the simplified chart, the title once */
+    const checkPdf = async when => {
+      const got = await storedText(page, A);
+      assert(got.slice(-WANT_PDF.length).join('\n') === WANT_PDF.join('\n'), when + ': the stored PDF reads\n    ' + got.join('\n    ') + '\n  expected the last lines to be\n    ' + WANT_PDF.join('\n    '));
+      const head = got.slice(0, got.length - WANT_PDF.length);
+      assert(got.filter(l => l.includes('Test Song')).length === 1 && head.length >= 1 && head[0].startsWith('Test Song'), when + ': the title is not there exactly once, at the top: ' + JSON.stringify(head));
+      assert(!/ultimate|page 1 of 3|12\/18\/26|x32010|Cc/i.test(got.join('\n')), when + ': junk or the misread chord is in the PDF');
+      assert(!got.some(l => /maj7|sus|\/B|Am7/.test(l)), when + ': a chord that Simplify made plain is still printed: ' + got.join(' | '));
+      return got;
+    };
+    const pdfLines = await checkPdf('after Save');
+    assert((await storedText(page, O)).join('\n').includes('Hello darkness my old friend'), 'the archived copy\'s PDF cannot be read back');
+
+    /* the setlist plays the new chart; the old copy is in Archived */
+    const play = async when => {
+      await page.click('#tSets');
+      await page.click('#view [data-set="gig"]');
+      await page.waitForSelector('#view [data-playat="1"]');
+      await page.click('#view [data-playat="1"]');
+      await page.waitForFunction(t => document.querySelector('#viewer').classList.contains('on') && document.querySelector('#vTitle').textContent === t && !!document.querySelector('#stage .ink'), title, {timeout: 8000})
+        .catch(async () => { throw new Error(when + ': the setlist does not play ' + title + '; the viewer says "' + await page.locator('#vTitle').textContent() + '"'); });
+      await page.click('#vBack');
+      await page.waitForFunction(() => !document.querySelector('#viewer').classList.contains('on'), null, {timeout: 5000});
+      await page.click('#tLib');
+      await page.locator('#showArch').setChecked(true);
+      await page.waitForSelector(`#libList [data-open="${O}"]`);
+      const row = await page.evaluate(id => document.querySelector(`#libList [data-open="${id}"] .t`).textContent, O);
+      assert(/^Test Song \(old \d{4}-\d\d-\d\d\) - Some Band$/.test(row), when + ': the Archived row is ' + row);
+      await page.locator('#showArch').setChecked(false);
+      assert(!(await page.locator(`#libList [data-open="${O}"]`).count()), when + ': the old chart shows in the Library');
+    };
+    await play('after Save');
+
+    /* reload */
+    await s.goto();
+    expectSame(after, await snapshot(page), 'the library after a reload');
+    await checkPdf('after a reload');
+    await play('after a reload');
+
+    /* Back up -> wipe -> Restore */
+    const want = await snapshot(page);
+    const {file} = await backupNow(page);
+    await page.goto(s.base + 'css/app.css');
+    await wipe(page);
+    await s.goto();
+    assert(!Object.keys((await snapshot(page)).songs).length, 'the database is not empty after the wipe');
+    await restoreZip(page, file);
+    const back = await snapshot(page);
+    expectSame(want, back, 'the library after Back up -> wipe -> Restore');
+    checkSaved(before, back, A, {days, what: 'after a backup round trip'});
+    const again = await checkPdf('after a backup round trip');
+    assert(again.join('\n') === pdfLines.join('\n'), 'the stored PDF reads differently after a backup round trip');
+    await play('after a backup round trip');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* Cancel and Escape, in the box (also after typing, after Simplify) change nothing: no write, every store identical */
+{name: 'reformat 2: Cancel and Escape in the box change nothing', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const [A] = await addPdfs(page, [{name: 'Test Song.pdf', buf: await typedChart()}]);
+    await inStore(page, async (S, [A, p1]) => { await S.putInk(A, 1, [p1]); await S.saveSet({id: 'gig', name: 'Gig', items: [{type: 'song', id: A}], created: 1}); }, [A, pen('p1', .2)]);
+    await s.goto();
+    const before = await snapshot(page);
+    for(const [how, edit] of [['cancel', false], ['escape', false], ['cancel', true], ['escape', true]]){
+      await startReformat(page, A);
+      await boxUp(page);
+      if(edit){
+        await page.locator('.pastebox [data-text]').fill((await boxText(page)) + '\nExtra words');
+        await page.locator('.pastebox [data-chords] summary').click();
+        await page.click('.pastebox [data-simplify]');
+        await page.click('.pastebox [data-up]');
+        await sleep(500);
+      }
+      await resetWrites(page);
+      if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
+      await noModal(page); await sleep(300);
+      assert(!(await writes(page)).length, `${how}${edit ? ' after editing' : ''}: something was written: ` + JSON.stringify(await writes(page)));
+      expectSame(before, await snapshot(page), `the library after ${how}${edit ? ' after editing' : ''}`);
+    }
+    /* the box can be opened again (it was closed, not left half open) */
+    await startReformat(page, A);
+    await boxUp(page);
+    await page.click('.pastebox [data-x]'); await noModal(page);
+    await s.goto();
+    expectSame(before, await snapshot(page), 'the library after a reload');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* a picture chart: the question, the waiting box, its Cancel, then the words; and a 13-page picture is refused */
+{name: 'reformat 3: a picture chart is read on the tablet; Cancel changes nothing; 13 pages are refused', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const scan = await pictureChart(page), big = await pictureChart(page, 13, 'blank');
+    const [P, Q] = await addPdfs(page, [{name: 'Scan Song.pdf', buf: scan}, {name: 'Big Scan.pdf', buf: big}]);
+    await inStore(page, async (S, [P, p1]) => { await S.putInk(P, 1, [p1]); await S.saveSet({id: 'gig', name: 'Gig', items: [{type: 'song', id: P}], created: 1}); }, [P, pen('p1', .8)]);
+    await s.goto();
+    const before = await snapshot(page);
+
+    /* the question: Cancel and Escape change nothing, and no reading starts */
+    for(const how of ['cancel', 'escape']){
+      await startReformat(page, P);
+      await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+      const q = (await page.locator('.modal .box p').first().textContent()).replace(/\s+/g, ' ');
+      assert(/is a picture/.test(q) && /gets some chords wrong/.test(q) && (await page.locator('.modal [data-ok]').textContent()) === 'Read the picture', 'the picture question: ' + q);
+      await resetWrites(page);
+      if(how === 'cancel') await page.click('.modal [data-x]'); else await page.keyboard.press('Escape');
+      await noModal(page, 3000); await sleep(300);
+      assert(!(await writes(page)).length, `${how} on the question wrote`);
+      expectSame(before, await snapshot(page), `the library after ${how} on the picture question`);
+    }
+
+    /* Read the picture, then Cancel in the waiting box: nothing changed, the app goes on */
+    await startReformat(page, P);
+    await page.click('.modal [data-ok]');
+    const line = page.locator('.modal [data-line]');
+    await line.waitFor({timeout: 5000});
+    await page.waitForFunction(() => /^Reading page 1 of 1/.test(document.querySelector('.modal [data-line]')?.textContent || ''), null, {timeout: 5000})
+      .catch(async () => { throw new Error('the progress box says "' + await line.textContent() + '"'); });
+    assert(await page.locator('.modal [data-x]').textContent() === 'Cancel', 'the waiting box has no Cancel');
+    assert(await page.evaluate(() => document.body.classList.contains('busy')), 'an update could reload the page while the picture is read (no busy mark)');
+    await sleep(1200);                                              // the reader is loading or reading now
+    await resetWrites(page);
+    await page.click('.modal [data-x]');
+    assert(await waitToast(page, /Stopped\. Nothing was changed\./, 15000) === 'Stopped. Nothing was changed.', 'toast after Cancel');
+    await noModal(page, 15000); await sleep(300);
+    assert(!(await writes(page)).length, 'Cancel while reading wrote');
+    expectSame(before, await snapshot(page), 'the library after Cancel while reading');
+    assert(!(await page.evaluate(() => document.body.classList.contains('busy'))), 'the page is still marked busy after Cancel');
+    /* the app is usable: a song opens in the viewer and goes back */
+    await page.click('#tLib');
+    await page.click(`#libList [data-open="${P}"]`);
+    await page.waitForFunction(() => document.querySelector('#viewer').classList.contains('on'), null, {timeout: 8000});
+    await page.click('#vBack');
+    await page.waitForFunction(() => !document.querySelector('#viewer').classList.contains('on'), null, {timeout: 5000});
+
+    /* read it for real */
+    await startReformat(page, P);
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 180000);
+    const text = await boxText(page), low = text.toLowerCase();
+    const words = SCAN.flatMap(([, l]) => l.split(' '));
+    const missing = words.filter(w => !new RegExp('(^|[^a-z])' + w.toLowerCase() + '([^a-z]|$)').test(low));
+    assert(missing.length <= Math.floor(words.length * 0.1), `${missing.length} of ${words.length} words are not in the box (${missing.join(', ')}); the box says:\n${text}`);
+    const pool = text.split(/\s+/).filter(Boolean), chords = SCAN.flatMap(([c]) => c.map(x => x[0]));
+    let found = 0;
+    for(const c of chords){ const i = pool.indexOf(c); if(i >= 0){ found++; pool.splice(i, 1); } }
+    assert(found >= Math.ceil(chords.length * 0.75), `only ${found} of ${chords.length} chords are in the box; the box says:\n${text}`);
+    const note = (await page.locator('.pastebox [role=note]').allTextContents()).join(' ');
+    assert(/Read from a picture, so check the words and chords\./.test(note), 'the note says ' + JSON.stringify(note));
+    const L = text.split('\n'), hello = L.findIndex(l => /hello/i.test(l));
+    assert(hello > 0 && /^\s*C\b/.test(L[hello - 1]), 'the first chord is not over "Hello": ' + JSON.stringify(L.slice(Math.max(0, hello - 1), hello + 1)));
+    console.log(`    reformat 3: read ${words.length - missing.length} of ${words.length} words and ${found} of ${chords.length} chords from the picture`);
+
+    /* Cancel and Escape in the box (picture path) change nothing */
+    for(const how of ['cancel', 'escape']){
+      if(how === 'escape'){ await startReformat(page, P); await page.click('.modal [data-ok]'); await boxUp(page, 180000); }
+      await resetWrites(page);
+      if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
+      await noModal(page); await sleep(300);
+      assert(!(await writes(page)).length, `${how} in the box of a picture chart wrote`);
+      expectSame(before, await snapshot(page), `the library after ${how} in the box of a picture chart`);
+    }
+
+    /* Save the read chart: the ORIGINAL picture PDF is kept in Archived, the new PDF has the words */
+    await startReformat(page, P);
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 180000);
+    await resetWrites(page);
+    const days = [today()];
+    await page.click('.pastebox [data-ok]');
+    await waitToast(page, /^New version in place/);
+    days.push(today());
+    await noModal(page); await sleep(300);
+    const w = await writes(page);
+    assert(w.length === 1 && w[0] === 'files+ink+songs', 'Save wrote in ' + JSON.stringify(w));
+    const after = await snapshot(page);
+    const O = checkSaved(before, after, P, {days, what: 'after saving a picture chart'});
+    assert(after.files[O] === sha256(scan), 'the archived copy is not the original picture PDF');
+    const got = (await storedText(page, P)).join(' ').toLowerCase();
+    assert(/darkness/.test(got) && /sleeping/.test(got), 'the stored PDF has no words: ' + got.slice(0, 200));
+
+    /* 13 pages: refused plainly, nothing changed */
+    const mid = await snapshot(page);
+    await startReformat(page, Q);
+    const msg = await waitToast(page, /13 pages/, 15000);
+    assert(msg === 'This chart is a picture of 13 pages. ChartShark reads up to 12 pages from a picture. Nothing was changed.', 'toast for 13 pages: ' + msg);
+    await noModal(page); await sleep(300);
+    expectSame(mid, await snapshot(page), 'the library after the 13-page refusal');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* the song is edited or deleted while the box is open: Save writes nothing and says so */
+{name: 'reformat 4: a song changed while the box is open (this tab or another) is not written', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const bufs = [];
+    for(const i of [0, 1, 2]){                                       // three different charts, so none is a duplicate of another
+      const doc = await PDFDocument.create(), p = doc.addPage([612, 792]), f = await doc.embedFont(StandardFonts.Courier);
+      p.drawText('Title ' + i, {x: LEFT, y: 740, size: 22, font: f});
+      p.drawText('G       D', {x: LEFT, y: 700, size: 12, font: f}); p.drawText('Today is gonna be number ' + i, {x: LEFT, y: 684, size: 12, font: f});
+      bufs.push({name: `Chart ${i}.pdf`, buf: Buffer.from(await doc.save())});
+    }
+    const ids = await addPdfs(page, bufs);
+    await inStore(page, async (S, ids) => {
+      for(const id of ids) await S.putInk(id, 1, [{id: 'p' + id, t: 'pen', c: '#d62828', w: .003, p: [[.2, .2], [.4, .21], [.6, .22]], updated: 100}]);
+      await S.saveSet({id: 'gig', name: 'Gig', items: ids.map(id => ({type: 'song', id})), created: 1});
+    }, ids);
+    await s.goto();
+    const inOtherTab = async fn => {
+      const p2 = await s.context.newPage();
+      try{ await p2.goto(s.base + 'index.html'); await p2.waitForSelector('#libList [data-open]'); await fn(p2); }
+      finally{ await p2.close(); }
+    };
+    const meanwhile = {
+      'edited in this tab': id => inStore(page, async (S, A) => { const a = await S.get('songs', A); a.song = 'Edited Meanwhile'; await S.saveSong(a); await S.load(); }, id),
+      'edited in another tab': id => inOtherTab(async p2 => {
+        await songAct(p2, 'edit', id);
+        await p2.locator('.modal input[data-k=song]').fill('Edited Elsewhere');
+        await p2.click('.modal [data-ok]');
+        await p2.waitForFunction(id => document.querySelector(`#libList [data-open="${id}"] .t`)?.textContent.startsWith('Edited Elsewhere'), id, {timeout: 5000});
+      }),
+      'deleted in another tab': id => inOtherTab(async p2 => {
+        await songDelete(p2, id);
+        await p2.waitForFunction(id => !document.querySelector(`#libList [data-open="${id}"]`), id, {timeout: 5000});
+      }),
+    };
+    for(const [i, how] of Object.keys(meanwhile).entries()){
+      const id = ids[i];
+      await s.goto();
+      await startReformat(page, id);
+      await boxUp(page);
+      await meanwhile[how](id);
+      const then = await snapshot(page);
+      if(how === 'deleted in another tab') assert(then.songs[id].deleted === true && !then.files[id], `${how}: the song is not deleted: ` + JSON.stringify(then.songs[id]));
+      else assert(/^Edited/.test(then.songs[id].song), `${how}: the edit is not stored: ` + JSON.stringify(then.songs[id]));
+      await clearToast(page); await resetWrites(page);
+      await page.click('.pastebox [data-ok]');
+      const msg = await waitToast(page, /in the meantime|New version in place|Nothing was changed/);
+      assert(msg === 'That song changed in the meantime. Nothing was changed.', `${how} while the box was open: toast "${msg}"`);
+      await sleep(300);
+      assert(!(await writes(page)).length, `${how}: it wrote ` + JSON.stringify(await writes(page)));
+      expectSame(then, await snapshot(page), `the library after Save on a song ${how} while the box was open`);
+      assert(await page.locator('.modal.pastebox').count() === 1, `${how}: the box was closed (the text typed would be lost)`);
+      await page.click('.pastebox [data-x]'); await noModal(page);
+      expectSame(then, await snapshot(page), `the library after Cancel, ${how}`);
+    }
+    await s.goto();
+    assert(!(await page.evaluate(() => [...document.querySelectorAll('#libList li.row .s')].some(e => /Archived/.test(e.textContent)))), 'an archived copy shows after a reload');
+  } finally { await s.close(); }
+}},
+
+];

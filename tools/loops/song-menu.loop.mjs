@@ -4,7 +4,7 @@
  *  - a row holds exactly one button besides the title button, named "Actions for <title>" (the title is escaped: a title with quotes and
  *    tags cannot add an attribute or an element); the button is the same size on a short and a very long title and is centred on the row
  *  - a long title is never cut: the whole text is in the page, wraps inside the row and does not run under the ⋯ button
- *  - the menu lists Edit, Copy, New version, Archive, Delete for a live song and Restore, Delete for an archived one; Cancel and
+ *  - the menu lists Edit, Copy, New version, Reformat, Archive, Delete for a live song and Restore, Delete for an archived one (no Reformat or New version); Cancel and
  *    Escape close it and give the focus back to the ⋯ button, and change nothing
  *  - Delete is two steps: the menu item changes nothing, the confirm's Cancel (and Escape) change nothing, its Delete deletes (the song
  *    becomes a deletion marker, its PDF goes), and the focus is not left on the page body
@@ -80,7 +80,7 @@ async function loopSongMenu(ctx){
     const before = await snapshot(page);
     /* the menu: items, title, Cancel / Escape, focus back, nothing changed */
     await openSongMenu(page, shortId);
-    assert((await labelsOf(page)).join() === 'edit,addset,copy,capo,newversion,archive,del', 'live menu: ' + (await labelsOf(page)).join());
+    assert((await labelsOf(page)).join() === 'edit,addset,copy,capo,newversion,reformat,archive,del', 'live menu: ' + (await labelsOf(page)).join());
     assert((await page.textContent('.modal.menubox h2')) === 'Short - Band', 'menu title: ' + await page.textContent('.modal.menubox h2'));
     await closeMenu(page, 'cancel');
     assert((await focusOn(page)) === 'songmenu:' + shortId, 'after Cancel the focus is on ' + await focusOn(page));
