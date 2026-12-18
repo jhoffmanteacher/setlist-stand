@@ -1,9 +1,10 @@
 /* Chord chart PDF (Paste chords): the rows js/chordtext.js read, drawn as a clean chart with pdf-lib.
-   makeChartPdf({song, artist, version, key, rows, size}) -> {bytes, pages, size}. size is the text size in points, or 0
+   makeChartPdf({song, artist, version, key, capo, rows, size}) -> {bytes, pages, size}. size is the text size in points, or 0
    for "fit": the largest of 16 down to 10 that keeps the widest line on the page without wrapping (10 when none does).
 
    - A letter page, typewriter letters (Courier, built into every PDF reader, so the chords stay over the right letter);
-     chords bold and dark blue, section names bold, words plain; the title, artist and key at the top.
+     chords bold and dark blue, section names bold, words plain; the title, artist and key at the top
+     ("Key: G", "Key: G · Capo 2", or "Capo 2" alone when there is no key; the title leaves room for it).
    - A chord line and the words under it are one block: it never splits across pages, and a line too long for the page
      wraps both at the same column (at a space in the words where no chord sits across it).
    - A section name stays on the page with what follows it; "N / M" at the foot when there is more than one page.
@@ -77,7 +78,7 @@ function blocks(rows, w){
   return out;
 }
 
-export async function makeChartPdf({song = '', artist = '', version = '', key = '', rows = [], size = 0}){
+export async function makeChartPdf({song = '', artist = '', version = '', key = '', capo = 0, rows = [], size = 0}){
   const {PDFDocument, StandardFonts, rgb} = PDFLib;
   const doc = await PDFDocument.create({updateMetadata:false});
   const f = {
@@ -95,12 +96,13 @@ export async function makeChartPdf({song = '', artist = '', version = '', key = 
   newPage();
   /* the heading, on the first page only */
   /* one line always: smaller down to 12 pt, then cut with "..." (a wrapped title would run over the chart) */
-  const room = PAGE[0] - 2 * MARGIN - 90, fits = (t, s, font = f.head) => font.widthOfTextAtSize(t, s) <= room;
+  const ks = 13, kt = [key ? 'Key: ' + safe(key) : '', capo > 0 ? 'Capo ' + capo : ''].filter(Boolean).join(' · ');
+  const room = PAGE[0] - 2 * MARGIN - Math.max(90, kt ? f.head.widthOfTextAtSize(kt, ks) + 16 : 0), fits = (t, s, font = f.head) => font.widthOfTextAtSize(t, s) <= room;
   let title = safe(song + (version ? ` (${version})` : '')) || 'Untitled', hs = 22;
   while(hs > 12 && !fits(title, hs)) hs--;
   if(!fits(title, hs)){ while(title.length > 1 && !fits(title + '...', hs)) title = title.slice(0, -1); title = title.trimEnd() + '...'; }
   page.drawText(title, {x:MARGIN, y:y - hs, size:hs, font:f.head, color:colour(INK)});
-  if(key){ const k = 'Key: ' + safe(key), ks = 13; page.drawText(k, {x:PAGE[0] - MARGIN - f.head.widthOfTextAtSize(k, ks), y:y - hs, size:ks, font:f.head, color:colour(CHORD)}); }
+  if(kt) page.drawText(kt, {x:PAGE[0] - MARGIN - f.head.widthOfTextAtSize(kt, ks), y:y - hs, size:ks, font:f.head, color:colour(CHORD)});
   y -= hs + 6;
   if(artist){
     let a = safe(artist); const wide = t => f.sub.widthOfTextAtSize(t, 13) > PAGE[0] - 2 * MARGIN;

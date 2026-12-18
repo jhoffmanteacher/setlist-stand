@@ -2,8 +2,9 @@
    become a clean chart PDF, added to the library like any other PDF.
 
    The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the
-   song, artist and version, the key with - and + (transpose by semitones), the text size (Fit, or a size), and a picture
-   of the pages as they will be. Add makes the PDF (js/chordpdf.js) and saves it exactly as Add PDFs saves a file: the
+   song, artist and version, the key with - and + (transpose by semitones), the capo (None to 9) with an Easiest capo button
+   (the capo whose shapes are easiest while the song sounds the same, js/chordtext.js; the key shown is the SOUNDING key),
+   the text size (Fit, or a size), and a picture of the pages as they will be. Add makes the PDF (js/chordpdf.js) and saves it exactly as Add PDFs saves a file: the
    duplicate question when the same PDF is already in the library, then the song and its PDF in ONE putAll, in the
    collection shown (or the default). The PDF is never changed after that (it is the song's chart, marks go on top).
    Nothing is fetched from any site: the app only sees what was copied or shared to it. */
@@ -12,7 +13,7 @@ import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
 import {joinColls} from './collections.js';
 import {explainError} from './errors.js';
 import {askDuplicates} from './library.js';
-import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord} from './chordtext.js';
+import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, isChord, bestCapo} from './chordtext.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
 import {clearUndo} from './undo.js';
 
@@ -20,6 +21,7 @@ export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
 const release = c => { c.width = 0; c.height = 0; };
 let open = false;
 
+const capoOptions = () => `<option value="0">None</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}">${n}</option>`).join('')}`;
 const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
 
 /* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
@@ -44,8 +46,11 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       </div>
       <div class="pasterow">
         <span class="pastekey"><span>Key</span><button type="button" data-down aria-label="Down a semitone">−</button><output data-key aria-live="polite">–</output><button type="button" data-up aria-label="Up a semitone">+</button></span>
+        <label class="pastecapo"><span>Capo</span><select data-capo>${capoOptions()}</select></label>
+        <button type="button" data-bestcapo>Easiest capo</button>
         <label class="pastesize"><span>Text size</span><select data-size>${sizeOptions()}</select></label>
       </div>
+      <p class="hint" data-capomsg role="status"></p>
       <p class="hint" data-sum role="status"></p>
       <p class="hint warnline" role="alert" data-err hidden></p>
       <div class="pasteprev" data-prev aria-label="How the chart will look"></div>
@@ -53,8 +58,9 @@ export function openPaste({text = '', title = '', note = ''} = {}){
     m.classList.add('pastebox');
     const ta = m.querySelector('[data-text]'), prev = m.querySelector('[data-prev]'), sum = m.querySelector('[data-sum]');
     const err = m.querySelector('[data-err]'), keyOut = m.querySelector('[data-key]'), sizeSel = m.querySelector('[data-size]');
+    const capoSel = m.querySelector('[data-capo]'), capoMsg = m.querySelector('[data-capomsg]');
     const field = k => m.querySelector(`[data-k="${k}"]`);
-    let steps = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '';
+    let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '';
     ta.value = text;
     field('song').value = guess.song; field('artist').value = guess.artist;
     const clip = m.querySelector('[data-clip]');
@@ -67,14 +73,17 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       const t = ta.value;
       if(t.length > MAX_TEXT || t.split('\n').length > MAX_LINES){ chart = null; return 'That is too long for one chart. Paste one song at a time.'; }
       chart = readChart(t);
+      if(chart.capo !== readCapo){ readCapo = chart.capo; capo = chart.capo; capoSel.value = String(capo); capoMsg.textContent = capoSay(); }   // text that says "Capo 2" starts there
       const s = field('song'), a = field('artist');
       if(chart.title && (!s.value.trim() || s.value === namedFrom)){ const n = nameFromTitle(chart.title); s.value = n.song; namedFrom = n.song; if(n.artist && !a.value.trim()) a.value = n.artist; }
       if(chart.artist && !a.value.trim()) a.value = chart.artist;
       return '';
     }
+    /* how far the written chords move to be played at the chosen capo, and the key that sounds */
+    const shiftNow = () => steps + (chart ? chart.capo : 0) - capo;
     function keyText(){
       if(!chart || !chart.key) return steps ? (steps > 0 ? '+' : '−') + Math.abs(steps) : '–';
-      const to = moveKey(chart.key, steps);
+      const to = moveKey(chart.key, (chart.capo || 0) + steps);
       return steps ? `${to} (${steps > 0 ? '+' : '−'}${Math.abs(steps)})` : to;
     }
     async function build(){
@@ -83,12 +92,13 @@ export function openPaste({text = '', title = '', note = ''} = {}){
       if(r){ say(r); made = null; clearPrev(); sum.textContent = ''; return null; }
       say('');
       if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
-      const rows = transposeRows(chart.rows, steps, useFlats(chart.key, steps));
+      const shift = shiftNow();
+      const rows = transposeRows(chart.rows, shift, useFlats(chart.key, shift));
       const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
-      made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, steps) : '', rows, size:+sizeSel.value});
+      made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, chart.capo + steps) : '', capo, rows, size:+sizeSel.value});
       made.name = n;
       const chords = chart.rows.filter(x => x.kind === 'chords').length;
-      const odd = steps ? chart.rows.filter(mixed).length : 0;
+      const odd = shift ? chart.rows.filter(mixed).length : 0;
       sum.textContent = `${made.pages} ${made.pages == 1 ? 'page' : 'pages'}, ${made.size} pt.` + (chords ? '' : ' No chord lines found: it will be words only.')
         + (odd ? ` ${odd == 1 ? 'One line looks' : `${odd} lines look`} like chords mixed with words and ${odd == 1 ? 'was' : 'were'} not moved to the new key: check the pages below.` : '');
       return made;
@@ -122,9 +132,21 @@ export function openPaste({text = '', title = '', note = ''} = {}){
     ta.addEventListener('input', later);
     for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', later);
     sizeSel.onchange = () => later(0);
+    /* "Capo 3: play G shapes." (the shapes' key), or nothing at no capo */
+    const capoSay = () => { const k = chart && chart.key ? moveKey(chart.key, shiftNow()) : ''; return capo ? `Capo ${capo}${k ? `: play ${k} shapes` : ''}.` : ''; };
+    capoSel.onchange = () => { capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(0); };
+    m.querySelector('[data-bestcapo]').onclick = () => {
+      const r = read();
+      if(r){ say(r); return; }
+      if(!chart.rows.some(x => x.kind === 'chords')){ capoMsg.textContent = 'Paste a song with chords first.'; return; }
+      const b = bestCapo(chart.rows, chart.key, chart.capo + steps);
+      capo = b.capo; capoSel.value = String(capo); keyOut.textContent = keyText();
+      capoMsg.textContent = (capo ? capoSay() : 'No capo.') + (b.hard.length ? ` Still a harder shape: ${b.hard.join(', ')}.` : ' Every chord is an open shape.');
+      later(0);
+    };
     /* the key line changes at once; the pages follow when the taps stop */
-    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); later(250); };
-    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); later(250); };
+    m.querySelector('[data-up]').onclick = () => { steps = Math.min(11, steps + 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
+    m.querySelector('[data-down]').onclick = () => { steps = Math.max(-11, steps - 1); keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); later(250); };
     clip.onclick = async () => {
       try{
         const t = await navigator.clipboard.readText();
