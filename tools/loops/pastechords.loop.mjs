@@ -320,24 +320,12 @@ async function capoLoop(ctx){
     assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 5, capo 3', 'the copy\'s version reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
     await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
 
-    /* from the viewer: the Capo button is on the bar and opens the same box over the song; Escape closes the box only */
+    /* not on an open chart (Jonathan, 2026-12-18: the menu only): the viewer's bar has no Capo button */
     await sleep(500);                                             // a tap within 400 ms of the menu item's tap, near it, is a double tap's second half (js/util.js)
     await page.click(`#libList [data-open="${src.id}"]`);
     await page.waitForSelector('#viewer.on #stage .sheet canvas', {timeout: 8000});
-    assert(await page.locator('#vCapo').isVisible(), '#vCapo is not shown in the viewer');
-    await page.click('#vCapo');
-    await page.locator('.modal.pastebox').waitFor({timeout: 10000});
-    assert((await page.locator('.pastebox h2').textContent()) === 'Capo: Capo Source', 'the box from the viewer');
-    const depth = () => page.evaluate(() => history.state && history.state.ss === 'viewer' ? history.state.d : 0);
-    await page.waitForFunction(() => history.state && history.state.d === 2, null, {timeout: 3000}).catch(() => {});
-    assert(await depth() === 2, 'the box over the song has no history entry of its own (depth ' + await depth() + ')');
-    await page.keyboard.press('Escape');
-    await page.locator('.modal').waitFor({state: 'detached'});
-    assert(await page.locator('#viewer.on').count() === 1, 'Escape on the box closed the song too');
-    await page.waitForFunction(() => history.state && history.state.d === 1, null, {timeout: 3000}).catch(() => {});
-    assert(await depth() === 1, 'the box left its history entry behind (depth ' + await depth() + ')');
+    assert(!(await page.locator('#vtop button', {hasText: /^Capo$/}).count()), 'the viewer has a Capo button');
     await page.click('#vBack'); await page.waitForSelector('#viewer.on', {state: 'detached'});
-    await page.waitForFunction(() => !(history.state && history.state.ss === 'viewer'), null, {timeout: 3000});
 
     /* a chart with no typed text (a scan) is said plainly: no box, nothing written */
     const blank = await PDFDocument.create(); blank.addPage([300, 300]);

@@ -9,7 +9,7 @@
    collection shown (or the default). The PDF is never changed after that (it is the song's chart, marks go on top).
    Nothing is fetched from any site: the app only sees what was copied or shared to it.
 
-   Try a capo (js/capocopy.js, from the viewer's Capo button and a library row's menu) opens the same box with `from` (the song
+   Try a capo (js/capocopy.js, from a library row's menu) opens the same box with `from` (the song
    record): the chart's own text is in the box, the heading says "Capo: <song>", Easiest capo is pressed at once, the Version
    follows the capo until it is typed in, and Add keeps the result as a NEW song in the original's collections. The original
    is never touched; Cancel throws the copy away. */
