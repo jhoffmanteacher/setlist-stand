@@ -28,7 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, openShareMenu, PDFLib, PDFDocument} from './harness.mjs';
-import {cacheName, precachePaths, waitInstalled, missing404} from './site-copy.mjs';
+import {cacheName, precachePaths, waitInstalled, missing404, intercept, until} from './site-copy.mjs';
 import {songAct, songDelete} from './songrow.mjs';
 
 const {StandardFonts} = PDFLib;
@@ -393,10 +393,22 @@ export const loops = [
       .catch(async () => { throw new Error('the progress box says "' + await line.textContent() + '"'); });
     assert(await page.locator('.modal [data-x]').textContent() === 'Cancel', 'the waiting box has no Cancel');
     assert(await page.evaluate(() => document.body.classList.contains('busy')), 'an update could reload the page while the picture is read (no busy mark)');
-    await sleep(1200);                                              // the reader is loading or reading now
-    await resetWrites(page);
-    await page.click('.modal [data-x]');
-    assert(await waitToast(page, /Stopped\. Nothing was changed\./, 15000) === 'Stopped. Nothing was changed.', 'toast after Cancel');
+    /* Cancel must land while the reader is still busy: on a fast machine a 1-page picture is read in about a second, so a fixed
+       wait could see it finish first. The language file is taken out of the worker's cache and the server holds its request
+       unanswered: the reader is then certainly waiting when Cancel is tapped (released afterwards, the real read below gets it). */
+    const LANG = 'vendor/tesseract/eng.traineddata', heldRes = [];
+    await page.evaluate(async rel => {
+      const reg = await navigator.serviceWorker.getRegistration(); if(!reg) return;
+      for(const k of await caches.keys()) if(k.startsWith('setlist-stand-')) await (await caches.open(k)).delete(reg.scope + rel);
+    }, LANG);
+    ctx.server.hits.length = 0;
+    const release = intercept(ctx.server, (req, res, p) => { if(p !== '/' + LANG) return false; ctx.server.hits.push(p); heldRes.push(res); return true; });
+    try{
+      await until(async () => ctx.server.hits.includes('/' + LANG), 'the reader asking for its language file', 30000);
+      await resetWrites(page);
+      await page.click('.modal [data-x]');
+      assert(await waitToast(page, /Stopped\. Nothing was changed\./, 15000) === 'Stopped. Nothing was changed.', 'toast after Cancel');
+    }finally{ release(); for(const r of heldRes) try{ r.writeHead(503).end(); }catch(e){} }
     await noModal(page, 15000); await sleep(300);
     assert(!(await writes(page)).length, 'Cancel while reading wrote');
     expectSame(before, await snapshot(page), 'the library after Cancel while reading');
