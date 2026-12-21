@@ -13,7 +13,9 @@
      sits below every set heading ends the setlist: nothing under it is read. A line starting with "=" (a legend entry) is
      never a song.
    - A bracketed note with a digit in it at the end of a line is the tempo or feel, and is taken off ("Pam (116)" -> "Pam").
-     A note without a digit stays, so a version such as "Yesterday (for duo)" still matches.
+     A note without a digit stays, so a version such as "Yesterday (for duo)" still matches. So does a note with a digit that says
+     WHICH song it is (2026-12-21): a word such as Part, Vol, No, Take, Ver, Mix or Chapter, a year (1900 to 2099), or one digit
+     alone ("(Part 2)", "(1999 mix)", "(2)"). A line that is only a bracket is still never a song.
    - Without any set heading, every line is read top to bottom (left to right on one line): a single column of songs.
 
    The first half (pieceLines, layout) is plain data in, plain data out, so the loop tests it without the screen. */
@@ -39,8 +41,9 @@ function setNumber(text){
 const PAGE_NO = /^(?:page\s*\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?|\d{1,3}\s*(?:of|\/)\s*\d{1,3}|[-–—]\s*\d{1,3}\s*[-–—])$/i;
 /* A line that is only a tempo note ("(120)", "[6/8 160]"), set apart from its song name: never a song. */
 const NOTE_ONLY = /^[([][^()[\]]*\d[^()[\]]*[)\]]$/;
-/* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. */
-export const stripNote = s => s.replace(/\s*[([][^()[\]]*\d[^()[\]]*[)\]]\s*$/, '').trim() || s;
+/* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. "Song (Part 2)" stays whole. */
+const WHICH = /\b(?:parts?|pts?|take|vol|volume|no\.?\s*\d+|number\s*\d+|act|movement|mvt|version|ver|v\d+|mix|chapter|(?:19|20)\d\d)\b|^\s*\d\s*$/i;
+export const stripNote = s => s.replace(/\s*[([]([^()[\]]*\d[^()[\]]*)[)\]]\s*$/, (all, note) => WHICH.test(note) ? all : '').trim() || s;
 
 /* The pieces of one page ({str, x, y, w, size}: x and y of the baseline's start, y DOWN the page) as lines ({text, x, y, w, size}),
    top to bottom, left to right. Pieces on the same baseline join when the gap between them is under one font size, with a space

@@ -33,7 +33,8 @@ const TX_PROBE = () => {
 /* The library, by file name (title first: "Song (version) - Artist.pdf"). */
 const LIB = ['Café del Mar - Energy 52', 'Don’t Stop Believin’ - Journey', 'War Pigs - Black Sabbath', 'War Pigs (in G) - Black Sabbath',
   'Hallelujah - Leonard Cohen', 'Hallelujah - Jeff Buckley', 'Old Song - Someone', 'Yesterday - The Beatles', '99 Luftballons - Nena',
-  '1999 - Prince', 'Superstition - Stevie Wonder'];
+  '1999 - Prince', 'Superstition - Stevie Wonder',
+  'Brick Road (Part 1) - Builders', 'Night Train (Part 1) - Rails', 'Night Train (Part 2) - Rails'];
 const COPY = 'Yesterday (for duo) - The Beatles';          // made with Copy song
 const ARCHIVED = 'Old Song - Someone';
 
@@ -202,6 +203,11 @@ const CASES = [
   /* a leading The on the artist side of "Song - Artist" does not matter, as on the song side */
   {name: 'The on the artist side.txt', want: [['S', 'War Pigs - Black Sabbath']], text: 'War Pigs - The Black Sabbath\n',
     choices: {'War Pigs - The Black Sabbath': 'War Pigs - Black Sabbath'}, counts: '0 songs found, 1 to choose'},
+  /* a bracket that says WHICH song stays (2026-12-21): Part 2 is never taken for Part 1; tempo notes still go */
+  {name: 'Which part.pdf', type: 'application/pdf', setName: 'Parts Night',
+    want: [['P', 'Brick Road (Part 2)'], ['S', 'Night Train (Part 2) - Rails'], ['S', 'Night Train (Part 1) - Rails'], ['S', 'Superstition - Stevie Wonder'], ['S', 'Superstition - Stevie Wonder']],
+    pdf: () => setlistPdf([[60, 30, 'Parts Night', 18], [60, 70, 'SET 1'], [60, 100, 'Brick Road (Part 2)'], [60, 130, 'Night Train (Part 2)'],
+      [60, 160, 'Night Train (Part 1) (116)'], [60, 190, 'Superstition (92 bpm)'], [60, 220, 'Superstition (no capo, 120)']], {w: 400, h: 400})},
   {name: '<b onmouseover=x>Html</b> name.txt', want: [['S', '1999 - Prince']], setName: '<b onmouseover=x>Html</b> name', text: '1999\n'},
 ];
 const REFUSED = [

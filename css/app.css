@@ -198,7 +198,7 @@ fieldset.checks legend{padding:0;margin-bottom:4px}
 .grp button{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;border:0;background:transparent;padding:0 4px;text-align:left;font-weight:700;font-size:18px}
 .grp .chev{width:1.2em;color:var(--mute)}
 .btns{display:flex;justify-content:flex-end;gap:8px}
-#toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;max-width:calc(100% - 32px);text-align:center;bottom:24px;background:#eeeae2;color:#17181c;padding:10px 16px;border-radius:10px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;font-weight:600}
+#toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;max-width:calc(100% - 32px);text-align:center;bottom:calc(24px + var(--toastup,0px));background:#eeeae2;color:#17181c;padding:10px 16px;border-radius:10px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;font-weight:600}
 #toast.on{opacity:1}
 /* a toast with one action (Undo after a setlist Remove): the button is pressable only while the toast shows */
 #toast.act.on{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;text-align:left}
@@ -290,7 +290,7 @@ textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #cropStage{bottom:calc(64px + env(safe-area-inset-bottom))}
 @media (max-width:1099.98px){#cropStage{bottom:calc(112px + env(safe-area-inset-bottom))}}      /* the bar's title row (see #cropBar .ttl) */
 #nextup{right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}
-#toast{bottom:calc(24px + env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));max-width:calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+#toast{bottom:calc(24px + env(safe-area-inset-bottom) + var(--toastup,0px));left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));max-width:calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right))}
 #update{top:calc(12px + env(safe-area-inset-top))}
 body.playing #update,body.splitting #update,body.busy #update{display:none}   /* never offered while a song, the songbook splitter or a restore/backup box is on screen; it shows when you go Back */
 

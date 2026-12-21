@@ -414,7 +414,48 @@ async function shareLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- ♯ ♭ ♮, and the pause before the pages are drawn (2026-12-21) ---------- */
+async function signsAndPauseLoop(ctx){
+  const rows = C.readChart('B♭   F♯m  E♭\nC♮ x').rows.map(r => r.text);
+  assert(JSON.stringify(rows) === JSON.stringify(['Bb   F#m  Eb', 'Cn x']), 'readChart does not spell ♭ ♯ ♮ as b # n in the same columns: ' + JSON.stringify(rows));
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: 'B♭       F♯m\nOne ♮ two', song: 'E♭ Road', artist: 'The C♯ Band'});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page))[0], lines = await storedText(page, made.id);
+    for(const want of ['Eb Road Key: Bb', 'The C# Band', 'Bb F#m', 'One n two']) assert(lines.includes(want), `the chart lacks ${JSON.stringify(want)}; it reads:\n${lines.join('\n')}`);
+    assert(!lines.join('').includes('?'), 'a sign was printed as "?":\n' + lines.join('\n'));
+
+    /* typing quickly draws once it stops, not at every letter */
+    await openBox(page);
+    await fill(page, {text: 'G D\nHello there', song: 'Pause', artist: ''});
+    await sleep(800);
+    await page.evaluate(() => { const D = PDFLib.PDFDocument, create = D.create; window.__made = 0; D.create = function(...a){ window.__made++; return create.apply(this, a); }; });
+    for(const sel of ['[data-text]', '[data-k=song]']){
+      await page.evaluate(() => { window.__made = 0; });
+      await page.locator('.pastebox ' + sel).press('End');
+      await page.locator('.pastebox ' + sel).pressSequentially('abcdefghij', {delay: 30});
+      await sleep(900);
+      const n = await page.evaluate(() => window.__made);
+      assert(n >= 1 && n <= 2, `ten letters typed in ${sel} made the chart ${n} times`);
+    }
+    /* Add tapped inside the pause still saves what is in the box */
+    await page.locator('.pastebox [data-k=song]').fill('Quick Add');
+    await page.locator('.pastebox [data-text]').fill('G D\nlast words typed');
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const quick = (await songs(page)).find(x => x.title === 'Quick Add');
+    assert(quick && (await storedText(page, quick.id)).includes('last words typed'), 'Add within the pause did not save the current text');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'pastechords 5: ♯ ♭ ♮ are read and printed as # b n, never "?"; quick typing draws the pages once, and Add inside that pause saves the current text', run: signsAndPauseLoop},
   {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, the key beside a capo, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},

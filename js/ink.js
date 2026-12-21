@@ -1,6 +1,6 @@
 /* Pen, highlighter, eraser and text notes. Everything is stored apart from the PDF, as fractions of the FULL page,
    so marks never move when a crop changes. A canvas carries the crop it is drawn through in cv._crop. */
-import {$, esc, toast, armed, uid, modal} from './util.js';
+import {$, esc, toast, armed, disarm, uid, modal} from './util.js';
 import {explainError} from './errors.js';
 import {putInk, reconcile, liveStrokes, stamp} from './store.js';
 import {V, stage, viewer, draw, toolsFit, redrawForTools} from './viewer.js';
@@ -256,12 +256,12 @@ export function inkPointerCancel(e){
 
 export function setAnnot(on){
   if(on && isPhone()) return;                               // no Annotate on a phone (js/device.js)
-  if(!on){ inkReset(); widthMenu(false); }
+  if(!on){ inkReset(); widthMenu(false); disarm($('#tClear')); }
   V.annot = on;
   $('#tools').hidden = !on;
   $('#vAnn').setAttribute('aria-pressed', on);
   viewer.classList.toggle('annot', on);
-  if(on){ viewer.classList.remove('hide'); V.fingerHint = false; }     // the "tap Finger draws" hint is shown once per Annotate session (js/viewer.js)
+  if(on){ viewer.classList.remove('hide'); V.fingerHint = false; V.penSeen = false; }     // the "tap Finger draws" hint is shown once per Annotate session, and the stylus not yet seen in it (js/viewer.js)
   if(toolsFit()) redrawForTools();                          // the music ends above the tool bar while it shows
 }
 function markTool(){
@@ -310,21 +310,28 @@ export function initInk(){
     inkReset();
     const h = V.hist.pop();
     if(!h || h.id !== V.id || !V.doc){ V.hist = []; toast('Nothing to undo'); return; }     // never a song that is not showing
-    const back = reconcile(V.ink.get(h.pn) || [], h.before);
-    saveInk(h.id, h.pn, back); V.ink.set(h.pn, back);
-    const cv = [...stage.querySelectorAll(`.ink[data-pn="${h.pn}"]`)].find(x => x._ink === V.ink);
-    if(cv) paint(cv, back); else { V.page = h.pn; draw(); }
+    const steps = [h];                                      // one Clear page on a two-page spread is one step: its entries share `group`
+    while(h.group && V.hist.length && V.hist[V.hist.length - 1].group === h.group) steps.push(V.hist.pop());
+    let off = 0;                                            // the lowest undone page that is not on the stage
+    for(const s of steps){
+      const back = reconcile(V.ink.get(s.pn) || [], s.before);
+      saveInk(s.id, s.pn, back); V.ink.set(s.pn, back);
+      const cv = [...stage.querySelectorAll(`.ink[data-pn="${s.pn}"]`)].find(x => x._ink === V.ink);
+      if(cv) paint(cv, back); else off = Math.min(off || s.pn, s.pn);
+    }
+    if(off){ V.page = off; draw(); }
   };
   $('#tClear').onclick = e => {
     if(inkBusy()) return;
     inkReset();
     if(!armed(e.currentTarget)) return;
+    const group = uid();                                    // the pages this one Clear empties are undone together
     for(const cv of stage.querySelectorAll('.ink')){
       if(cv._ink !== V.ink) continue;       // a page of the song just left, still on screen: not the open song's
       const pn = +cv.dataset.pn, before = V.ink.get(pn) || [];
       if(!liveStrokes(before).length) continue;
       const gone = before.map(s => s.deleted ? s : {id:s.id, deleted:true, updated:stamp(s)});
-      V.hist.push({id:V.id, pn, before:before.slice()}); V.ink.set(pn, gone); saveInk(V.id, pn, gone); paint(cv, gone);
+      V.hist.push({id:V.id, pn, before:before.slice(), group}); V.ink.set(pn, gone); saveInk(V.id, pn, gone); paint(cv, gone);
     }
   };
   $('#tFinger').onclick = () => { V.finger = !V.finger; $('#tFinger').setAttribute('aria-pressed', V.finger); toast(V.finger ? 'Fingers draw; use the arrows to turn pages' : 'Only the stylus draws'); };

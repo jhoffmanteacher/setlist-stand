@@ -160,8 +160,9 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
     /* A tablet has little memory for pictures (js/pagecache.js keeps a budget): every canvas taken off is emptied at once. */
     const clearPrev = () => { prev.querySelectorAll('canvas').forEach(release); prev.textContent = ''; };
     const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(draw, ms); };
-    ta.addEventListener('input', later);
-    for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', later);
+    /* () => later(): the event itself must not arrive as the delay, which would draw at once on every letter */
+    ta.addEventListener('input', () => later());
+    for(const k of ['song', 'artist', 'version']) field(k).addEventListener('input', () => later());
     field('version').addEventListener('input', () => { typedVersion = true; });
     sizeSel.onchange = () => later(0);
     /* "Capo 3: play G shapes." (the shapes' key), or nothing at no capo */
