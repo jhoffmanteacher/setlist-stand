@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20: Capo/Transpose, now for scans too
+- **Try a capo is now called Capo/Transpose** in each song's ⋯ menu. It works as before: a copy to try a capo or a new key on, and your chart stays as it is.
+- **It now reads a chart that is only a picture** (a scan or a photo), the same way Reformat does. ChartShark asks first ("Read the picture"), then reads the words and chords from the picture on the tablet, with no internet needed. Cancel stops it.
+- It takes a little while and gets some chords wrong, so the box says to check them. Then Easiest capo is pressed as usual, and Add to library keeps the result as a new song. Your scan is never changed.
+- A scan of more than 12 pages is still refused, with nothing changed.
+- It also tidies chord-site leftovers (Ultimate Guitar lines, page numbers) from typed charts, like Reformat.
+
 ## 2026-12-18: Reformat a chart, scans included
 - **Each song's ⋯ menu has a new item, Reformat.** It reads the chart's words and chords into the Paste chords box, where you can fix anything, change the key or capo, and swap chords. Save as new version makes the clean chart the song's chart. The old chart and its marks move to Archived, like New version.
 - **Scans work too.** When a chart is only a picture, ChartShark asks, then reads the words from the picture on the tablet, with no internet needed. It takes a few seconds a page and gets some chords wrong, so check the text before you save.

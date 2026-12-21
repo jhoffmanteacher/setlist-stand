@@ -275,7 +275,7 @@ async function capoLoop(ctx){
     /* the box: its own heading, Easiest capo already pressed, the version following the capo */
     await tryIt();
     const head = await page.locator('.pastebox h2').textContent();
-    assert(head === 'Capo: Capo Source', 'the heading reads ' + head);
+    assert(head === 'Capo/Transpose: Capo Source', 'the heading reads ' + head);
     assert(await page.locator('.pastebox [data-clip]').isHidden(), 'the Paste button shows in Try a capo');
     assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'Easiest capo was not applied (capo ' + await page.locator('.pastebox [data-capo]').inputValue() + ')');
     const said = await page.locator('.pastebox [data-capomsg]').textContent();
@@ -327,7 +327,7 @@ async function capoLoop(ctx){
     assert(!(await page.locator('#vtop button', {hasText: /^Capo$/}).count()), 'the viewer has a Capo button');
     await page.click('#vBack'); await page.waitForSelector('#viewer.on', {state: 'detached'});
 
-    /* a chart with no typed text (a scan) is said plainly: no box, nothing written */
+    /* a chart with no typed text (a scan) is asked about (js/chartscan.js, as Reformat; read in reformat 8): Cancel writes nothing */
     const blank = await PDFDocument.create(); blank.addPage([300, 300]);
     await page.click('#tLib');
     await page.setInputFiles('#file', {name: 'Scan Only.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await blank.save())});
@@ -336,8 +336,11 @@ async function capoLoop(ctx){
     await sleep(500);
     await page.evaluate(() => { window.__tx.length = 0; });
     await songAct(page, 'capo', scan.id);
-    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('is a picture (a scan)'), null, {timeout: 8000});
-    assert(await page.locator('.modal').count() === 0 && !(await writes(page)).length, 'a scan opened the box or wrote something');
+    await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+    assert(await page.locator('.modal h2').first().textContent() === 'Capo/Transpose' && /is a picture/.test(await page.locator('.modal .box p').first().textContent()), 'a scan was not asked about');
+    await page.click('.modal [data-x]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 5000});
+    assert(!(await writes(page)).length, 'Cancel on the scan question wrote something');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }

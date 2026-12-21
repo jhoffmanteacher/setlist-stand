@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-18-8';
+const VERSION = '2026-12-21-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -101,6 +101,7 @@ const PRECACHE = [
   'js/chordswap.js',
   'js/chordpanel.js',
   'js/reformat.js',
+  'js/chartscan.js',
   'js/pasteimport.js',
   'js/sharein.js',
   'js/importhelp.js',
@@ -142,8 +143,9 @@ const HASHES = {
   'js/backnav.js': 'd39acc3113a466b40a2ddbd4174b62e7ffc3233bd79db8bf4aadfccc2f754d41',
   'js/backup.js': '5cc2a32ba460038b81957c35e4c9149df243171f1ce4a95d819f02c491587604',
   'js/boot.js': 'e41f709777a3ebae56f696518c4888fa0df1375d0832d2aed75384fd3e35f1e1',
-  'js/capocopy.js': 'd76da872b3a4bd221c8bca6541b10495f86c91a4c09606a4806434f11abf7f02',
+  'js/capocopy.js': '1a3e3a2f1d2545ce7f31cbc50c82ed1ecd74a537fea17f0f3aca06c83d1f6529',
   'js/chartfile.js': 'cf4161021caf3b43a9812c65482f0aeb0747215abee0209bb44df85da5277e6b',
+  'js/chartscan.js': '2004eabfc79bcbcb43949e84820d1e11abc0d6de093651f0a82183569e3a004d',
   'js/chartupdate.js': 'c338403d5ff00ac5e8c5d2ebcf86f28b5a673164c7966578b1d80062ef984476',
   'js/chordfix.js': '4d4eef9ae7e30616edd59110a76b1be3eef66edd3a86de67cd07bafa8d939a34',
   'js/chordpanel.js': '930f4be3861b9419db7dae7c6585ed3dba53598df960ac2aa51ff45e443ba076',
@@ -168,7 +170,7 @@ const HASHES = {
   'js/importhelp.js': 'feab1b73d77183bd6965734d712f10ed380fb16bd6f828652effe105370c600d',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '71e565341483039d870359e16d78cf04cd66c98d880d64b5f4c5d51d79f00af3',
-  'js/library.js': '2e23f5208d576a4d5d2fe2770081ba142507aa6ef2a0f91ea3f26b70b16b9b14',
+  'js/library.js': '5308e47f4abfd7a29f28d57e18e6eee60406f8c8fa41a578bb9c582bac9be2dc',
   'js/libsort.js': '89bc6f740abec2ce2ad48db226403d62b9308c589c306ee43701945762ceabe5',
   'js/main.js': 'd96dbff884735a22e5d81762e5a75b7c182e9febf097c12778a5de6d4ae8318b',
   'js/menubox.js': '5305d845fda8119a31724224241ec3ead8d37ad5817828bb7f0ef5e180e62cc5',
@@ -177,12 +179,12 @@ const HASHES = {
   'js/nudge.js': 'b95c86ec9f0479ff73c287f5cbc95a371e6dd6846e71ced0089c8425e30d88b9',
   'js/ocr.js': '8794951dbaae0090038ac0d117f866acb63ccd7ca5f5b4e59fe85ae729990068',
   'js/pagecache.js': 'd8ca855e0fef91f0c943ca50402fcbbe6f53e1505df5d4749f351ba36582f8fd',
-  'js/pasteimport.js': 'e995ba2fec1af7b3bd25abfffd941ebba628cf4b7ce74df7ea563484a2cde8d4',
+  'js/pasteimport.js': 'fba3b0baade04d4507f86589d499c82909414de8efe7f6b66e4ac3e315433a86',
   'js/pdftext.js': 'ec8172b93e3abc5213d99bd5f174ff488aeb8d108f83d25714aba33e67c2e887',
   'js/prerender.js': 'f28d47f2eab8115f585b9f892d9bfc3bd1ac7ffa3b0f7d93c5ca11fee71e4651',
   'js/print.js': 'b27b90e8eb235ab3f93f483cbf3cb02d00250ce96b51f22ec593783c39a0a42b',
   'js/readycheck.js': '90954a0a92b5a228cdf2a3fe546c4c004e65bcb24942cf47f956b2d1817042e3',
-  'js/reformat.js': 'b645995be124d7e04ad796ac21dd7db66d40d478f29b387dca60dc3ebf08caf8',
+  'js/reformat.js': '2c3fa8c2c76604a16410d34fb4839212aa55b34b3f7fd105f4fb32e5ecc0dac0',
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': 'd430cba5d64fd335dd574689091aa05361252e316ed062a8de55caa3f3186048',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',

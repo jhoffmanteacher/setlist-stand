@@ -1,5 +1,5 @@
 /*
- * Reformat (the song menu's Reformat item: js/reformat.js, js/pdftext.js, js/ocr.js, js/chordfix.js, js/chordswap.js,
+ * Reformat (the song menu's Reformat item: js/reformat.js, js/chartscan.js, js/pdftext.js, js/ocr.js, js/chordfix.js, js/chordswap.js,
  * js/chordpanel.js, js/pasteimport.js with a `target`, saveNewVersionBytes() in js/library.js).
  *
  * Every PDF is made here at run time with pdf-lib (no binary fixtures, no music): a typed chart in Courier whose chords sit over
@@ -23,6 +23,9 @@
  *              on that chart keeps the chorus line too
  *  reformat 7  the reader's language file cannot be loaded (404, and not in the worker's cache): a picture chart ends within 30 s with a
  *              plain toast, nothing written, the app still works
+ *  reformat 8  Try a capo on a picture chart (Jonathan, 2026-12-20): the question is titled Try a capo (Cancel and Escape change nothing), Cancel
+ *              while reading changes nothing, then the capo box opens with most of the chords, Easiest capo pressed and the "check the
+ *              chords" note; Cancel writes nothing; Add makes ONE new song and the scan's song, PDF bytes and marks are unchanged
  * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
  */
 import fs from 'node:fs';
@@ -672,7 +675,7 @@ export const loops = [
     await songAct(page, 'capo', B);
     await page.locator('.modal.pastebox').waitFor({timeout: 10000});
     await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
-    assert((await page.locator('.pastebox h2').textContent()) === 'Capo: Hallelujah - Leonard Cohen', 'the Try a capo box says ' + await page.locator('.pastebox h2').textContent());
+    assert((await page.locator('.pastebox h2').textContent()) === 'Capo/Transpose: Hallelujah - Leonard Cohen', 'the Try a capo box says ' + await page.locator('.pastebox h2').textContent());
     const text3 = await boxText(page);
     checkBox(text3, 'Try a capo on the two-page chart', true);
     await page.keyboard.press('Escape'); await noModal(page);
@@ -734,6 +737,104 @@ export const loops = [
     await page.click('.modal [data-x]'); await noModal(page, 3000);
     assert(!s.errors.filter(e => !/traineddata|404|Failed to load resource/i.test(e)).length, 'page errors: ' + s.errors.join(' | '));
   } finally { if(restore) restore(); await s.close(); }
+}},
+
+/* Try a capo reads a picture the same way Reformat does (js/chartscan.js; Jonathan, 2026-12-20): asked, read, the box opens on a copy */
+{name: 'reformat 8: Try a capo on a picture chart asks, reads the picture, opens the capo box; Cancel changes nothing; Add makes one new song', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const scan = await pictureChart(page);
+    const [P] = await addPdfs(page, [{name: 'Scan Song.pdf', buf: scan}]);
+    await inStore(page, async (S, [P, p1]) => { await S.putInk(P, 1, [p1]); await S.saveSet({id: 'gig', name: 'Gig', items: [{type: 'song', id: P}], created: 1}); }, [P, pen('p1', .8)]);
+    await s.goto();
+    const before = await snapshot(page);
+    const startCapo = async () => { await page.click('#tLib'); await clearToast(page); await songAct(page, 'capo', P); };
+
+    /* the question, titled Try a capo, says nothing of a new version; Cancel and Escape change nothing */
+    for(const how of ['cancel', 'escape']){
+      await startCapo();
+      await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+      const head = await page.locator('.modal h2').first().textContent(), q = (await page.locator('.modal .box p').first().textContent()).replace(/\s+/g, ' ');
+      assert(head === 'Capo/Transpose', 'the question is titled ' + JSON.stringify(head));
+      assert(/is a picture/.test(q) && /read the words from the picture itself/.test(q) && !/new version/i.test(q), 'the question: ' + q);
+      assert(await page.locator('.modal [data-ok]').textContent() === 'Read the picture', 'the question\'s button');
+      await resetWrites(page);
+      if(how === 'cancel') await page.click('.modal [data-x]'); else await page.keyboard.press('Escape');
+      await noModal(page, 3000); await sleep(300);
+      assert(!(await writes(page)).length, `${how} on the question wrote`);
+      expectSame(before, await snapshot(page), `the library after ${how} on the question`);
+    }
+
+    /* Cancel while the picture is read: held at the reader's language file so Cancel certainly lands first (as reformat 3) */
+    await startCapo();
+    await page.click('.modal [data-ok]');
+    await page.waitForFunction(() => /^Reading page 1 of 1/.test(document.querySelector('.modal [data-line]')?.textContent || ''), null, {timeout: 8000});
+    assert(await page.locator('.modal h2').first().textContent() === 'Capo/Transpose', 'the reading box is not titled Try a capo');
+    const LANG = 'vendor/tesseract/eng.traineddata', heldRes = [];
+    await page.evaluate(async rel => {
+      const reg = await navigator.serviceWorker.getRegistration(); if(!reg) return;
+      for(const k of await caches.keys()) if(k.startsWith('setlist-stand-')) await (await caches.open(k)).delete(reg.scope + rel);
+    }, LANG);
+    ctx.server.hits.length = 0;
+    const release = intercept(ctx.server, (req, res, p) => { if(p !== '/' + LANG) return false; ctx.server.hits.push(p); heldRes.push(res); return true; });
+    try{
+      await until(async () => ctx.server.hits.includes('/' + LANG), 'the reader asking for its language file', 30000);
+      await resetWrites(page);
+      await page.click('.modal [data-x]');
+      assert(await waitToast(page, /Stopped\. Nothing was changed\./, 15000) === 'Stopped. Nothing was changed.', 'toast after Cancel');
+    }finally{ release(); for(const r of heldRes) try{ r.writeHead(503).end(); }catch(e){} }
+    await noModal(page, 15000); await sleep(300);
+    assert(!(await writes(page)).length, 'Cancel while reading wrote');
+    expectSame(before, await snapshot(page), 'the library after Cancel while reading');
+    assert(!(await page.evaluate(() => document.body.classList.contains('busy'))), 'the page is still marked busy after Cancel');
+
+    /* read it for real: the box has the chords (most of them), Easiest capo is pressed, the note says to check */
+    await startCapo();
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 180000);
+    const text = await boxText(page), low = text.toLowerCase();
+    assert(await page.locator('.pastebox h2').textContent() === 'Capo/Transpose: Scan Song', 'the heading reads ' + await page.locator('.pastebox h2').textContent());
+    const words = SCAN.flatMap(([, l]) => l.split(' '));
+    const missing = words.filter(w => !new RegExp('(^|[^a-z])' + w.toLowerCase() + '([^a-z]|$)').test(low));
+    assert(missing.length <= Math.floor(words.length * 0.1), `${missing.length} of ${words.length} words are not in the box (${missing.join(', ')}); the box says:\n${text}`);
+    const pool = text.split(/\s+/).filter(Boolean), chords = SCAN.flatMap(([c]) => c.map(x => x[0]));
+    let found = 0;
+    for(const c of chords){ const i = pool.indexOf(c); if(i >= 0){ found++; pool.splice(i, 1); } }
+    assert(found >= Math.ceil(chords.length * 0.75), `only ${found} of ${chords.length} chords are in the box; the box says:\n${text}`);
+    const note = (await page.locator('.pastebox [role=note]').allTextContents()).join(' ');
+    assert(/Read from a picture, so check the words and chords\./.test(note), 'the note says ' + JSON.stringify(note));
+    const said = await page.locator('.pastebox [data-capomsg]').textContent();
+    assert(/^(No capo\.|Capo \d)/.test(said), 'Easiest capo was not applied: ' + JSON.stringify(said));
+    const capo = await page.locator('.pastebox [data-capo]').inputValue();
+    console.log(`    reformat 8: read ${words.length - missing.length} of ${words.length} words and ${found} of ${chords.length} chords from the picture; capo ${capo}`);
+
+    /* Cancel in the box: nothing written */
+    await resetWrites(page);
+    await page.click('.pastebox [data-x]'); await noModal(page); await sleep(300);
+    assert(!(await writes(page)).length, 'Cancel in the capo box wrote');
+    expectSame(before, await snapshot(page), 'the library after Cancel in the capo box');
+
+    /* Add: ONE new song; the scan's song, its PDF and its marks are unchanged */
+    await startCapo();
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 180000);
+    await resetWrites(page);
+    await page.click('.pastebox [data-ok]');
+    await waitToast(page, /^Added /);
+    await noModal(page); await sleep(300);
+    const w = await writes(page);
+    assert(w.length === 1, 'Add wrote in ' + JSON.stringify(w));
+    const after = await snapshot(page);
+    const fresh = Object.keys(after.songs).filter(k => !(k in before.songs));
+    assert(fresh.length === 1, `${fresh.length} new songs, expected one`);
+    expectSame(before.songs[P], after.songs[P], 'the scan\'s song record');
+    assert(after.files[P] === sha256(scan) && after.files[P] === before.files[P], 'the scan\'s PDF changed');
+    expectSame(Object.fromEntries(Object.entries(before.ink).filter(([k]) => k.startsWith(P + ':'))), Object.fromEntries(Object.entries(after.ink).filter(([k]) => k.startsWith(P + ':'))), 'the scan\'s marks');
+    expectSame(before.sets, after.sets, 'the setlists');
+    const got = (await storedText(page, fresh[0])).join(' ').toLowerCase();
+    assert(/darkness/.test(got) && /sleeping/.test(got), 'the new chart has no words: ' + got.slice(0, 200));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
 }},
 
 ];
