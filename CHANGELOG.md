@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21: Capo/Transpose, now for scans too
+- **Try a capo is now called Capo/Transpose** in each song's ⋯ menu. It works as before: a copy to try a capo or a new key on, and your chart stays as it is.
+- **It now reads a chart that is only a picture** (a scan or a photo), the same way Reformat does. ChartShark asks first ("Read the picture"), then reads the words and chords from the picture on the tablet, with no internet needed. Cancel stops it.
+- It takes a little while and gets some chords wrong, so the box says to check them. Then Easiest capo is pressed as usual, and Add to library keeps the result as a new song. Your scan is never changed.
+- A scan of more than 12 pages is still refused, with nothing changed.
+- It also tidies chord-site leftovers (Ultimate Guitar lines, page numbers) from typed charts, like Reformat.
+
 ## 2026-12-21: The screen stays on while syncing
 - **Sync with Google Drive now keeps the screen on** from start to finish, also when no song is open and Keep screen on is switched off. Before, a long sync (a first sync onto an empty tablet or phone) stopped when the screen timed out.
 - If you leave the app during a sync, come back to it: the screen-on hold comes back with it. The sync only runs while ChartShark is on screen.

@@ -73,7 +73,7 @@ const songItems = s => s.archived
   : [{id: 'edit', label: 'Edit', hint: 'Change the title, artist, version or collections'},
      {id: 'addset', label: 'Add to setlist\u2026', hint: 'Put it at the end of a setlist'},
      {id: 'copy', label: 'Copy', hint: 'A second version of this chart, marked up another way'},
-     {id: 'capo', label: 'Try a capo', hint: 'A copy with the chords moved for a capo; the chart stays as it is'},
+     {id: 'capo', label: 'Capo/Transpose', hint: 'A copy with the chords moved for a capo or a new key; the chart stays as it is'},
      {id: 'newversion', label: 'New version', hint: 'Use a new PDF; the old chart moves to Archived'},
      {id: 'reformat', label: 'Reformat', hint: 'Read its words and chords into a clean chart; the old one moves to Archived'},
      {id: 'archive', label: 'Archive', hint: 'Hide it from the Library; it still plays in setlists'},

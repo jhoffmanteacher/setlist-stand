@@ -50,7 +50,7 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
   open = true;
   const guess = nameFromTitle(title);
   return new Promise(res => {
-    const m = modal(`<h2>${target ? 'Reformat' : from ? `Capo: ${esc(from.title)}` : 'Paste chords'}</h2>
+    const m = modal(`<h2>${target ? 'Reformat' : from ? `Capo/Transpose: ${esc(from.title)}` : 'Paste chords'}</h2>
       ${note ? `<p class="warnline" role="note">${esc(note)}</p>` : ''}
       <p class="hint">${target ? 'Check the text, then save: this becomes the song’s chart and the current chart and its marks move to Archived.'
         : from ? 'A copy to try capos on. Your chart stays as it is. Cancel throws the copy away; Add keeps it as a new song.'
