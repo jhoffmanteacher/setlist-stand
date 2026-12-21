@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, snapshot, diff, restoreZip, backupNow, wipe, JSZip, PDFDocument, openSetMenu, answerRestore, WEBKIT} from './harness.mjs';
+import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, snapshot, diff, restoreZip, backupNow, wipe, JSZip, PDFDocument, openSetMenu, answerRestore, WEBKIT, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setDelete} from './setrow.mjs';
 
@@ -57,7 +57,7 @@ async function line(page, pn, fx, fy){
   await page.mouse.up();
 }
 async function annotOn(page){
-  if(!(await page.locator('#tools').isVisible())){ await showChrome(page); await page.click('#vAnn'); }
+  if(!(await page.locator('#tools').isVisible())){ await showChrome(page); await page.click('#vAnn'); await annotSettled(page); }
 }
 async function drawStroke(page, id, pn, tool, fx, fy){
   await annotOn(page);

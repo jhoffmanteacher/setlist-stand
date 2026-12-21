@@ -18,7 +18,7 @@ import {tryCapo} from './capocopy.js';
 import {reformatSong} from './reformat.js';
 import {renderNudge} from './nudge.js';
 import {commit, once} from './saving.js';
-import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
+import {showPicked, pickerHtml, collBtnHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
 import {askDelete, addToSetlist} from './songsets.js';
 import {tonightHtml} from './gigui.js';
 import {readyLineHtml} from './readycheck.js';
@@ -28,9 +28,11 @@ import {SORTS, libSort, setLibSort, songOrder, addedLabel} from './libsort.js';
 let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
 
-/* Row 2 of the Library's top: one button for each menu. A new menu is one more button here and one more case in onClick(). */
+/* One button for each menu, inside the search row (Jonathan, 2026-12-21: the controls took half the screen before the first song). A wide
+   window draws them in the row beside Add PDFs (css: #libMenus is display:contents there); a phone puts them on a line of their own.
+   A new menu is one more button here and one more case in onClick(). */
 function menusRowHtml(){
-  return '<div class="bar" id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
+  return '<div id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
 }
 /* Import (Jonathan, 2026-11-28: every way in, in one menu). Share songs is its own button beside it. */
 const IMPORT_ITEMS = [
@@ -50,7 +52,7 @@ const backupItems = () => [
 ];
 
 export function renderLibrary(v){
-  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${menusRowHtml()}${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
+  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar libtop"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button>${menusRowHtml()}${collBtnHtml()}</div>${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
     <label class="sw-row"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
     <p class="hint" id="libBackupHint">A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
     <div id="libDriveLine"></div>

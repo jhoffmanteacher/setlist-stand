@@ -299,7 +299,7 @@ print(json.dumps(out))`;
     /* a library whose only collection ids are unknown shows no picker but the Collections button, and nothing is hidden */
     await inStore(page, async S => { await S.putAll([{store: 'colls', key: 'c1', value: {id: 'c1', deleted: true, updated: 99}}, {store: 'colls', key: 'local', value: {id: 'local', deleted: true, updated: 99}}]); });
     await s.goto();
-    assert(await page.locator('.collbar button').count() === 1 && await page.locator('#libList [data-open]').count() === 3, 'with no live collection the library shows the picker or hides songs');
+    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 1 && await page.locator('#libList [data-open]').count() === 3, 'with no live collection the library shows the picker or hides songs');     // only the lone Collections button, in the search row (Jonathan, 2026-12-21)
     noErrors(s);
   } finally { await s.close(); }
 }},

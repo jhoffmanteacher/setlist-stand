@@ -37,7 +37,7 @@ export const hooks = {render(){}};
    a real button, so it is reached by Tab and pressed by Enter; tapping it hides the toast and calls run(). The button is taken away when
    the toast goes (after `ms`, default 6 s) or when the next toast replaces it: only the newest action can be pressed. */
 let toastT;
-function hideToast(){
+export function hideToast(){
   const t = $('#toast'); t.classList.remove('on', 'act');
   const b = t.querySelector('.toastact'); if(b) b.remove();
 }

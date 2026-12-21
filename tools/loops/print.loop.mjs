@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu} from './harness.mjs';
+import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 const PL = requireUmd(path.join(ROOT, 'vendor', 'pdf-lib.min.js'));
@@ -156,7 +156,7 @@ async function openSong(page, id, pn = 1){
   await page.waitForSelector(`#stage .ink[data-pn="${pn}"]`, {timeout: 3000}).catch(() => { throw new Error(`could not get to page ${pn}`); });
 }
 const sheetBox = (page, pn) => page.locator(`#stage .sheet:has(.ink[data-pn="${pn}"])`).boundingBox();
-async function annotOn(page){ if(!(await page.locator('#tools').isVisible())) await page.click('#vAnn'); }
+async function annotOn(page){ if(!(await page.locator('#tools').isVisible())) await page.click('#vAnn'); await annotSettled(page); }
 async function pickTool(page, tool, color){
   await annotOn(page);
   if(tool === 'text'){ if(await page.getAttribute('#tools [data-tool=text]', 'aria-pressed') !== 'true') await page.click('#tools [data-tool=text]'); return; }

@@ -26,6 +26,12 @@ async function waitToast(page, re, ms = 8000){
   await waitFor(async () => re.test(await toastText(page)), async () => `toast ${re} did not show; toast is "${await toastText(page)}"`, ms);
   return toastText(page);
 }
+/* While the Crop screen is open a message goes in its bar (#cropHint), never in a toast over the bar's buttons. */
+async function waitCropHint(page, re, ms = 8000){
+  const hint = () => page.locator('#cropHint').textContent();
+  await waitFor(async () => re.test(await hint()), async () => `the Crop bar did not say ${re}; it says "${await hint()}"`, ms);
+  return hint();
+}
 function expectSame(a, b, what){
   const d = diff(a, b, '', [], 20);
   assert(!d.length, `${what}: ${d.length} difference(s):\n    ` + d.join('\n    '));
@@ -321,7 +327,8 @@ async function loopCrop(ctx){
       await openCropper(); await clearToast(page);
       await drag('nw', [.2, .2]); await drag('se', [.8, .8]);
       await page.click(btn);
-      assert(await waitToast(page, /tablet is full/) === FULL, `${what}: toast`);
+      assert(await waitCropHint(page, /tablet is full/) === FULL, `${what}: the message in the Crop bar`);      // the screen stays open: the message is in its bar, a toast would cover its buttons (Jonathan, 2026-12-21)
+      assert(await page.locator('#toast.on').count() === 0, `${what}: a toast covers the Crop bar`);
       await sleep(250);
       assert(await page.locator('#cropper').isVisible(), `${what}: the crop screen closed although nothing was saved`);
       expectSame(before, await snapshot(page), `${what}: storage changed`);
@@ -343,7 +350,7 @@ async function loopCrop(ctx){
     const cropped = await snapshot(page);
     await fault(page, 'songs'); await openCropper(); await clearToast(page);
     await page.click('#cropReset');
-    assert(await waitToast(page, /tablet is full/) === FULL, 'Reset: toast');
+    assert(await waitCropHint(page, /tablet is full/) === FULL, 'Reset: the message in the Crop bar');
     await sleep(250);
     assert(await page.locator('#cropper').isVisible(), 'Reset: the crop screen closed although nothing was saved');
     expectSame(cropped, await snapshot(page), 'Reset: storage changed');

@@ -24,7 +24,7 @@ import {launchBrowser, WEBKIT} from './loops/browser.mjs';
 import {acquireSlot} from './loops/slot.mjs';
 import {tableProblem} from './loops/swtable.mjs';
 import {songAct, songActIn, answerDelete, songDelete} from './loops/songrow.mjs';
-import {answerRestore, closeRestored} from './loops/harness.mjs';
+import {answerRestore, closeRestored, annotSettled} from './loops/harness.mjs';
 import {setAct} from './loops/setrow.mjs';
 import {splitName, displayName} from '../js/names.js';
 
@@ -213,6 +213,7 @@ async function stepAnnotate(t){
   /* still in the three-page song, one page per view, page 1 */
   await page.click('#vAnn');
   assert(await page.locator('#tools').isVisible(), '#tools did not show after Annotate');
+  await annotSettled(page);
   const b = await page.locator('#stage .sheet').first().boundingBox();
   const x0 = b.x + b.width * .3, y0 = b.y + b.height * .4;
   await page.mouse.move(x0, y0); await page.mouse.down();
@@ -434,6 +435,7 @@ async function openGig(page){
   await page.waitForSelector('#view [data-addto]');
 }
 async function drawOn(page, sheet){
+  await annotSettled(page);                      // the music ends above the tool bar: a tall page is drawn again, smaller, a moment after Annotate opens
   const b = await sheet.boundingBox();
   const x0 = b.x + b.width * .3, y0 = b.y + b.height * .4;
   await page.mouse.move(x0, y0); await page.mouse.down();
@@ -1177,10 +1179,12 @@ async function expectDrawnAt(page, pn, cr, s, what){
 }
 async function penOn(page){
   if(!(await page.locator('#tools').isVisible())) await page.click('#vAnn');
+  await annotSettled(page);
   await page.click('#tools [data-tool=pen][data-color="#1a1a1a"]');
 }
 async function textTool(page){
   if(!(await page.locator('#tools').isVisible())) await page.click('#vAnn');
+  await annotSettled(page);
   if(await page.getAttribute('#tools [data-tool=text]', 'aria-pressed') !== 'true') await page.click('#tools [data-tool=text]');
   assert(await page.getAttribute('#tools [data-tool=text]', 'aria-pressed') === 'true', 'Text tool not pressed');
 }

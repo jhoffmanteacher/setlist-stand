@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 import fsp from 'node:fs/promises';
-import {FIX, assert, sleep, idbAll, onScreen, download, openSetMenu} from './harness.mjs';
+import {FIX, assert, sleep, idbAll, onScreen, download, openSetMenu, annotSettled} from './harness.mjs';
 
 const BLACK = '#1a1a1a', TEXT = 'Coda ♯ hold';
 const fmt = o => JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v);
@@ -58,7 +58,7 @@ async function loopEraserNotes(ctx){
     if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
     await page.waitForFunction(() => document.querySelectorAll('#stage .sheet').length === 1 && document.querySelector('#stage .ink[data-pn="1"]'), null, {timeout: 5000});
     if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
-    await page.waitForSelector('#tools:not([hidden])');
+    await annotSettled(page);
     const cvBox = await page.locator('#stage .ink[data-pn="1"]').boundingBox();
     const at = (fx, fy) => ({x: cvBox.x + cvBox.width * fx, y: cvBox.y + cvBox.height * fy});
 
@@ -163,7 +163,7 @@ async function loopFullScreen(ctx){
     await enterFs();
     if(await page.locator('#viewer.hide').count()){ await page.evaluate(() => document.querySelector('#viewer').classList.remove('hide')); }
     await page.click('#vAnn');
-    await page.waitForSelector('#tools:not([hidden])');
+    await annotSettled(page);
 
     /* a toast */
     await page.click('#tFinger');
@@ -231,6 +231,8 @@ async function loopStylusNoAnnotate(ctx){
     const toastNow = () => page.evaluate(() => { const t = document.querySelector('#toast'); return t.classList.contains('on') && getComputedStyle(t).opacity === '1' ? t.textContent : ''; });
     const cvBox = await page.locator('#stage .ink[data-pn="1"]').boundingBox();
     const at = (fx, fy) => ({x: cvBox.x + cvBox.width * fx, y: cvBox.y + cvBox.height * fy});
+    /* Annotate off: the page takes its full height back (the music ends above the tool bar while Annotate is on), a moment after Done */
+    const backToFull = () => waitFor(async () => { const b = await page.locator('#stage .ink[data-pn="1"]').boundingBox(); return b && Math.abs(b.height - cvBox.height) < 1.5 && Math.abs(b.y - cvBox.y) < 1.5; }, 'the page did not take its full height back after Done');
     const drag = (type, a, b) => page.evaluate(([type, a, b]) => {
       const st = document.querySelector('#stage'), mk = (t, p) => new PointerEvent(t, {pointerId: type === 'pen' ? 7 : 8, pointerType: type, isPrimary: true, bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, buttons: t === 'pointerup' ? 0 : 1});
       const el = document.elementFromPoint(a.x, a.y);
@@ -256,15 +258,15 @@ async function loopStylusNoAnnotate(ctx){
     assert(!/stylus draws/i.test(await toastNow()), 'the stylus hint showed a second time');
 
     /* the highlighter, chosen last, is what the stylus uses; the eraser last means the pen (it never erases with Annotate off) */
-    await page.click('#vAnn'); await page.waitForSelector('#tools:not([hidden])');
+    await page.click('#vAnn'); await annotSettled(page);
     await pickTool(page, '#tools [data-tool=hl][data-color="#ffd400"]');
-    await page.click('#tDone'); await page.waitForSelector('#tools', {state: 'hidden'});
+    await page.click('#tDone'); await page.waitForSelector('#tools', {state: 'hidden'}); await backToFull();
     await drag('pen', at(.2, .7), at(.8, .7));
     const hl = await waitFor(async () => (await live()).find(x => x.t === 'hl'), 'the stylus did not use the highlighter');
     assert(hl.w === .02 && hl.c === '#ffd400', 'the highlighter stroke is ' + JSON.stringify([hl.c, hl.w]));
-    await page.click('#vAnn'); await page.waitForSelector('#tools:not([hidden])');
+    await page.click('#vAnn'); await annotSettled(page);
     await pickTool(page, '#tools [data-tool=erase]');
-    await page.click('#tDone'); await page.waitForSelector('#tools', {state: 'hidden'});
+    await page.click('#tDone'); await page.waitForSelector('#tools', {state: 'hidden'}); await backToFull();
     const n0 = (await live()).length;
     await drag('pen', at(.2, .85), at(.8, .85));
     await waitFor(async () => (await live()).length === n0 + 1, 'after the eraser, the stylus drew nothing');
@@ -290,7 +292,7 @@ async function loopFingerHint(ctx){
     await page.click(`#libList [data-open="${id}"]`);
     await page.waitForSelector('#viewer.on #stage .sheet canvas');
     await page.click('#vAnn');
-    await page.waitForSelector('#tools:not([hidden])');
+    await annotSettled(page);
     const toastNow = () => page.evaluate(() => { const t = document.querySelector('#toast'); return t.classList.contains('on') && getComputedStyle(t).opacity === '1' ? t.textContent : ''; });
     const quiet = async () => { await waitFor(async () => !(await toastNow()), 'a toast stayed on screen', 8000); };
     const cv = await page.locator('#stage .ink[data-pn="1"]').boundingBox();
@@ -351,7 +353,7 @@ async function loopPenWidths(ctx){
       if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
       await page.waitForFunction(() => document.querySelectorAll('#stage .sheet').length === 1 && document.querySelector('#stage .ink[data-pn="1"]'), null, {timeout: 5000});
       if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
-      await page.waitForSelector('#tools:not([hidden])');
+      await annotSettled(page);
     };
     const pressed = async w => page.getAttribute(`#tools [data-width=${w}]`, 'aria-pressed');
     /* ONE button in the bar opens the row of three; choosing one closes it again and the bar's button shows the choice */

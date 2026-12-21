@@ -61,6 +61,7 @@
     <div class="ttl"><b id="vTitle"></b><span id="vSub"></span><span id="vReady" hidden></span></div>
     <button id="vPrev" aria-label="Previous page">&#8249;</button>
     <button id="vNext" aria-label="Next page">&#8250;</button>
+    <button id="vMore" aria-haspopup="dialog">Tools</button>
     <button id="vCrop">Crop</button>
     <button id="vAnn" aria-pressed="false">Annotate</button>
     <button id="v2up" aria-pressed="true">Two pages</button>
@@ -96,7 +97,7 @@
     <i class="ch" data-h="se"></i><i class="ch" data-h="s"></i><i class="ch" data-h="sw"></i><i class="ch" data-h="w"></i>
   </div></div></div>
   <div class="chrome" id="cropBar">
-    <div class="ttl"><b>Crop</b><span id="cropHint">Drag the edges and corners</span></div>
+    <div class="ttl"><b>Crop</b><span id="cropHint" role="status" aria-live="polite">Drag the edges and corners</span></div>
     <button id="cropPrev" aria-label="Previous page">&#8249;</button><button id="cropNext" aria-label="Next page">&#8250;</button>
     <button id="cropAuto" title="Set the box around the music">Auto</button>
     <button id="cropPage" class="pri">Crop this page</button>

@@ -148,6 +148,22 @@ export const loops = [
     await sleep(450);
     await openCrop(page, id, 1);
     holds(await tapAuto(page), inkOf(boxes[0]), 'page 1 box on screen');
+    /* the message is in the bar's own line (a status), no toast, and nothing covers or is pushed off the bar's buttons (Jonathan, 2026-12-21) */
+    const say = await page.evaluate(() => {
+      const hint = document.querySelector('#cropHint'), bar = document.querySelector('#cropBar').getBoundingClientRect(), h = hint.getBoundingClientRect();
+      const btns = [...document.querySelectorAll('#cropBar button')].map(b => { const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return {id: b.id, on: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, top: t === b};});
+      return {text: hint.textContent, role: hint.getAttribute('role'), live: hint.getAttribute('aria-live'), toast: !!document.querySelector('#toast.on'), btns,
+        hintIn: h.left >= bar.left - .5 && h.right <= bar.right + .5 && h.bottom <= bar.bottom + .5, over: document.documentElement.scrollWidth - innerWidth};
+    });
+    assert(say.text === 'Box set around the music. Crop whole song fits every page.', 'after Auto #cropHint says "' + say.text + '"');
+    assert(say.role === 'status' && say.live === 'polite', `#cropHint is not a polite status: ${say.role} ${say.live}`);
+    assert(!say.toast, 'a toast shows over the Crop bar after Auto');
+    assert(say.btns.every(b => b.on && b.top) && say.hintIn, 'after Auto a button of the Crop bar is covered or off the screen, or the message sticks out: ' + JSON.stringify(say));
+    await page.click('#cropNext');                                // the next page: the page line is back
+    await page.waitForFunction(() => /^Page 2 of 3$/.test(document.querySelector('#cropHint').textContent), null, {timeout: 5000});
+    await page.click('#cropPrev');
+    await page.waitForFunction(() => /^Page 1 of 3$/.test(document.querySelector('#cropHint').textContent), null, {timeout: 5000});
+    holds(await tapAuto(page), inkOf(boxes[0]), 'page 1 box on screen, again');
     await page.click('#cropSong');
     await page.waitForSelector('#cropper', {state: 'hidden', timeout: 15000});
     c = await savedCrop(page, id, c => c && c.all);
@@ -171,7 +187,8 @@ export const loops = [
     const blank = await makePdf(path.join(TMP, 'autocrop-blank.pdf'), [[0, 0, 0, 0]]), bid = await addPdf(page, blank);
     await openCrop(page, bid, 1);
     await page.click('#cropAuto');
-    await page.waitForFunction(() => /No music found/.test(document.querySelector('#toast')?.textContent || ''), null, {timeout: 5000});
+    await page.waitForFunction(() => /No music found/.test(document.querySelector('#cropHint')?.textContent || ''), null, {timeout: 5000});     // in the bar, not a toast over its buttons (Jonathan, 2026-12-21)
+    assert(await page.locator('#toast.on').count() === 0, 'a toast shows while the Crop screen is open');
     const bb = await shownBox(page);
     assert(bb.x < .01 && bb.w > .98, 'Auto on a blank page moved the box ' + fmt(bb));
     await page.click('#cropCancel');

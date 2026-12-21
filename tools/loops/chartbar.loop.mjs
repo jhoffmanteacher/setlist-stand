@@ -13,6 +13,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {FIX, ROOT, assert, sleep, snapshot, diff, normalise} from './harness.mjs';
+/* At 800 px wide the bar's Full screen button sits in the Tools box (Jonathan, 2026-12-21): the item is named for what it will do, and runs
+   in the very tap, which full screen needs. */
+async function fullButton(page, label){
+  await page.click('#vMore'); await page.locator('.modal.menubox').waitFor();
+  const got = await page.locator('.modal.menubox [data-item="#vFull"] b').textContent();
+  assert(got === label, `the Tools box names Full screen "${got}", expected "${label}"`);
+  await page.locator('.modal.menubox [data-item="#vFull"]').click();
+}
 
 const SONGS = ['one-page.pdf', 'two-page.pdf'];
 const fsState = page => page.evaluate(() => ({fs: !!(document.fullscreenElement || document.webkitFullscreenElement), open: document.querySelector('#viewer').classList.contains('on')}));
@@ -52,7 +60,7 @@ export const loops = [
       assert(!st.fs, 'Back to the Library left full screen on (the bar stays hidden)');
       await openRow(page, 1);
       assert((await fsState(page)).fs, 'the second chart did not go full screen');
-      await page.click('#vFull'); await sleep(500);
+      await fullButton(page, 'Leave full screen'); await sleep(500);
       st = await fsState(page);
       assert(st.open && !st.fs, 'the Full screen button did not leave full screen, or closed the song: ' + JSON.stringify(st));
       await back(page);
@@ -67,7 +75,7 @@ export const loops = [
       await openRow(page, 0);
       let st = await fsState(page);
       assert(st.open && !st.fs, 'a chart in a browser tab went full screen by itself: ' + JSON.stringify(st));
-      await page.click('#vFull'); await sleep(500);
+      await fullButton(page, 'Full screen'); await sleep(500);
       assert((await fsState(page)).fs, 'the Full screen button did not go full screen in a browser tab');
       await back(page);
       st = await fsState(page);

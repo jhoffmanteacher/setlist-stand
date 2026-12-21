@@ -59,9 +59,12 @@ export function applyTicks(rec, ticked){
 }
 
 /* ---------- the picker under the Library / Setlists tabs ---------- */
+const manage = '<button data-collmanage>Collections</button>';
+/* With no collections the picker has no row of its own (Jonathan, 2026-12-21): the lone Collections button goes into the row of the
+   screen's other buttons (the Library's search row, the Setlists list's New setlist row). With collections it is part of the chips row. */
+export const collBtnHtml = () => state.colls.length ? '' : manage;
 export function pickerHtml(){
-  const manage = '<button data-collmanage>Collections</button>';
-  if(!state.colls.length) return `<div class="collbar">${manage}</div>`;
+  if(!state.colls.length) return '';
   const def = getDefault(), cur = shownColl();
   const one = (id, label, on) => `<button data-collpick="${esc(id)}" aria-pressed="${on}">${label}</button>`;
   /* .collchips only matters on a narrow window (CSS): there the chips scroll sideways and the Collections button stays on screen beside them. */

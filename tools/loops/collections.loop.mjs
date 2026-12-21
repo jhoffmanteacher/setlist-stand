@@ -81,7 +81,9 @@ async function loopUpgrade(ctx){
     assert(await page.locator('#libList [data-open]').count() === 1, 'the library lists ' + await page.locator('#libList [data-open]').count() + ' songs after the upgrade');
     await page.check('#showArch');
     assert(await page.locator('#libList [data-open]').count() === 2, 'Show archived does not list the archived song after the upgrade');
-    assert(await page.locator('.collbar button').count() === 1 && /^Collections$/.test(await page.locator('.collbar button').textContent()), 'with no collections the picker is not just the Collections button');
+    /* with no collections the picker has no row of its own (Jonathan, 2026-12-21): the lone Collections button sits in the search row */
+    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 1 && /^Collections$/.test(await page.locator('[data-collmanage]').textContent()), 'with no collections the picker is not just the Collections button');
+    assert(await page.evaluate(() => document.querySelector('[data-collmanage]').parentElement === document.querySelector('[data-add]').parentElement), 'the Collections button is not in the search row');
     await page.click('#tSets');
     await page.locator('#view [data-set]', {hasText: 'Old Gig'}).click();
     assert(await page.locator('#items > li.row').count() === 3, 'the old setlist does not show its three rows');

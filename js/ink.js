@@ -3,7 +3,7 @@
 import {$, esc, toast, armed, uid, modal} from './util.js';
 import {explainError} from './errors.js';
 import {putInk, reconcile, liveStrokes, stamp} from './store.js';
-import {V, stage, viewer, draw} from './viewer.js';
+import {V, stage, viewer, draw, toolsFit, redrawForTools} from './viewer.js';
 import {isPhone} from './device.js';
 
 const FULL = {x:0, y:0, w:1, h:1};
@@ -261,7 +261,8 @@ export function setAnnot(on){
   $('#tools').hidden = !on;
   $('#vAnn').setAttribute('aria-pressed', on);
   viewer.classList.toggle('annot', on);
-  if(on) viewer.classList.remove('hide');
+  if(on){ viewer.classList.remove('hide'); V.fingerHint = false; }     // the "tap Finger draws" hint is shown once per Annotate session (js/viewer.js)
+  if(toolsFit()) redrawForTools();                          // the music ends above the tool bar while it shows
 }
 function markTool(){
   for(const b of document.querySelectorAll('#tools [data-tool]'))

@@ -47,7 +47,7 @@
 */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, sha256, idbAll, snapshot, diff, restoreZip, backupNow, wipe, sleep, openSetMenu} from './harness.mjs';
+import {FIX, sha256, idbAll, snapshot, diff, restoreZip, backupNow, wipe, sleep, openSetMenu, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setAct, answerSetDelete} from './setrow.mjs';
 
@@ -380,7 +380,8 @@ function checkSet(M, set, got){
 /* ---------- IndexedDB vs model ---------- */
 /* The picker under the tabs: nothing but a "Collections" button until a collection exists; then All, each collection A to Z (the
    default marked), and the button. */
-const readPicker = page => page.evaluate(() => [...document.querySelectorAll('#view .collbar button')].map(b => ({t: b.textContent, on: b.getAttribute('aria-pressed')})));
+/* With no collections the lone Collections button is in the Library's search row or the Setlists list's button row, not in a picker row (2026-12-21). */
+const readPicker = page => page.evaluate(() => [...document.querySelectorAll('#view .collbar button, #view .bar > [data-collmanage]')].map(b => ({t: b.textContent, on: b.getAttribute('aria-pressed')})));
 function checkPicker(M, got){
   const live = liveColls(M).sort(byCollName);
   const want = live.length ? [{t: 'All', on: String(!M.shown)}, ...live.map(c => ({t: c.name + (M.def === c.label ? ' (default)' : ''), on: String(M.shown === c.label)})), {t: 'Collections', on: null}]
@@ -549,7 +550,7 @@ async function ensureViewer(s, M, song, pn){
   M.viewer.page = pn;
   return shownSheet(s, M, song, pn);
 }
-async function annotOn(page){ if(await page.locator('#tools').isHidden()) await page.click('#vAnn'); }
+async function annotOn(page){ if(await page.locator('#tools').isHidden()) await page.click('#vAnn'); await annotSettled(page); }
 async function pickTool(page, kind, color){
   await annotOn(page);
   const textOn = await page.getAttribute('#tools [data-tool=text]', 'aria-pressed') === 'true';
@@ -1169,7 +1170,8 @@ A.reorder = {w: 4, plan: (M, r) => {
 const inkAct = (w, ok, extra, desc, run) => ({w, ink: true,
   plan: (M, r) => { const t = inkTarget(M, r, ok); return t ? {...t, ...extra(songOf(M, t.song), t.pn, r)} : null; },
   desc: a => `${a.song} p${a.pn}: ${desc(a)}`,
-  async run(s, M, a){ const song = songOf(M, a.song); const sh = await ensureViewer(s, M, song, a.pn); await run(s, M, a, song, sh); }});
+  /* Annotate goes on BEFORE the sheet is measured: with it on, the page shrinks to fit above the tool bar (2026-12-21). */
+  async run(s, M, a){ const song = songOf(M, a.song); await ensureViewer(s, M, song, a.pn); await annotOn(s.page); const sh = await shownSheet(s, M, song, a.pn); await run(s, M, a, song, sh); }});
 async function drawStroke(s, M, a, song, sh, kind){
   await pickTool(s.page, kind, a.c);
   const col = Math.floor(a.slot / 10), row = a.slot % 10, cr = cropOf(song, a.pn);
@@ -1290,7 +1292,10 @@ A.cropReset = inkAct(1, s => !!s.crop, () => ({}), () => 'crop Reset',
     await page.click('#cropReset');
     if(song.crop.pages[a.pn]){ delete song.crop.pages[a.pn]; await waitToast(page, /^Page crop removed$/, 4000); }
     else if(song.crop.all){ song.crop.all = null; await waitToast(page, /^Song crop removed$/, 4000); }
-    else { await waitToast(page, /^This page has no crop$/, 4000); await page.click('#cropCancel'); }
+    else {      // said in the Crop bar's own line while the screen stays open (2026-12-21), never a toast over its buttons
+      await page.waitForFunction(() => document.querySelector('#cropHint').textContent === 'This page has no crop', null, {timeout: 4000})
+        .catch(async () => { throw new Error(`#cropHint did not say "This page has no crop" (it says "${await page.locator('#cropHint').textContent()}")`); });
+      await page.click('#cropCancel'); }
     await page.waitForSelector('#cropper', {state: 'hidden', timeout: 5000});
   });
 A.reload = {w: 0.7, plan: () => ({}), desc: () => 'reload the page', async run(s, M){ await s.page.reload(); await afterLoad(s, M); }};

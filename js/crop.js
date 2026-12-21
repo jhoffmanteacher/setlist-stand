@@ -1,5 +1,5 @@
 /* The crop editor: the whole current page with a draggable box. The box is stored as fractions of the full page. */
-import {$, toast} from './util.js';
+import {$, toast, hideToast} from './util.js';
 import {explainError} from './errors.js';
 import {saveSong, cropOf, CROP_MIN} from './store.js';
 import {V, renderPage, paintPage, draw} from './viewer.js';
@@ -13,6 +13,12 @@ let loadTok = 0;
 let st = null;                       // {pn, rect, auto?} while the editor is open; auto = the box Auto set, while it is unchanged
 
 const sheet = () => $('#cropSheet'), box = () => $('#cropBox');
+/* The bar's one line of words, #cropHint (a status: index.html). It says "Page N of M"; a message about what Auto, Reset or a refused save
+   just did replaces it and stays until the next action or page change, then the page line is back. Messages go HERE while the Crop screen
+   is open (Jonathan, 2026-12-21): a toast sits at the foot of the screen, right on top of the bar's own buttons. Toasts are for what is
+   said after the screen has closed. */
+const say = text => { $('#cropHint').textContent = text; };
+const pageLine = () => { if(st) say(`Page ${st.pn} of ${V.n}`); };
 function place(){
   const r = st.rect, b = box();
   b.style.left = r.x * 100 + '%'; b.style.top = r.y * 100 + '%'; b.style.width = r.w * 100 + '%'; b.style.height = r.h * 100 + '%';
@@ -20,6 +26,7 @@ function place(){
 export async function openCropper(){
   if(isPhone()) return;                                     // no Crop on a phone (js/device.js)
   if(!V.doc || V.brk) return;
+  hideToast();                                              // one still showing from "Cropped page N" would sit on the bar's buttons
   $('#cropper').hidden = false;
   await showPage(V.page);
 }
@@ -37,11 +44,15 @@ async function showPage(pn){
   const cur = cropOf(V.song, pn);
   st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
   place();
-  $('#cropHint').textContent = `Page ${pn} of ${V.n}`;
+  pageLine();
   $('#cropPrev').disabled = pn <= 1; $('#cropNext').disabled = pn >= V.n;
 }
 /* Closing frees the editor's page-sized canvas (iPad Safari takes canvas memory back only from an emptied canvas). */
-function close(){ $('#cropper').hidden = true; st = null; loadTok++; const cv = $('#cropCv'); cv.width = 0; cv.height = 0; }
+function close(){
+  $('#cropper').hidden = true; st = null; loadTok++;
+  say('');                                  // empty until the next page is drawn: "Page N of M" says the page is ready
+  const cv = $('#cropCv'); cv.width = 0; cv.height = 0;
+}
 async function apply(whole){
   if(!st || busy) return;
   if(whole && autoKept() && V.n > 1){                      // Auto, then Crop whole song: the box fits the music on EVERY page
@@ -67,7 +78,7 @@ async function apply(whole){
 async function saveCrop(song, crop, fail){
   const next = {...song, crop};
   try{ await saveSong(next); clearUndo(); }       // not on the Undo list: Undo must not jump over it (js/undo.js)
-  catch(err){ toast(explainError(err, fail)); return false; }
+  catch(err){ say(explainError(err, fail)); return false; }       // the screen stays open: the message goes in its bar, not over its buttons
   Object.assign(song, next);
   return true;
 }
@@ -95,47 +106,49 @@ function lockBar(on){
 async function auto(){
   if(!st || busy) return;
   const s = st, doc = V.doc;
-  lockBar(true);
+  lockBar(true); pageLine(); say('Looking for the music\u2026');
   let box;
   try{ box = await findOn(s.pn); }
-  catch(err){ if(st === s) toast('Could not look at this page. Drag the box instead.'); return; }
+  catch(err){ if(st === s) say('Could not look at this page. Drag the box instead.'); return; }
   finally{ lockBar(false); }
   if(st !== s || V.doc !== doc) return;                    // the page changed or the editor closed meanwhile
-  if(!box){ toast('No music found on this page. Drag the box instead.'); return; }
+  if(!box){ say('No music found on this page. Drag the box instead.'); return; }
   st.rect = box; st.auto = {...box}; place();
-  toast(V.n > 1 ? 'Box set around the music. Crop whole song fits every page.' : 'Box set around the music. Adjust it if you like.');
+  say(V.n > 1 ? 'Box set around the music. Crop whole song fits every page.' : 'Box set around the music. Adjust it if you like.');
 }
 /* The box that holds the music of every page (each found like Auto, then joined), so a song-wide crop cuts nothing anywhere.
    Any page that cannot be looked at stops it: null, the crop screen stays open as it was. */
 async function everyPage(){
   const s = st, doc = V.doc, n = V.n, hint = $('#cropHint'), was = hint.textContent, boxes = [];
+  let failed = false;
   lockBar(true);
   try{
     for(let pn = 1; pn <= n; pn++){
-      hint.textContent = `Checking page ${pn} of ${n}…`;
+      say(`Checking page ${pn} of ${n}…`);
       boxes.push(pn === s.pn ? s.auto : await findOn(pn));
       if(st !== s || V.doc !== doc) return null;
     }
   }
-  catch(err){ if(st === s) toast('Could not look at every page. Nothing was changed.'); return null; }
-  finally{ lockBar(false); if(st === s) hint.textContent = was; }
+  catch(err){ failed = st === s; return null; }
+  finally{ lockBar(false); if(st === s) say(failed ? 'Could not look at every page. Nothing was changed.' : was); }
   return unionBox(boxes);
 }
 
 export function initCrop(){
   $('#cropCancel').onclick = close;
   $('#cropAuto').onclick = auto;
-  $('#cropPage').onclick = () => apply(false);
-  $('#cropSong').onclick = () => apply(true);
+  $('#cropPage').onclick = () => { if(!busy) pageLine(); apply(false); };
+  $('#cropSong').onclick = () => { if(!busy) pageLine(); apply(true); };
   $('#cropPrev').onclick = () => st && !busy && showPage(st.pn - 1);
   $('#cropNext').onclick = () => st && !busy && showPage(st.pn + 1);
   $('#cropReset').onclick = async () => {
     if(!st || busy) return;
+    pageLine();
     const song = V.song, pn = st.pn; let msg;
     const crop = song.crop && typeof song.crop === 'object' ? JSON.parse(JSON.stringify(song.crop)) : null;      // a copy, see apply()
     if(crop && crop.pages && crop.pages[pn]){ delete crop.pages[pn]; msg = 'Page crop removed'; }
     else if(crop && crop.all){ crop.all = null; msg = 'Song crop removed'; }
-    else { st.rect = {x:0, y:0, w:1, h:1}; place(); toast('This page has no crop'); return; }
+    else { st.rect = {x:0, y:0, w:1, h:1}; place(); say('This page has no crop'); return; }
     if(!await saveCrop(song, crop, 'Could not remove the crop. Nothing was changed.')) return;
     close(); V.cache.clear(); draw(); toast(msg);
   };
@@ -148,7 +161,7 @@ export function initCrop(){
     if(!st || busy) return;
     const h = e.target.closest('.ch'), inBox = e.target.closest('#cropBox');
     if(!h && !inBox) return;
-    e.preventDefault();
+    e.preventDefault(); pageLine();                         // a drag is the next action: the page line comes back
     try{ stageEl.setPointerCapture(e.pointerId); }catch(err){}
     drag = {pid:e.pointerId, mode:h ? h.dataset.h : 'move', x0:e.clientX, y0:e.clientY, r0:{...st.rect}, b:sheet().getBoundingClientRect()};
   });

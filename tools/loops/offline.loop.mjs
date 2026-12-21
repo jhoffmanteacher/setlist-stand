@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {FIX, TMP, assert, sleep, idbAll, PDFDocument, JSZip, restoreZip, openBackupMenu, openSetMenu, snapshot, diff} from './harness.mjs';
+import {FIX, TMP, assert, sleep, idbAll, PDFDocument, JSZip, restoreZip, openBackupMenu, openSetMenu, snapshot, diff, annotSettled} from './harness.mjs';
 import {cacheName, precachePaths, waitInstalled, navCounter, goOffline, throttleProxy, until, makeSiteCopy, removeCopy, cacheKeys, swState, toRepoPath, intercept} from './site-copy.mjs';
 
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
@@ -143,7 +143,7 @@ export const loops = [
       await waitSub(page, /^Page 1 of 3$/, 'back to page 1');
 
       /* a stroke on page 1 */
-      await page.click('#vAnn');
+      await page.click('#vAnn'); await annotSettled(page);
       await page.click('#tools [data-tool=pen][data-color="#1a1a1a"]');
       let b = await sheetBox(page);
       const x0 = b.x + b.width * .3, y0 = b.y + b.height * .4;

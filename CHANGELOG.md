@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: Fixes from the UI review (on stage, Library, Crop)
+- **In Annotate, a finger no longer turns the page.** With Finger draws off, a finger stroke used to look like a swipe and jump to the next song. Now nothing moves, and ChartShark says once: tap "Finger draws" to draw with your finger; the arrows turn pages. A quick tap at the edge still turns the page, as before.
+- **The song name has room in the top bar** on a tablet held upright, in Split View and on a phone. Under 1024 px wide, Crop, Annotate, Two pages and Full screen move into one **Tools** button, and the bar is one row. Wider screens look as before.
+- **The chart no longer hides under the Annotate tools.** While Annotate is on, the page shrinks to fit above the tool bar, so you can mark the last line. Done gives the full size back.
+- **The ‹ › page buttons are wider** (44 px, like every other button).
+- **The Library shows more songs.** Search, Add PDFs, Import, Share, Back up / Sync (and Collections, when you have none yet) share one row on a tablet: the first song is about 110 px higher. A phone keeps two lines.
+- **Crop's messages sit in Crop's own bar**, under the word Crop, instead of covering its buttons.
+
 ## 2026-12-21: Capo/Transpose, now for scans too
 - **Try a capo is now called Capo/Transpose** in each song's ⋯ menu. It works as before: a copy to try a capo or a new key on, and your chart stays as it is.
 - **It now reads a chart that is only a picture** (a scan or a photo), the same way Reformat does. ChartShark asks first ("Read the picture"), then reads the words and chords from the picture on the tablet, with no internet needed. Cancel stops it.

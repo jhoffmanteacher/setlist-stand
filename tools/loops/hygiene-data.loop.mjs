@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, download, answerRestore, closeRestored} from './harness.mjs';
+import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, download, answerRestore, closeRestored, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 const songCount = page => page.locator('#libList [data-open]').count();
@@ -108,7 +108,7 @@ export const loops = [
     /* the ONLY change since the restore is one pen stroke (an ink page, saved on its own): the reminder must still come */
     await page.click('#libList [data-open]');
     await page.waitForSelector('#viewer.on #stage .sheet canvas');
-    await page.click('#vAnn');
+    await page.click('#vAnn'); await annotSettled(page);
     const b = await page.locator('#stage .sheet').first().boundingBox();
     await page.mouse.move(b.x + b.width * .3, b.y + b.height * .4); await page.mouse.down();
     for(let i = 1; i <= 8; i++) await page.mouse.move(b.x + b.width * (.3 + i * .04), b.y + b.height * (.4 + i * .01));

@@ -4,7 +4,7 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, download, backupNow, wipe, restoreZip, PDFDocument, openShareMenu, openBackupMenu, driveBox, WEBKIT, openSetMenu} from './harness.mjs';
+import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, download, backupNow, wipe, restoreZip, PDFDocument, openShareMenu, openBackupMenu, driveBox, WEBKIT, openSetMenu, annotSettled} from './harness.mjs';
 import {installFakeGoogle} from './fake-google.mjs';
 import {setAct, setDelete, answerSetDelete} from './setrow.mjs';
 
@@ -105,7 +105,7 @@ async function cspLoop(ctx){
     /* import, open, draw, text note */
     await importFixtures(page);
     await openSong(page, 'Three-page');
-    await page.click('#vAnn');
+    await page.click('#vAnn'); await annotSettled(page);
     await page.click('#tools [data-tool=pen][data-color="#1a1a1a"]');
     const b = await page.locator('#stage .sheet').first().boundingBox();
     const x0 = b.x + b.width * .3, y0 = b.y + b.height * .4;
@@ -368,7 +368,7 @@ async function dialogLoop(ctx){
 
     /* the note dialog over the viewer: Escape cancels the note only, the viewer stays in Annotate */
     await openSong(page, 'Three-page');
-    await page.click('#vAnn');
+    await page.click('#vAnn'); await annotSettled(page);
     await page.click('#tools [data-tool=text]');
     const b = await page.locator('#stage .sheet').first().boundingBox();
     await page.mouse.click(b.x + b.width * .3, b.y + b.height * .5);
@@ -666,14 +666,24 @@ async function shareMenuLoop(ctx){
       await s.goto();
       await importFixtures(page);
 
-      /* the top: row 1 is the search box and Add PDFs; row 2 (#libMenus) holds the menu buttons; the three old buttons are gone */
+      /* the top (Jonathan, 2026-12-21): ONE row holds the search box, Add PDFs, Import, Share, Back up / Sync and, with no collections, the
+         Collections button, so the first song starts in the top half of the screen; the three old buttons are gone */
       for(const gone of ['[data-split]', '[data-sharesongs]', '[data-shareimport]']) assert(await page.locator('#view ' + gone).count() === 0, `${at}: the Library still has ${gone}`);
       const row1 = (await page.locator('#view .bar').first().locator('button').allTextContents()).map(t => /^Undo\b/.test(t) ? 'Undo' : t);     // "Undo: <what>" when there is something to undo
-      assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
+      assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs', 'Import', 'Share', 'Back up / Sync', 'Collections']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
       assert(await page.locator('#status [data-undo]').count() === 1, `${at}: the header's status row has no Undo button`);     // Undo lives in the header's slim row (2026-12-03)
       const row2 = await page.locator('#view #libMenus button').allTextContents();
-      assert(row2[0] === 'Import' && row2[1] === 'Share' && await page.locator('#view [data-importmenu]').count() === 1, `${at}: row 2 holds ${JSON.stringify(row2)}`);
-      assert(await page.evaluate(() => document.querySelector('#libMenus').previousElementSibling === document.querySelector('#view .bar')), `${at}: row 2 is not right under row 1`);
+      assert(row2[0] === 'Import' && row2[1] === 'Share' && row2.length === 3 && await page.locator('#view [data-importmenu]').count() === 1, `${at}: #libMenus holds ${JSON.stringify(row2)}`);
+      assert(await page.evaluate(() => document.querySelector('#libMenus').parentElement === document.querySelector('#view .bar')), `${at}: the menu buttons are not in the search row`);
+      const top = await page.evaluate(() => {
+        const bar = document.querySelector('#view .bar'), y = e => Math.round(e.getBoundingClientRect().top), first = document.querySelector('#libList .row');
+        return {tops: [...bar.querySelectorAll('input, button')].map(y), first: first && y(first), h: innerHeight, over: document.documentElement.scrollWidth - innerWidth};
+      });
+      if(w === 1280){
+        assert(new Set(top.tops).size === 1, `${at}: the search row is not one line: ${JSON.stringify(top.tops)}`);
+        assert(top.first !== null && top.first < top.h / 2, `${at}: the first song starts ${top.first} px down, not in the top half (${top.h / 2})`);
+      }
+      assert(top.over <= 0, `${at}: the Library is ${top.over} px wider than the window`);
 
       await checkMenuBox(page, '#view [data-importmenu]', 'Import', 'Import', [
         ['files', 'PDFs from Files', 'Pick PDF charts on this tablet (the same as Add PDFs)'],
@@ -686,9 +696,10 @@ async function shareMenuLoop(ctx){
 
       /* each item starts its own action, and the box is gone */
       for(const [item, id] of [['files', 'file'], ['split', 'splitFile'], ['import', 'shareFile'], ['chartupdate', 'chartUpdateFile']]){
-        const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openShareMenu(page, item)]);
+        const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openShareMenu(page, item)]).catch(e => { throw new Error(`${at}: the ${item} item opened no file chooser: ${e.message.split('\n')[0]}`); });
         assert(await fc.element().evaluate(e => e.id) === id, `${at}: ${item} opened the wrong file chooser`);
         await noModal(page);
+        await sleep(600);       // headless Chromium drops the next mouse press that comes within about half a second of an unanswered file chooser, when the next button is near the item just tapped (the Import button is, now that it sits in the search row)
       }
       await openShareMenu(page, 'paste');
       await page.locator('.modal.pastebox').waitFor();

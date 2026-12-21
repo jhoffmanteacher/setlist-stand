@@ -11,7 +11,7 @@
  * Gestures and selectors are the ones tools/loops/ink-notes.loop.mjs uses.
  */
 import path from 'node:path';
-import {FIX, assert, sleep, idbAll} from './harness.mjs';
+import {FIX, assert, sleep, idbAll, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 const HOUR = 36e5;
@@ -85,7 +85,7 @@ async function setup(ctx, {strokes, pageU, file = 'one-page.pdf', open = true}){
     if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
     await page.waitForFunction(() => document.querySelectorAll('#stage .sheet').length === 1 && document.querySelector('#stage .ink[data-pn="1"]'), null, {timeout: 5000});
     if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
-    await page.waitForSelector('#tools:not([hidden])');
+    await annotSettled(page);
     const b = await page.locator('#stage .ink[data-pn="1"]').boundingBox();
     at = (fx, fy) => ({x: b.x + b.width * fx, y: b.y + b.height * fy});
     at.w = b.width;

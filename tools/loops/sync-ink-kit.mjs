@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {assert, sleep, idbAll, PDFDocument, sha256, TMP, download, openSetMenu} from './harness.mjs';
+import {assert, sleep, idbAll, PDFDocument, sha256, TMP, download, openSetMenu, annotSettled} from './harness.mjs';
 import {canon, canonHash} from './sync-model.mjs';
 import {syncTap} from './sync-two.mjs';
 import {showAll, noModal} from './sync-kit.mjs';
@@ -175,7 +175,7 @@ export async function openOn(t, songId, pn = 1){
   }
   await page.waitForSelector(`#stage .ink[data-pn="${pn}"]`, {timeout: 4000});
   if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
-  await page.waitForSelector('#tools:not([hidden])');
+  await annotSettled(page);
   const b = await page.locator(`#stage .ink[data-pn="${pn}"]`).boundingBox();
   const at = (fx, fy) => ({x: b.x + b.width * fx, y: b.y + b.height * fy});
   Object.assign(at, {w: b.width, songId, pn, key: songId + ':' + pn});

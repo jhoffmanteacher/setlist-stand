@@ -11,6 +11,11 @@
  *       Escape closes the song; nothing stored changed; no page errors.
  *   - a tablet in Split View (window 390x844, screen 1024x768): Annotate and Crop are offered, Annotate opens its tools.
  *   - a tablet (1280x800): Annotate and Crop are offered; an edge tap turns the page and the top bar STAYS (the gig behaviour).
+ *   - phone 2 tools (Jonathan, 2026-12-21): a window narrower than 1024 px has ONE slim row: Back, the song's name whole, the arrows (44 px
+ *     wide), Tools and keep-screen-on; Crop, Annotate, Two pages and Full screen are in the Tools box (only the ones the device offers:
+ *     a phone has Two pages and Full screen), each running the bar's own button; Escape closes the box; at 1024 and wider the bar is as it was
+ *     with no Tools button. While Annotate is on the music ends at the top of the tool bar (and takes the full height again when it is off),
+ *     and a finger swipe with Finger draws off turns no page (an edge tap still does) and says why once.
  *   - phone 2 bar (Jonathan, 2026-12-04: the top bar hid the top of the music): on tablets both ways round, two pages and one,
  *     Split View and phones, every page drawn starts at or below the bar's bottom edge and ends on the screen, and the bar is
  *     slim (one row of 44 px buttons, at most 52 px, on a tablet as wide as an iPad); after a turn and with the bar tucked away the pages keep
@@ -33,6 +38,7 @@ async function backupFile(){
   };
   add('p2a', 'Autumn Leaves', 'Kosma', 'three-page.pdf', 3, {crop: {all: null, pages: {'2': {x: .1, y: .1, w: .8, h: .6}}}});
   add('p2b', 'Blue Bossa', 'Dorham', 'two-page.pdf', 2);
+  add('p2c', 'Late Train Home', 'The Lanterns', 'two-page.pdf', 2);      // a long name for the top bar (phone 2 tools)
   const stroke = {id: 'p2s1', t: 'pen', c: RED, w: .005, p: [[.1, .5], [.5, .5], [.9, .5], [.9, .55], [.1, .55]], updated: T};
   const ink = {'p2a:1': {updated: T, strokes: [stroke]}};
   const sets = [{id: 'p2set', name: 'Saturday', items: [{type: 'song', id: 'p2a'}, {type: 'song', id: 'p2b'}], colls: [], created: T, updated: T}];
@@ -62,9 +68,9 @@ const redInk = page => page.evaluate(() => {
   for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100 && d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) n++;
   return n;
 });
-async function openSong(page){
+async function openSong(page, id = 'p2a'){
   await page.click('#tLib');
-  await page.locator('#libList [data-open="p2a"]').click();
+  await page.locator(`#libList [data-open="${id}"]`).click();
   await waitFor(async () => (await page.locator('#viewer.on').count()) && /Page 1/.test(await sub(page)), 'the song did not open');
   await page.locator('#stage .sheet').first().waitFor();
   await sleep(600);
@@ -84,6 +90,17 @@ async function swipe(page, from, to){
   }, [Math.round(W * from), Math.round(W * to), Math.round(H / 2)]);
 }
 
+/* the Tools box: the ids of the bar buttons it offers, in order; the box is left open */
+async function toolsItems(page){
+  await page.click('#vMore'); await page.locator('.modal.menubox').waitFor();
+  const ids = await page.locator('.modal.menubox [data-item]').evaluateAll(l => l.map(b => b.dataset.item));
+  await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
+  return ids;
+}
+async function pickTool(page, id){
+  await page.click('#vMore'); await page.locator('.modal.menubox').waitFor();
+  await page.locator(`.modal.menubox [data-item="${id}"]`).click(); await page.locator('.modal').waitFor({state: 'detached'});
+}
 const PHONES = [[390, 844], [360, 640], [844, 390], [915, 412]];
 /* [name, window, screen (a phone when it is the window's size), two pages, the tallest bar allowed (a tablet: one row)] */
 const BAR_CASES = [
@@ -129,6 +146,11 @@ export const loops = [
       await sleep(500); await swipe(page, .2, .8);
       await waitFor(async () => await sub(page) === p0, async () => `a swipe did not turn back: ${await sub(page)}`);
       assert(!(await barShown(page)), 'the top bar stayed after a swipe on a phone');
+      assert(by('vMore').shown, `Tools is not on the screen at ${w}x${h}`);
+      if(!(await barShown(page))) await tapAt(page, .5);                    // the turns above tucked the bar away
+      await waitFor(() => barShown(page), 'the top bar did not come back');
+      const items = await toolsItems(page);
+      assert(items.includes('#v2up') && items.includes('#vFull') && !items.includes('#vAnn') && !items.includes('#vCrop'), `Tools on a ${w}x${h} phone holds ${JSON.stringify(items)} (Two pages and Full screen, no Annotate or Crop)`);
       /* Annotate and Crop cannot be reached any other way: the hidden buttons do nothing when pressed */
       await page.evaluate(() => { document.querySelector('#vAnn').click(); document.querySelector('#vCrop').click(); });
       await sleep(400);
@@ -147,8 +169,10 @@ export const loops = [
     try{
       await s.goto(); await restoreZip(page, await backupFile());
       await openSong(page);
-      assert(await page.locator('#vAnn').isVisible() && await page.locator('#vCrop').isVisible(), 'a tablet in Split View lost Annotate or Crop');
-      await page.locator('#vAnn').click();
+      /* the narrow window keeps Annotate and Crop in the Tools box (the bar has no room for them beside the name) */
+      assert(await page.locator('#vMore').isVisible(), 'a tablet in Split View has no Tools button');
+      assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(['#vCrop', '#vAnn', '#v2up', '#vFull']), 'a tablet in Split View lost Annotate or Crop from Tools: ' + JSON.stringify(await toolsItems(page)));
+      await pickTool(page, '#vAnn');
       await waitFor(async () => page.locator('#tools').isVisible(), 'Annotate did not open its tools in Split View');
       await page.locator('#tDone').click();
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
@@ -205,4 +229,101 @@ export const loops = [
       console.log(`    ${name} ${w}x${h}: bar ${Math.round(g0.bar)} px, page ${Math.round(g0.sheets[0].w)}x${Math.round(g0.sheets[0].h)} from ${Math.round(g0.sheets[0].t)}`);
     } finally { await s.close(); }
   }})),
+
+  /* phone 2 tools (Jonathan, 2026-12-21): the top bar in a narrow window, the Tools box, the arrows */
+  ...[['android portrait', [800, 1280], false], ['phone', [412, 915], true], ['tablet landscape', [1280, 800], false]].map(([name, [w, h], phone]) => ({name: `phone 2 tools ${name} ${w}x${h}: one slim row with the song's name, Tools holds the rest`, async run(ctx){
+    const wide = w >= 1024;
+    const s = await ctx.session({viewport: {width: w, height: h}, screen: {width: w, height: h}, isMobile: phone, hasTouch: true, deviceScaleFactor: phone ? 2 : 1}), page = s.page;
+    try{
+      await s.goto(); await restoreZip(page, await backupFile());
+      await openSong(page, 'p2c');
+      const g = await barGeo(page), by = id => g.find(b => b.id === id);
+      const bar = await page.evaluate(() => document.querySelector('#vtop').getBoundingClientRect().height);
+      assert(bar <= 52, `the top bar is ${bar} px high at ${w}x${h}: it wrapped to more than one row`);
+      for(const id of ['vPrev', 'vNext']) assert(by(id).r - by(id).l >= 43.5, `${id} is only ${by(id).r - by(id).l} px wide at ${w}x${h} (at least 44)`);
+      if(wide){
+        assert(!by('vMore').shown, 'Tools shows in a window 1024 px wide or more');
+        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull']) assert(by(id).shown, `${id} is missing from the bar at ${w}x${h}`);
+      } else {
+        assert(by('vMore').shown && by('vAwake').shown, `Tools or keep-screen-on is missing at ${w}x${h}`);
+        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull']) assert(!by(id).shown, `${id} still sits in the bar at ${w}x${h}`);
+        const ttl = await page.evaluate(() => { const b = document.querySelector('#vTitle'); return {text: b.textContent, sw: b.scrollWidth, cw: b.clientWidth}; });
+        assert(ttl.text === 'Late Train Home - The Lanterns', `the title reads "${ttl.text}"`);
+        if(!phone) assert(ttl.sw <= ttl.cw, `the song's name is cut at ${w}x${h}: "${ttl.text}" needs ${ttl.sw} px, has ${ttl.cw}`);
+        else assert(ttl.cw >= 90, `the song's name has only ${ttl.cw} px on a ${w}x${h} phone`);
+        /* the box: only what the device offers, each item runs the bar's own button, Escape closes it */
+        assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(phone ? ['#v2up', '#vFull'] : ['#vCrop', '#vAnn', '#v2up', '#vFull']), `Tools offers ${JSON.stringify(await toolsItems(page))} at ${w}x${h}`);
+        const two = await page.getAttribute('#v2up', 'aria-pressed');
+        await pickTool(page, '#v2up');
+        await waitFor(async () => await page.getAttribute('#v2up', 'aria-pressed') !== two, 'Two pages in Tools did not switch it');
+        await page.click('#vMore');
+        const labels = await page.locator('.modal.menubox [data-item] b').allTextContents();
+        assert(labels.includes(two === 'true' ? 'Two pages: off' : 'Two pages: on'), 'Tools names Two pages wrongly: ' + JSON.stringify(labels));
+        await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
+        assert(await page.evaluate(() => document.activeElement && document.activeElement.id) === 'vMore', 'focus did not go back to Tools');
+        await pickTool(page, '#v2up');                  // as it was
+        if(!phone){
+          /* Annotate through Tools: its tool bar opens, and the back gesture / Escape closes it (one layer) */
+          await pickTool(page, '#vAnn');
+          await waitFor(() => page.locator('#tools').isVisible(), 'Annotate did not open from Tools');
+          await page.keyboard.press('Escape');
+          await waitFor(() => page.locator('#tools').isHidden(), 'Escape did not close Annotate');
+          await pickTool(page, '#vCrop');
+          await waitFor(() => page.locator('#cropper').isVisible(), 'Crop did not open from Tools');
+          await page.click('#cropCancel'); await waitFor(() => page.locator('#cropper').isHidden(), 'Crop did not close');
+        }
+      }
+      if(process.env.SS_SHOTS) await page.screenshot({path: path.join(process.env.SS_SHOTS, `tools-${name.replace(/ /g, '-')}-${w}x${h}.png`)});
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+  }})),
+
+  {name: 'phone 2 tools annotate: a finger swipe turns no page, an edge tap does, and the music ends above the tool bar', async run(ctx){
+    for(const [w, h] of [[1280, 800], [800, 1280]]){
+      const s = await ctx.session({viewport: {width: w, height: h}, screen: {width: w, height: h}, hasTouch: true}), page = s.page;
+      try{
+        await s.goto(); await restoreZip(page, await backupFile());
+        await page.evaluate(() => { try{ localStorage.setItem('ss-two', '0'); }catch(e){} });
+        await page.reload(); await page.locator('#tLib').waitFor();
+        await openSong(page, 'p2a');
+        const geo = () => page.evaluate(() => {
+          const st = document.querySelector('#stage').getBoundingClientRect(), t = document.querySelector('#tools'), tr = t.getBoundingClientRect();
+          return {stage: {t: st.top, b: st.bottom}, tools: t.hidden ? null : {t: tr.top, b: tr.bottom}, vh: innerHeight,
+            sheet: [...document.querySelectorAll('#stage .sheet')].map(e => { const r = e.getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), b: r.bottom}; })};
+        });
+        const g0 = await geo();
+        assert(!g0.tools && Math.round(g0.stage.b) === g0.vh, `the stage does not reach the foot of the screen with Annotate off at ${w}x${h}: ${JSON.stringify(g0.stage)}`);
+        /* Annotate on (through Tools when the window is narrow) */
+        if(w >= 1024) await page.click('#vAnn'); else await pickTool(page, '#vAnn');
+        await waitFor(() => page.locator('#tools').isVisible(), 'Annotate did not open');
+        await waitFor(async () => { const g = await geo(); return g.tools && g.stage.b <= g.tools.t + 0.5 && g.sheet.length && g.sheet[0].b <= g.tools.t + 0.5; }, async () => `with Annotate on, the music does not end above the tool bar at ${w}x${h}: ${JSON.stringify(await geo())}`);
+        const g1 = await geo();
+        assert(g1.stage.b <= g1.tools.t + 0.5, `the stage (bottom ${g1.stage.b}) runs under the tool bar (top ${g1.tools.t}) at ${w}x${h}`);
+        if(process.env.SS_SHOTS) await page.screenshot({path: path.join(process.env.SS_SHOTS, `annot-${w}x${h}.png`)});
+        /* a finger swipe: no turn, one explanation */
+        const p0 = await sub(page);
+        await swipe(page, .8, .2);
+        await waitFor(async () => /Finger draws/.test(await page.locator('#toast').textContent()), 'a finger swipe in Annotate said nothing about Finger draws');
+        assert(await page.locator('#toast').textContent() === 'To draw with your finger, tap "Finger draws" first. The arrows turn pages.', 'the swipe hint reads: ' + await page.locator('#toast').textContent());
+        await sleep(300);
+        assert(await sub(page) === p0, `a finger swipe in Annotate turned the page: ${p0} -> ${await sub(page)}`);
+        await swipe(page, .2, .8); await sleep(300);
+        assert(await sub(page) === p0, 'a finger swipe to the right in Annotate turned the page');
+        /* an edge tap still turns */
+        await tapAt(page, .9);
+        await waitFor(async () => await sub(page) !== p0, 'an edge tap in Annotate no longer turns the page');
+        /* Annotate off: the full height again */
+        await tapAt(page, .1);                                             // back to page 1 (page 2 has its own crop, so its size differs)
+        await waitFor(async () => await sub(page) === p0, 'an edge tap in Annotate did not turn back');
+        await page.click('#tDone');
+        await waitFor(async () => { const g = await geo(); return !g.tools && Math.round(g.stage.b) === g.vh && g.sheet.length && g.sheet[0].h === g0.sheet[0].h; }, async () => `the music did not take the full height back when Annotate went off at ${w}x${h}: ${JSON.stringify(await geo())} (was ${JSON.stringify(g0.sheet)})`);
+        /* a swipe with Annotate off still turns */
+        const p1 = await sub(page);
+        await swipe(page, .8, .2);
+        await waitFor(async () => await sub(page) !== p1, 'a swipe with Annotate off no longer turns the page');
+        assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+        console.log(`    ${w}x${h}: stage bottom ${Math.round(g1.stage.b)} <= tools top ${Math.round(g1.tools.t)}; page ${g0.sheet[0].h} -> ${g1.sheet[0].h} px high with Annotate on`);
+      } finally { await s.close(); }
+    }
+  }},
 ];

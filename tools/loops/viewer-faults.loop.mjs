@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {TMP, assert, sha256, sleep, idbAll, PDFLib} from './harness.mjs';
+import {TMP, assert, sha256, sleep, idbAll, PDFLib, annotSettled} from './harness.mjs';
 
 const {PDFDocument, StandardFonts, rgb} = PDFLib;
 const BAD_CHART = 'This chart could not be opened. Your music is safe.', BAD_PAGE = 'This page could not be shown. Your music is safe.';
@@ -168,6 +168,7 @@ export const loops = [
     assert(await pageNo(page) === 1 && (await sub(page)).includes('of 3'), 'the counter does not say page 1 of 3: ' + await sub(page));
     /* the pen on the placeholder marks nothing on either song */
     if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
+    await annotSettled(page);
     await page.click('#tools [data-tool=pen][data-color="#d62828"]');
     await page.mouse.move(640, 250); await page.mouse.down(); await page.mouse.move(660, 450, {steps: 6}); await page.mouse.up();     // up and down: not a swipe
     assert(await title(page) === c.Second.title && await pageNo(page) === 1, `the stroke over the placeholder moved the viewer: "${await title(page)}" ${await sub(page)}`);
@@ -219,6 +220,7 @@ export const loops = [
     assert(bands.any10 === 0, 'something was drawn for the note with no text: ' + fmt(bands));
     /* Text where the damaged note sits opens a NEW note (it is not taken for a note); the eraser over everything throws nothing */
     if(await page.locator('#tools').isHidden()) await page.click('#vAnn');
+    await annotSettled(page);
     const b = await page.locator('#stage .sheet').boundingBox(), P = (fx, fy) => [b.x + b.width * fx, b.y + b.height * fy];
     await page.click('#tools [data-tool=text]');
     await page.mouse.click(...P(.12, .11));

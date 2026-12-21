@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FIX, TMP, assert, sha256, sleep, idbAll, download, openSetMenu} from './harness.mjs';
+import {FIX, TMP, assert, sha256, sleep, idbAll, download, openSetMenu, annotSettled} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {makeSiteCopy, removeCopy, intercept, cacheName, precachePaths, waitInstalled, askUpdate, until} from './site-copy.mjs';
 
@@ -81,7 +81,7 @@ const title = page => page.locator('#vTitle').textContent();
 const pageNo = async page => +((/Page (\d+)/.exec(await page.locator('#vSub').textContent()) || [])[1] || 0);
 async function annotPen(page){
   if(!(await page.locator('#tools').isVisible())) await page.click('#vAnn');
-  await page.waitForSelector('#tools:not([hidden])');
+  await annotSettled(page);
   await page.click(`#tools [data-tool=pen][data-color="${RED}"]`);
 }
 const sheetBox = page => page.locator('#stage .sheet').first().boundingBox();

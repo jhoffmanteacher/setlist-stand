@@ -223,6 +223,17 @@ export const wipe = async page => {
    The two "as it is" photographs must agree (something else repainting in that area, a redraw after a resize, would
    otherwise look like the element): if they do not, the whole check is tried again, and after three tries it throws.
    Nothing is assumed about colours. */
+/* Annotate is on and the music has settled above its tool bar (Jonathan, 2026-12-21: the stage ends at the tool bar's top edge, so a chart
+   that is as tall as the screen is drawn again, smaller, a moment after the tool bar shows). Loops that measure the page right after turning
+   Annotate on wait here first. */
+export async function annotSettled(page, timeout = 6000){
+  await page.waitForFunction(() => {
+    const t = document.querySelector('#tools'); if(!t || t.hidden) return false;
+    const top = t.getBoundingClientRect().top + 0.5, sheets = [...document.querySelectorAll('#stage .sheet')];
+    return document.querySelector('#stage').getBoundingClientRect().bottom <= top && sheets.every(e => e.getBoundingClientRect().bottom <= top);
+  }, null, {timeout});
+  await sleep(120);
+}
 export async function onScreen(page, sel){
   for(let attempt = 1; attempt <= 3; attempt++){
     const r = await page.evaluate(sel => {

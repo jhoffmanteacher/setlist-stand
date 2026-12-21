@@ -7,6 +7,7 @@ import {configure as configureReady, kick as kickReady, touch as touchReady, sto
 import {initBackNav, sync as syncHistory} from './backnav.js';
 import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointerMove, inkPointerUp, inkPointerCancel} from './ink.js';
 import {jumpList} from './songjump.js';
+import {menuBox} from './menubox.js';
 import {isPhone} from './device.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
 
@@ -220,6 +221,18 @@ function barFit(){
   barH = h; viewer.style.setProperty('--vbar', h + 'px');
   return true;
 }
+/* With Annotate on the music also ends above the tool bar (Jonathan, 2026-12-21: the bar covered the foot of the chart, so the last
+   line could not be marked): --vtools is that bar's height, 0 while it is hidden (css/app.css #stage). Returns true when it changed.
+   Pages are drawn again at the new size; kept pictures are keyed by size, so Annotate off finds the full-height ones again. */
+let toolsH = 0;
+export function toolsFit(){
+  const t = $('#tools'), h = t.hidden ? 0 : Math.ceil(t.getBoundingClientRect().height);
+  if(h === toolsH) return false;
+  toolsH = h; viewer.style.setProperty('--vtools', h + 'px');
+  return true;
+}
+let tt = 0;
+export function redrawForTools(){ clearTimeout(tt); tt = setTimeout(() => { if(viewer.classList.contains('on')) draw(); }, 60); }
 const stageSize = per => ({W:Math.floor((stage.clientWidth - 16 - (per - 1) * 6) / per), H:stage.clientHeight - 16});
 /* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them. */
 function setStage(...nodes){
@@ -459,7 +472,15 @@ stage.addEventListener('pointerup', e => {
   /* On a phone the top bar covers a large part of the chart, so a turn made on the page itself (a swipe or an edge tap)
      tucks it away; a tap in the middle brings it back. A tablet keeps the bar until that tap, as before. */
   const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };
-  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3){ tuck(); dx < 0 ? next() : prev(); return; }
+  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3){
+    /* In Annotate a finger that does not draw (Finger draws is off) must never turn the page: a stroke from right to left looked
+       like a swipe and jumped to the next song without a word (Jonathan, 2026-12-21). Say so once, and point at the arrows. */
+    if(V.annot && e.pointerType === 'touch' && !V.finger){
+      if(!V.fingerHint){ V.fingerHint = true; toast('To draw with your finger, tap "Finger draws" first. The arrows turn pages.'); }
+      return;
+    }
+    tuck(); dx < 0 ? next() : prev(); return;
+  }
   if(Math.hypot(dx, dy) < 12 && held < TAP_MS){
     const f = e.clientX / innerWidth;
     if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot) viewer.classList.toggle('hide');
@@ -488,6 +509,17 @@ export function initViewer(){
     return (await paintPage(doc, pn, sh.offsetWidth * f, sh.offsetHeight * f, cropOf(V.song, pn) || FULL_CROP)).cv;
   }});
   $('#vNext').onclick = next;
+  $('#vMore').onclick = () => {
+    const shown = id => !$(id).hidden, items = [];
+    if(shown('#vCrop')) items.push({id:'#vCrop', label:'Crop', hint:'Trim the margins off the page'});
+    if(shown('#vAnn')) items.push({id:'#vAnn', label:V.annot ? 'Annotate: on' : 'Annotate', hint:V.annot ? 'Tap to turn it off' : 'Pen, highlighter and notes'});
+    if(shown('#v2up')) items.push({id:'#v2up', label:V.two ? 'Two pages: on' : 'Two pages: off', hint:'Side by side when the screen is wide'});
+    if(shown('#vFull')) items.push({id:'#vFull', label:fsElement() ? 'Leave full screen' : 'Full screen', hint:'Hide the browser\'s bars'});
+    if(!items.length) return;
+    /* each item clicks the bar's own button in the very tap that chose it (Full screen needs that); the box is a modal(), so Escape
+       and the back gesture close it like any dialog (js/backnav.js) */
+    menuBox({title:'Tools', items, opener:$('#vMore'), run: id => { $(id).click(); }});
+  };
   $('#v2up').onclick = () => { V.two = !V.two; try{ localStorage.setItem('ss-two', V.two ? '1' : '0'); }catch(e){} stopReady(); V.cache.clear(); draw(); };
   /* An iPad app opened from the Home Screen icon (navigator.standalone, an iOS-only flag) already fills the screen and the
      browser refuses the Full screen call there, so the button would only say "not available": leave it out. */
@@ -519,5 +551,8 @@ export function initViewer(){
   const redraw = () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); };
   addEventListener('resize', redraw);
   /* the bar's height changes when its buttons wrap to a second row (a narrow window, Split View): the stage follows and the pages are sized again */
-  if(window.ResizeObserver) new ResizeObserver(() => { if(barFit()) redraw(); }).observe($('#vtop'));
+  if(window.ResizeObserver){
+    new ResizeObserver(() => { if(barFit()) redraw(); }).observe($('#vtop'));
+    new ResizeObserver(() => { if(toolsFit()) redrawForTools(); }).observe($('#tools'));      // the tool bar wraps to a second row when the window narrows
+  }
 }

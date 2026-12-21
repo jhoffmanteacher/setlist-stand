@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, ROOT, assert, sleep, snapshot, diff, idbAll} from './harness.mjs';
+import {FIX, ROOT, assert, sleep, snapshot, diff, idbAll, annotSettled} from './harness.mjs';
 import {makeSiteCopy, removeCopy, goOffline, cacheName, precachePaths, navCounter, swState, cacheKeys, waitInstalled, askUpdate, until} from './site-copy.mjs';
 
 const bannerShown = page => page.evaluate(() => { const b = document.querySelector('#update'); return !!b && !b.hidden && b.getBoundingClientRect().height > 0; });
@@ -68,7 +68,7 @@ async function buildLibrary(page){
   await page.click('.modal [data-ok]');
   await page.waitForFunction(() => document.querySelectorAll('#items > li.row').length === 2, null, {timeout: 5000});
   await openSong(page, 'Three-page');
-  await page.click('#vAnn');
+  await page.click('#vAnn'); await annotSettled(page);
   await page.click('#tools [data-tool=pen][data-color="#1a1a1a"]');
   const b = await page.locator('#stage .sheet').first().boundingBox();
   const x0 = b.x + b.width * .3, y0 = b.y + b.height * .4;
