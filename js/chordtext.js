@@ -60,6 +60,7 @@ export function cleanText(text){
     .replace(/[  -   　]/g, ' ')
     .replace(/\[\/?ch\]/gi, '')
     .replace(/\[\/?tab\]/gi, '')
+    .replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n')       // one spelling (the PDF's letters have no ♯ ♭ ♮), one character for one: columns stay
     .split('\n').map(l => {
       if(!l.includes('\t')) return l.replace(/\s+$/, '');
       let out = '';

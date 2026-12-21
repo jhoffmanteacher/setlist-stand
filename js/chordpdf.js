@@ -10,7 +10,8 @@
    - A section name stays on the page with what follows it; "N / M" at the foot when there is more than one page.
    - No dates or ids are written (updateMetadata off), so the same text and settings give the same bytes: Add PDFs' duplicate
      check then says "already in your library" for a chart pasted twice.
-   - A character the built-in fonts cannot draw becomes "?" (they know Western European letters, quotes and dashes). */
+   - ♯ ♭ ♮ are drawn as # b n (as js/print.js does). Any other character the built-in fonts cannot draw becomes "?" (they know
+     Western European letters, quotes and dashes). */
 
 export const SIZES = [10, 11, 12, 13, 14, 16, 18, 20];
 const PAGE = [612, 792], MARGIN = 40, CHAR = 0.6;               // Courier: every letter is 0.6 of the text size wide
@@ -86,7 +87,7 @@ export async function makeChartPdf({song = '', artist = '', version = '', key = 
     head: await doc.embedFont(StandardFonts.HelveticaBold), sub: await doc.embedFont(StandardFonts.Helvetica),
   };
   const known = new Set(f.words.getCharacterSet());
-  const safe = s => [...String(s)].map(c => known.has(c.codePointAt(0)) ? c : '?').join('');
+  const safe = s => [...String(s).replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n')].map(c => known.has(c.codePointAt(0)) ? c : '?').join('');
   const pt = size && SIZES.includes(size) ? size : fitSize(rows), w = cols(pt), lh = pt * 1.25;
   const colour = c => rgb(...c);
 

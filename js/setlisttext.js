@@ -71,11 +71,13 @@ export const norm = s => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, ''
 const key = s => { const q = norm(s), r = q.replace(/^(?:the|an|a) /, ''); return r || q; };
 const titleOf = s => s.title || [s.song, s.version ? `(${s.version})` : '', s.artist ? `- ${s.artist}` : ''].filter(Boolean).join(' ');
 /* The songs a line could mean: the whole line against the full title ("Song (version) - Artist"), else against the song
-   name alone, else, when the line has " - ", the part before as the song name and the part after as the artist. */
+   name alone, else against "Song (version)" without the artist ("Song (Part 2)"), else, when the line has " - ", the part
+   before as the song name and the part after as the artist. */
 export function matchLine(line, songs){
   const q = key(line); if(!q) return [];
   let hit = songs.filter(s => key(titleOf(s)) === q);
   if(!hit.length) hit = songs.filter(s => key(s.song || s.title) === q);
+  if(!hit.length) hit = songs.filter(s => s.version && key(`${s.song || s.title} (${s.version})`) === q);
   if(!hit.length && q.includes(' - ')){
     const parts = norm(line).split(' - '), found = new Set();      // each side loses its own leading The/A/An ("Song - The Artist")
     for(let i = 1; i < parts.length; i++){

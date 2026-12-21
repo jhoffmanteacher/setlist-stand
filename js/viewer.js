@@ -1,4 +1,4 @@
-import {$, toast, hooks} from './util.js';
+import {$, toast, hooks, disarm} from './util.js';
 import {get, getInkPages, songById, cropOf} from './store.js';
 import {openCropper} from './crop.js';
 import {awakeOpen, awakeClose, initAwake} from './awake.js';
@@ -229,13 +229,19 @@ export function toolsFit(){
   const t = $('#tools'), h = t.hidden ? 0 : Math.ceil(t.getBoundingClientRect().height);
   if(h === toolsH) return false;
   toolsH = h; viewer.style.setProperty('--vtools', h + 'px');
+  document.body.style.setProperty('--toastup', h + 'px');       // the toast sits above the bar, never over its buttons (#toast in css/app.css)
   return true;
 }
 let tt = 0;
 export function redrawForTools(){ clearTimeout(tt); tt = setTimeout(() => { if(viewer.classList.contains('on')) draw(); }, 60); }
 const stageSize = per => ({W:Math.floor((stage.clientWidth - 16 - (per - 1) * 6) / per), H:stage.clientHeight - 16});
-/* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them. */
+/* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them.
+   When other pages come up (not a redraw of the same ones), a first tap on Clear page is forgotten: it was for the pages that left
+   (2026-12-21). A redraw keeps it, or a tool bar whose rows change with "Tap again" would forget it every time. */
+let onStage = '';
 function setStage(...nodes){
+  const shows = !nodes.length || V.brk ? '' : [V.qi, V.id, V.page, V.per].join(':');
+  if(shows !== onStage){ onStage = shows; disarm($('#tClear')); }
   const old = [...stage.querySelectorAll('canvas')];
   stage.replaceChildren(...nodes);
   for(const cv of old) V.cache.unused(cv);
@@ -457,6 +463,7 @@ let gest = null;
 export const TAP_MS = 500;
 stage.addEventListener('pointerdown', e => {
   touchReady();
+  if(V.annot && e.pointerType === 'pen') V.penSeen = true;     // from now on a finger or palm that moves up or down is left alone (see pointerup)
   if(inkPointerDown(e)) return;
   if(zoomDown(e)){ gest = null; return; }        // two fingers on a phone: a pinch, never a tap or a swipe (js/zoom.js)
   if(gest && !e.isPrimary && Date.now() - gest.t < 2000) return;
@@ -472,15 +479,15 @@ stage.addEventListener('pointerup', e => {
   /* On a phone the top bar covers a large part of the chart, so a turn made on the page itself (a swipe or an edge tap)
      tucks it away; a tap in the middle brings it back. A tablet keeps the bar until that tap, as before. */
   const tuck = () => { if(isPhone() && !V.annot) viewer.classList.add('hide'); };
-  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3){
-    /* In Annotate a finger that does not draw (Finger draws is off) must never turn the page: a stroke from right to left looked
-       like a swipe and jumped to the next song without a word (Jonathan, 2026-12-21). Say so once, and point at the arrows. */
-    if(V.annot && e.pointerType === 'touch' && !V.finger){
-      if(!V.fingerHint){ V.fingerHint = true; toast('To draw with your finger, tap "Finger draws" first. The arrows turn pages.'); }
-      return;
-    }
-    tuck(); dx < 0 ? next() : prev(); return;
+  const sideways = Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3;
+  /* In Annotate a finger that does not draw (Finger draws is off) must never turn the page: a stroke from right to left looked
+     like a swipe and jumped to the next song without a word (Jonathan, 2026-12-21). Say so once, and point at the arrows: for any
+     stroke of 20 px or more, but once the stylus has been used only for a sideways one (a resting palm slides a little). */
+  if(V.annot && e.pointerType === 'touch' && !V.finger && (sideways || Math.hypot(dx, dy) >= 20)){
+    if((sideways || !V.penSeen) && !V.fingerHint){ V.fingerHint = true; toast('To draw with your finger, tap "Finger draws" first. The arrows turn pages.'); }
+    return;
   }
+  if(sideways){ tuck(); dx < 0 ? next() : prev(); return; }
   if(Math.hypot(dx, dy) < 12 && held < TAP_MS){
     const f = e.clientX / innerWidth;
     if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot) viewer.classList.toggle('hide');

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: Six fixes from the Opus 5.6 review
+- **Clear page always takes two taps on the same page.** A first tap used to carry over a page turn, so one tap could clear the next page or song.
+- **Undo after Clear page brings back both pages** when two are showing, in one tap.
+- **Pasted chords with real ♭ and ♯ signs print as b and #**, not as "?".
+- **A setlist PDF keeps "(Part 2)"** and endings like it, so it no longer picks Part 1. If that part is not in your Library, it becomes a placeholder. Tempo notes such as "(116)" are still taken off.
+- **In Annotate, the "Finger draws" hint shows for any finger stroke**, not only a sideways one, and messages sit above the tool bar instead of over it.
+- **Paste chords waits for a pause in typing** before it draws the chart again.
+
 ## 2026-12-21: Fixes from the UI review (on stage, Library, Crop)
 - **In Annotate, a finger no longer turns the page.** With Finger draws off, a finger stroke used to look like a swipe and jump to the next song. Now nothing moves, and ChartShark says once: tap "Finger draws" to draw with your finger; the arrows turn pages. A quick tap at the edge still turns the page, as before.
 - **The song name has room in the top bar** on a tablet held upright, in Split View and on a phone. Under 1024 px wide, Crop, Annotate, Two pages and Full screen move into one **Tools** button, and the bar is one row. Wider screens look as before.

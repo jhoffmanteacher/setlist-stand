@@ -261,11 +261,17 @@ export function pick(songs, {title = 'Add songs', button = 'Add', needOne = fals
     ok.onclick = () => { const ids = ordered ? [...order] : long.filter(s => order.includes(s.id)).map(s => s.id); m.remove(); res(ids); };
   });
 }
-/* two-tap confirm instead of confirm() */
+/* two-tap confirm instead of confirm(). The first tap lasts 3 s, or until disarm(btn): what the button would act on has changed
+   (the confirming tap disarms too). The timer and the button's own words are kept per button, so an old timer never ends a new tap. */
+const arms = new WeakMap();
+export function disarm(btn){
+  const a = arms.get(btn); if(!a) return;
+  clearTimeout(a.timer); arms.delete(btn); delete btn.dataset.armed; btn.textContent = a.text;
+}
 export function armed(btn, msg = 'Tap again'){
-  if(btn.dataset.armed) return true;
-  const t = btn.textContent; btn.dataset.armed = 1; btn.textContent = msg;
-  setTimeout(() => { delete btn.dataset.armed; btn.textContent = t; }, 3000);
+  if(btn.dataset.armed){ disarm(btn); return true; }
+  arms.set(btn, {text:btn.textContent, timer:setTimeout(() => disarm(btn), 3000)});
+  btn.dataset.armed = 1; btn.textContent = msg;
   return false;
 }
 

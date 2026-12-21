@@ -476,7 +476,157 @@ async function loopPenWidths(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- Clear page, the spread, the finger hint and the toast (2026-12-21) ---------- */
+/* Two songs (two-page.pdf as "Alpha", three-page.pdf as "Beta") in one setlist, opened in the viewer with Annotate on. */
+async function twoSongSet(s){
+  const {page} = s;
+  await s.goto();
+  await page.setInputFiles('#file', await Promise.all([['Alpha', 'two-page.pdf'], ['Beta', 'three-page.pdf']].map(async ([n, f]) => ({name: n + '.pdf', mimeType: 'application/pdf', buffer: await fsp.readFile(path.join(FIX, f))}))));
+  await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 2, null, {timeout: 20000});
+  const all = Object.values(await idbAll(page, 'songs')), ids = ['Alpha', 'Beta'].map(t => all.find(x => x.title === t)?.id);
+  assert(ids[0] && ids[1], 'the two songs were not imported');
+  await page.evaluate(async ids => { const st = await import('./js/store.js'), t = Date.now(); await st.putAll([{store: 'sets', key: 'turns', value: {id: 'turns', name: 'Turns', items: ids.map(id => ({type: 'song', id})), colls: [], created: t, updated: t}}]); }, ids);
+  await page.reload(); await page.waitForSelector('#libList');
+  await page.click('#tSets'); await page.click('#view [data-set="turns"]');
+  await page.click('#view [data-play="turns"]');
+  await page.waitForSelector('#viewer.on #stage .sheet canvas');
+  return ids;
+}
+const sheetsAre = (page, pns) => page.waitForFunction(pns => [...document.querySelectorAll('#stage .ink')].map(c => +c.dataset.pn).join() === pns, pns.join(), {timeout: 8000});
+const titleIs = (page, t) => page.waitForFunction(t => document.querySelector('#vTitle').textContent === t, t, {timeout: 8000});
+const marks = async (page, key) => (await inkRec(page, key)).strokes.filter(x => !x.deleted).length;
+/* a pen line across page pn, saved */
+async function scribble(page, id, pn, fy = .2){
+  const b = await page.locator(`#stage .ink[data-pn="${pn}"]`).boundingBox(), n = await marks(page, id + ':' + pn);
+  await mouseLine(page, {x: b.x + b.width * .2, y: b.y + b.height * fy}, {x: b.x + b.width * .8, y: b.y + b.height * fy}, 8);
+  await waitFor(async () => await marks(page, id + ':' + pn) === n + 1, `the stroke on page ${pn} was not saved`);
+}
+const clearText = page => page.locator('#tClear').textContent();
+
+async function loopClearForgotten(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    const [a, b] = await twoSongSet(s);
+    if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
+    await page.click('#vAnn'); await annotSettled(page);
+    await pickTool(page, `#tools [data-tool=pen][data-color="${BLACK}"]`);
+    await sheetsAre(page, [1]); await scribble(page, a, 1);
+    await page.keyboard.press('ArrowRight'); await sheetsAre(page, [2]); await scribble(page, a, 2);
+    await page.keyboard.press('ArrowLeft'); await sheetsAre(page, [1]);
+    /* each case: arm on what shows, change what shows, well inside the 3 s, and tap once */
+    const once = async (what, change, id, pn) => {
+      await page.click('#tClear');
+      assert(await clearText(page) === 'Tap again', what + ': setup: the first tap did not arm Clear page');
+      const t0 = Date.now();
+      await change();
+      const said = await clearText(page);
+      assert(Date.now() - t0 < 2800, what + ': setup: too slow to tell (the 3 s ran out by itself)');
+      assert(said === 'Clear page', `${what}: the button still reads "${said}"`);
+      await page.click('#tClear'); await sleep(300);
+      assert(await marks(page, id + ':' + pn) === 1, `${what}: ONE tap cleared page ${pn}`);
+    };
+    await once('a page turn', async () => { await page.keyboard.press('ArrowRight'); await sheetsAre(page, [2]); }, a, 2);
+    /* and the second tap on the same page still clears, and leaves the button unarmed */
+    await page.click('#tClear');
+    await waitFor(async () => await marks(page, a + ':2') === 0, 'two taps on the same page did not clear it');
+    assert(await clearText(page) === 'Clear page', 'after the confirming tap the button reads ' + await clearText(page));
+    await page.click('#tUndo');
+    await waitFor(async () => await marks(page, a + ':2') === 1, 'Undo did not bring page 2 back');
+    await once('Done and Annotate again', async () => { await page.click('#tDone'); await page.click('#vAnn'); await annotSettled(page); }, a, 2);
+    /* into the next song: its first page has a mark already */
+    await page.keyboard.press('ArrowRight'); await titleIs(page, 'Beta'); await sheetsAre(page, [1]); await scribble(page, b, 1);
+    await page.keyboard.press('ArrowLeft'); await titleIs(page, 'Alpha'); await sheetsAre(page, [2]);
+    await sleep(3100);                                  // the tap made after the last case has run out
+    await once('a turn into the next song', async () => { await page.keyboard.press('ArrowRight'); await titleIs(page, 'Beta'); await sheetsAre(page, [1]); }, b, 1);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+async function loopSpreadUndo(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    const [a, b] = await twoSongSet(s);
+    await page.keyboard.press('ArrowRight'); await titleIs(page, 'Beta'); await sheetsAre(page, [1, 2]);
+    await page.click('#vAnn'); await annotSettled(page);
+    await pickTool(page, `#tools [data-tool=pen][data-color="${BLACK}"]`);
+    await scribble(page, b, 1, .2); await scribble(page, b, 2, .2);
+    const counts = async () => [await marks(page, b + ':1'), await marks(page, b + ':2')].join();
+    const clear = async () => { await page.click('#tClear'); await page.click('#tClear'); await waitFor(async () => await counts() === '0,0', 'Clear page did not empty both pages of the spread'); };
+    await clear();
+    await page.click('#tUndo');
+    await waitFor(async () => await counts() === '1,1', async () => 'ONE Undo after Clear on a spread did not bring both pages back: ' + await counts());
+    for(const pn of [1, 2]) assert(await inkPixels(page, pn) > 10, `page ${pn} is not drawn after Undo`);
+    /* cleared, turned on, then Undo: both come back and the stage goes to the lower of them */
+    await clear();
+    await page.keyboard.press('ArrowRight'); await sheetsAre(page, [3]);
+    await page.click('#tUndo');
+    await waitFor(async () => await counts() === '1,1', async () => 'Undo from the next spread did not bring both pages back: ' + await counts());
+    await sheetsAre(page, [1, 2]);
+    for(const pn of [1, 2]) assert(await inkPixels(page, pn) > 10, `page ${pn} is not drawn after Undo from the next spread`);
+    /* the step before the Clear is still there, one mark at a time */
+    await page.click('#tUndo');
+    await waitFor(async () => await counts() === '1,0', async () => 'the next Undo did not take back the last stroke alone: ' + await counts());
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+async function loopFingerStroke(ctx){
+  const s = await ctx.session({hasTouch: true});
+  try{
+    const {page} = s;
+    const [a] = await twoSongSet(s);
+    if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
+    await sheetsAre(page, [1]);
+    const toastNow = () => page.evaluate(() => { const t = document.querySelector('#toast'); return t.classList.contains('on') && getComputedStyle(t).opacity === '1' ? t.textContent : ''; });
+    const hush = () => page.evaluate(() => { document.querySelector('#toast').classList.remove('on'); document.querySelector('#toast').textContent = ''; });
+    const toastBottom = () => page.evaluate(() => getComputedStyle(document.querySelector('#toast')).bottom);
+    const bottomBefore = await toastBottom();
+    const stroke = (type, dx, dy) => page.evaluate(([type, dx, dy]) => {
+      const st = document.querySelector('#stage'), r = st.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const el = document.elementFromPoint(x, y);
+      const mk = (t, k) => new PointerEvent(t, {pointerId: type === 'pen' ? 7 : 8, pointerType: type, isPrimary: true, bubbles: true, cancelable: true, clientX: x + dx * k, clientY: y + dy * k, buttons: t === 'pointerup' ? 0 : 1});
+      el.dispatchEvent(mk('pointerdown', 0)); st.dispatchEvent(mk('pointermove', 1)); st.dispatchEvent(mk('pointerup', 1));
+    }, [type, dx, dy]);
+    const hint = /Finger draws/;
+    const annot = async () => { await page.click('#vAnn'); await annotSettled(page); await hush(); };
+    const stays = async what => { assert(await page.locator('#vTitle').textContent() === 'Alpha', what + ': the song turned'); await sheetsAre(page, [1]); };
+    const shown = async what => { await waitFor(async () => hint.test(await toastNow()), what + ': no Finger draws hint', 2000); };
+    const silent = async what => { await sleep(500); assert(!hint.test(await toastNow()), what + ': the Finger draws hint showed'); };
+
+    await annot();
+    await stroke('touch', 4, 10); await silent('a finger that moved 11 px');
+    await stroke('touch', 5, 60); await shown('a finger stroke downwards'); await stays('a finger stroke downwards');
+    /* the toast is above the tool bar, at this width and where the bar takes two rows */
+    for(const vp of [{width: 1280, height: 800}, {width: 700, height: 1000}]){
+      await page.setViewportSize(vp); await annotSettled(page);
+      await waitFor(() => page.evaluate(() => document.querySelector('#toast').getBoundingClientRect().bottom <= document.querySelector('#tools').getBoundingClientRect().top),
+        async () => `${vp.width} px: the toast covers the tool bar: ` + await page.evaluate(() => JSON.stringify([document.querySelector('#toast').getBoundingClientRect().bottom, document.querySelector('#tools').getBoundingClientRect().top])), 3000);
+    }
+    await page.setViewportSize({width: 1280, height: 800}); await annotSettled(page); await hush();
+    await stroke('touch', 5, -60); await silent('a second stroke in the same session');
+    await stroke('touch', -200, 0); await silent('a sideways stroke after the hint'); await stays('a sideways stroke');
+    await page.click('#tDone'); await page.waitForSelector('#tools', {state: 'hidden'});
+    assert(await toastBottom() === bottomBefore, `with the tool bar gone the toast sits at ${await toastBottom()}, before at ${bottomBefore}`);
+
+    /* a new session with the stylus used: a palm sliding down is silent, a sideways stroke still says it */
+    await annot();
+    await stroke('pen', 30, 0); await waitFor(async () => await marks(page, a + ':1') === 1, 'the pen stroke was not saved'); await hush();
+    await stroke('touch', 5, 60); await silent('a finger moving down after the pen'); await stays('a finger moving down after the pen');
+    await stroke('touch', -200, 0); await shown('a sideways stroke after the pen'); await stays('a sideways stroke after the pen');
+    /* and the next session starts over */
+    await page.click('#tDone'); await annot();
+    await stroke('touch', 5, 60); await shown('a new session');
+    assert(await marks(page, a + ':1') === 1, 'a finger drew');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'ink: a first tap on Clear page is forgotten when the page or song turns or Annotate ends, so one tap never clears another page', run: loopClearForgotten},
+  {name: 'ink: one Undo brings back both pages of a two-page Clear page, from the next spread too', run: loopSpreadUndo},
+  {name: 'ink: any finger stroke in Annotate says tap Finger draws (only a sideways one once the stylus is in use), turns nothing, and the toast sits above the tool bar', run: loopFingerStroke},
   {name: 'ink: the eraser removes strokes but never a text note, and undo/clear treat notes as documented', run: loopEraserNotes},
   {name: 'ink: in full screen the note dialog, the crop screen and a toast are drawn on the screen and work', run: loopFullScreen},
   {name: 'ink: the stylus draws with Annotate off (pen, or the highlighter if chosen last), a finger does not, the hint shows once', run: loopStylusNoAnnotate},
