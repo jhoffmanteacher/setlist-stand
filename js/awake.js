@@ -1,6 +1,7 @@
 import {$, toast} from './util.js';
 
-/* Keeps the screen on while a song is open, and tells the truth about it.
+/* Keeps the screen on while a song is open, and while a Google Drive sync runs (a first sync can take minutes, and a dimmed
+   screen makes Android freeze the page). Tells the truth about it.
    Preference: localStorage `ss-awake` ('0' = off, anything else = on). The button's state:
      held       the browser gave us the lock                -> aria-pressed true
      off        the preference is off                      -> aria-pressed false
@@ -10,11 +11,14 @@ import {$, toast} from './util.js';
 const KEY = 'ss-awake';
 const MAY_DIM = 'This tablet may dim the screen. Set Auto-Lock to Never in Settings.';
 let sentinel = null, pending = null, isOpen = false, warned = false;
+/* Syncs running now. They need the lock whatever the preference says: that is only the viewer's button. */
+let holds = 0;
 /* The choice made in this page load wins; storage may be blocked (Safari "Block all cookies") or fail to save. */
 let chosen = null;
 
 const wanted = () => { if(chosen !== null) return chosen; try{ return localStorage.getItem(KEY) !== '0'; }catch(e){ return true; } };
-const state = () => sentinel ? 'held' : wanted() ? 'dim' : 'off';
+const needed = () => (isOpen && wanted()) || holds > 0;
+const state = () => !wanted() ? 'off' : sentinel ? 'held' : 'dim';     // the viewer's button: a sync's lock does not make it say "held"
 /* A Home Screen app on iOS or iPadOS before 18.4 is given the lock and the screen dims anyway (seen on Jonathan's iPad,
    17.7.11, 2026-11-27; Safari 18.4 fixed it). Without reading the user agent: only iOS sets `navigator.standalone`, and
    Safari got `Iterator.prototype.map` in that same 18.4. */
@@ -29,16 +33,16 @@ function render(){
   b.title = s === 'held' ? 'Screen stays on. Tap to let it dim.' : s === 'off' ? 'Screen can dim. Tap to keep it on.' : 'This tablet may dim the screen. Tap to stop trying.';
 }
 
-/* Asks for the lock if the viewer is open and the preference is on. Resolves to true when we hold it. */
+/* Asks for the lock if the viewer is open and the preference is on, or a sync runs. Resolves to true when we hold it. */
 function acquire(){
   if(sentinel) return Promise.resolve(true);
-  if(!isOpen || !wanted()) return Promise.resolve(false);
+  if(!needed()) return Promise.resolve(false);
   return pending || (pending = ask().finally(() => { pending = null; }));
 }
 async function ask(){
   let got = null;
   if(!lockIgnored()) try{ got = await navigator.wakeLock.request('screen'); }catch(e){}      // missing, refused, or the page is hidden
-  if(got && (!isOpen || !wanted())){ try{ got.release(); }catch(e){} got = null; }   // closed or switched off while we waited
+  if(got && !needed()){ try{ got.release(); }catch(e){} got = null; }   // closed, switched off or the sync ended while we waited
   if(got){
     sentinel = got;
     got.addEventListener('release', () => { if(sentinel === got){ sentinel = null; render(); } });   // the system took it back
@@ -58,7 +62,19 @@ export async function awakeOpen(){
   const ok = await acquire();
   if(!ok && isOpen && wanted() && !warned){ warned = true; toast(MAY_DIM); }
 }
-export function awakeClose(){ isOpen = false; release(); }
+export function awakeClose(){ isOpen = false; if(!needed()) release(); }
+
+/* A Drive sync starts: keep the screen on until the returned function is called (once is enough; more do nothing). Never throws, no toast. */
+export function awakeHold(){
+  holds++;
+  acquire().catch(() => {});
+  let done = false;
+  return () => { if(done) return; done = true; holds--; if(!needed()) release(); };
+}
+
+/* A hidden page loses its lock; get it back when the page is shown again, if one is still needed. Once, at load, so a sync
+   works even when the viewer never started. */
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') acquire(); });
 
 export function initAwake(){
   const b = $('#vAwake');
@@ -71,11 +87,9 @@ export function initAwake(){
     }else{
       chosen = false;
       try{ localStorage.setItem(KEY, '0'); }catch(e){}
-      release();
+      if(!needed()) release(); else render();
       toast('Screen can dim');
     }
   };
-  /* A hidden page loses its lock; get it back when the page is shown again, if the preference is on. */
-  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') acquire(); });
   render();
 }

@@ -9,6 +9,7 @@ import {logProblem} from './errors.js';
 import {FOLDER_NAME} from './driveconfig.js';
 import {beginSignIn, cancelSignIn, signInState, getToken, disconnect} from './googleauth.js';
 import {load} from './store.js';
+import {awakeHold} from './awake.js';
 import {runSync, Stopped, Failed, lastSync, blankReport} from './sync.js';
 import {introDialog, deletionDialog, reportDialog, failureText} from './syncdialogs.js';
 
@@ -115,6 +116,7 @@ export async function syncNow(){
   if(!seenIntro()){ if(!(await introDialog())) return; try{ localStorage.setItem(INTRO, '1'); }catch(e){} }
   if(!getToken()){ renderDrive(); return signedOutDialog('sync'); }         // sign in first; the sync carries on by itself when the page comes back
   syncing = true;
+  const letGo = awakeHold();                    // the screen stays on for the whole sync
   const job = busy('Syncing', 'Looking at your Google Drive…');
   const ac = new AbortController(), watch = setInterval(() => { if(job.stopped) ac.abort(); }, 150);
   let rep = blankReport(), state = 'done', failure = '';
@@ -127,7 +129,7 @@ export async function syncNow(){
       failure = failureText(cause);
       if(!(cause && cause.plain)) logProblem('sync', String(cause && cause.message || cause).slice(0, 200), {quiet:true});
     }
-  }finally{ clearInterval(watch); job.close(); syncing = false; }
+  }finally{ clearInterval(watch); job.close(); syncing = false; letGo(); }
   try{ await load(); }catch(e){}
   hooks.render(); renderDrive();
   const m = reportDialog(rep, state, failure), ok = m.querySelector('[data-ok]'), closeIt = ok.onclick;

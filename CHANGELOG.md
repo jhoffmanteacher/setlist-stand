@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21: The screen stays on while syncing
+- **Sync with Google Drive now keeps the screen on** from start to finish, also when no song is open and Keep screen on is switched off. Before, a long sync (a first sync onto an empty tablet or phone) stopped when the screen timed out.
+- If you leave the app during a sync, come back to it: the screen-on hold comes back with it. The sync only runs while ChartShark is on screen.
+
 ## 2026-12-18: Reformat a chart, scans included
 - **Each song's ⋯ menu has a new item, Reformat.** It reads the chart's words and chords into the Paste chords box, where you can fix anything, change the key or capo, and swap chords. Save as new version makes the clean chart the song's chart. The old chart and its marks move to Archived, like New version.
 - **Scans work too.** When a chart is only a picture, ChartShark asks, then reads the words from the picture on the tablet, with no internet needed. It takes a few seconds a page and gets some chords wrong, so check the text before you save.

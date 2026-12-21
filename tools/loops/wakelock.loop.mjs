@@ -10,6 +10,7 @@
  */
 import path from 'node:path';
 import {FIX, assert, sleep} from './harness.mjs';
+import {openTablet, tapSync, finishSync} from './sync-two.mjs';
 
 const MAY_DIM = 'This tablet may dim the screen. Set Auto-Lock to Never in Settings.';
 
@@ -335,10 +336,51 @@ async function homeScreenLoop(ctx){
   }
 }
 
+/* ---------- (f) a Drive sync keeps the screen on from start to end, with no song open and the button off ---------- */
+async function syncLoop(ctx){
+  const A = await openTablet(ctx, {name: 'A', fixtures: true});
+  try{
+    const {page} = A;
+    await stub(page, 'ok');
+    /* The sync is held by a gate on Drive's answers (this route runs before the stand-in's, then hands the request on). */
+    let open, gate = new Promise(r => { open = r; });
+    await A.context.route('https://www.googleapis.com/**', async route => { await gate; await route.fallback(); });
+    await page.reload();
+    await page.waitForSelector('#libList [data-open]');
+    await page.evaluate(() => localStorage.setItem('ss-awake', '0'));
+    assert((await wl(page)).requests === 0, 'the lock was requested before any sync: ' + JSON.stringify(await wl(page)));
+
+    await tapSync(A);
+    await waitFor(async () => (await wl(page)).held === 1, 'no screen lock while a sync runs (no song open, button off): ' + JSON.stringify(await wl(page)));
+    assert(await page.evaluate(() => localStorage.getItem('ss-awake')) === '0', 'the sync changed the preference');
+    assert(await page.evaluate(() => !!document.querySelector('.modal')), 'the sync was not still running when the lock was checked');
+
+    /* the system takes it back, the page is shown again: it asks again while the sync still runs */
+    const r0 = (await wl(page)).requests;
+    await page.evaluate(() => window.__wl.fire());
+    assert((await wl(page)).held === 0, 'the fake did not take the lock back');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'visible'});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(async () => (await wl(page)).held === 1, 'no new lock when the page came back mid-sync: ' + JSON.stringify(await wl(page)));
+    assert((await wl(page)).requests === r0 + 1, 'requests after coming back: ' + JSON.stringify(await wl(page)));
+
+    open();
+    const rep = await finishSync(A);
+    assert(rep.state === 'finished', 'the sync did not finish: ' + rep.title);
+    const n = await waitFor(async () => { const w = await wl(page); return w.held === 0 && w; }, 'the lock is still held after the sync ended: ' + JSON.stringify(await wl(page)));
+    assert(n.requests === n.released + n.system, `every lock must be given back: ${n.requests} requested, ${n.released} released, ${n.system} taken by the system`);
+    assert(!(await toasts(page)).some(t => /dim the screen/.test(t)), 'the "may dim" toast showed for a sync: ' + (await toasts(page)).join(' | '));
+    assert(!A.s.errors.length, 'page errors: ' + A.s.errors.join(' | '));
+  } finally { await A.close(); }
+}
+
 export const loops = [
   {name: 'wakelock: the lock follows the viewer, the preference and the button; a system release shows; bar layout', run: lockLoop},
   {name: 'wakelock: the choice holds when localStorage is blocked', run: blockedStorageLoop},
   {name: 'wakelock: a refused lock shows as not held, with one toast per page load', run: rejectLoop},
   {name: 'wakelock: no navigator.wakeLock shows as not held', run: missingLoop},
   {name: 'wakelock: a Home Screen app before iPadOS 18.4 never says the screen stays on', run: homeScreenLoop},
+  {name: 'wakelock: a Drive sync keeps the screen on from start to end, with no song open and the Keep screen on button off, and asks again when the page comes back mid-sync', run: syncLoop},
 ];
