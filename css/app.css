@@ -81,6 +81,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #libDriveLine{margin-top:8px}
 #libDriveLine:empty{display:none}
 #driveCtl{display:flex;flex-direction:column;gap:12px;margin:4px 0 18px}
+[data-drivestatus],.acctask p{overflow-wrap:anywhere}                 /* a long account address wraps, also on a phone */
 .box label.opt{display:flex;gap:12px;align-items:center;min-height:48px;cursor:pointer}
 .box label.opt input{width:22px;height:22px}
 .warn{background:var(--acc);color:#fff;padding:10px 14px;border-radius:10px;margin:8px 0}

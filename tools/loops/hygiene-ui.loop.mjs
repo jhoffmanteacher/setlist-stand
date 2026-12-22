@@ -947,12 +947,12 @@ async function backupMenuLoop(ctx){
       await driveBox(page);
       await page.click('.modal.drivebox [data-driveconnect]');
       await page.click('.modal [data-ok]');
-      await waitFor(() => page.evaluate(() => document.readyState === 'complete' && /Connected to Google Drive until/.test(document.querySelector('#libDriveLine')?.textContent || '')).catch(() => false), `${at}: not connected after the sign-in`, 20000);
+      await waitFor(() => page.evaluate(() => document.readyState === 'complete' && /Connected to Google Drive as teacher@example\.com until/.test(document.querySelector('#libDriveLine')?.textContent || '')).catch(() => false), `${at}: not connected after the sign-in`, 20000);
       await sleep(300);
       if(await page.locator('.modal').count()) throw new Error(`${at}: a box after signing in: ` + await page.locator('.modal').last().textContent());
       await checkMenuBox(page, opener, 'Back up / Sync', 'Back up / Sync', BACKUP_ITEMS('Keep your tablets the same'), `${at} connected`);
       await driveBox(page);
-      await driveBoxIs(page, at, 'connected', /^Connected to Google Drive until .+\. Not synced on this tablet yet\.$/, [['syncnow', 'Sync'], ['drivedisconnect', 'Disconnect']]);
+      await driveBoxIs(page, at, 'connected', /^Connected to Google Drive as teacher@example\.com until .+\. Not synced on this tablet yet\.$/, [['syncnow', 'Sync'], ['drivedisconnect', 'Disconnect']]);
       /* Google takes the token back during a Sync (the first Sync on this tablet starts with its note: Continue): the report comes over the
          box, OK gives the focus back inside the box, which is still right, and the box shows the new state at once (Connect, no Disconnect) */
       google.expire();
@@ -969,7 +969,7 @@ async function backupMenuLoop(ctx){
       /* connect again, then the sign-in runs out while the box is open: it is redrawn in place */
       await page.click('.modal.drivebox [data-driveconnect]');
       await page.click('.modal [data-ok]');
-      await waitFor(() => page.evaluate(() => document.readyState === 'complete' && /Connected to Google Drive until/.test(document.querySelector('#libDriveLine')?.textContent || '')).catch(() => false), `${at}: not connected after signing in again`, 20000);
+      await waitFor(() => page.evaluate(() => document.readyState === 'complete' && /Connected to Google Drive as teacher@example\.com until/.test(document.querySelector('#libDriveLine')?.textContent || '')).catch(() => false), `${at}: not connected after signing in again`, 20000);
       await sleep(300);
       await driveBox(page);
       await page.clock.setFixedTime(Date.now() + 4000e3);

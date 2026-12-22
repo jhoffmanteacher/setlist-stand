@@ -1,13 +1,16 @@
 /* The Google Drive control (Jonathan, 2026-11-22: it lives in the Library's Back up / Sync menu): "Google Drive settings" opens
-   the Google Drive box (Sync, Connect, "Connected until ...", Disconnect, "Last synced"), and the bottom of the
+   the Google Drive box (Sync, Connect, "Connected to Google Drive as ... until ...", Disconnect, "Last synced"), and the bottom of the
    Library keeps one read-only line with the same status sentence. Also what the app says when it comes back from Google.
    Everything here happens only when a button is tapped (or when the page returns from a sign-in the person started, to carry
    on with what they had tapped). Sync itself is js/sync.js; its boxes are js/syncdialogs.js. The sign-in is kept in memory only
-   (js/googleauth.js), so after a reload, an app update or a closed app the person taps Sync (or Connect) and signs in again. */
-import {$, esc, toast, modal, busy, hooks} from './util.js';
+   (js/googleauth.js), so after a reload, an app update or a closed app the person taps Sync (or Connect) and signs in again.
+   The account's address (js/driveaccount.js) is shown once it is known. Before a sync sends anything to an account other than the
+   one this tablet last synced with, the person is asked. It came from Google, so it goes through esc(). */
+import {$, esc, toast, hideToast, modal, busy, hooks} from './util.js';
 import {logProblem} from './errors.js';
 import {FOLDER_NAME} from './driveconfig.js';
 import {beginSignIn, cancelSignIn, signInState, getToken, disconnect} from './googleauth.js';
+import {learnAccount, signedInAccount, lastAccount, rememberAccount} from './driveaccount.js';
 import {load} from './store.js';
 import {awakeHold} from './awake.js';
 import {runSync, Stopped, Failed, lastSync, blankReport} from './sync.js';
@@ -40,7 +43,8 @@ function refocus(){
 function driveParts(){
   const s = signInState(), t = lastSync();
   const last = t ? `Last synced ${esc(clock(t))}.` : 'Not synced on this tablet yet.';
-  if(s.state === 'connected') return {cls:'hint', text:`Connected to Google Drive until ${esc(clock(s.until))}. ${last}`,
+  const a = s.state === 'connected' && signedInAccount(), as = a && a.email ? ` as ${esc(a.email)}` : '';
+  if(s.state === 'connected') return {cls:'hint', text:`Connected to Google Drive${as} until ${esc(clock(s.until))}. ${last}`,
     buttons:'<button class="pri" data-syncnow>Sync</button><button data-drivedisconnect>Disconnect</button>'};
   if(s.state === 'expired') return {cls:'hint warnline', text:`Your Google sign-in ran out at ${esc(clock(s.until))}. Tap Sync or Connect again. ${last}`,
     buttons:'<button class="pri" data-syncnow>Sync</button><button data-driveconnect>Connect again</button><button data-drivedisconnect>Disconnect</button>'};
@@ -55,7 +59,12 @@ function draw(el, html){
 export function renderDrive(){
   const p = driveParts(), line = `<p class="${p.cls}" data-drivestatus>${p.text}</p>`, bar = `<div class="bar">${p.buttons}</div>`;
   draw($('#libDriveLine'), line);
-  draw($('#driveCtl'), p.first ? bar + line : line + bar);
+  const box = $('#driveCtl'); if(!box) return;
+  /* When only the sentence changed (the account's address arrives after the buttons are drawn), the buttons stay as they are. */
+  const old = box.dataset.buttons === p.buttons && box.querySelector('[data-drivestatus]');
+  if(!old){ box.innerHTML = p.first ? bar + line : line + bar; box.dataset.buttons = p.buttons; }
+  else if(box.dataset.line !== line) old.outerHTML = line;
+  box.dataset.line = line;
 }
 /* True when Drive has been used on this tablet: signed in now (or earlier in this visit), or synced here before. The Back up /
    Sync menu's "Sync with Google Drive" says "Connect Google Drive first" otherwise. */
@@ -80,12 +89,13 @@ const NOT_SENT = {
   offline: 'You are offline. Connect to the internet, then tap Connect again. Nothing was changed.',
   storage: 'This browser would not keep the notes the sign-in needs, so it did not start. Nothing was changed.',
 };
-/* Sends the page to Google. If it cannot go, says why and changes nothing. */
-function go(then, dialog){
-  const r = beginSignIn(then);
-  if(r.ok) return;                         // the page is leaving
+/* Sends the page to Google (true). If it cannot go, says why, changes nothing and answers false. */
+function go(then, dialog, how){
+  const r = beginSignIn(then, how);
+  if(r.ok) return true;                    // the page is leaving
   if(dialog) dialog.remove();
   notice('Cannot connect', NOT_SENT[r.why] || NOT_SENT.storage);
+  return false;
 }
 
 /* A dialog whose OK sends the page to Google. Cancel (or Escape) after OK must really stop the trip: the browser is
@@ -107,6 +117,26 @@ function signedOutDialog(then){
   leaveDialog(modal(`<h2>${sync ? 'Sign in to sync' : 'Sign in again'}</h2><p>${sync ? 'Sync needs you to sign in to Google first. You come back to this app afterwards and the sync starts by itself.' : 'Your Google sign-in has run out. Tap Connect again. Nothing was changed.'}</p><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>${sync ? 'Continue' : 'Connect again'}</button></div>`), then);
 }
 
+/* The sign-in is for another account than the one this tablet last synced with: ask before anything is sent. Resolves true for
+   "Sync with this account". "Use another account" leaves for Google's list of accounts; Cancel or Escape after that stops the
+   trip too, as in leaveDialog(). */
+function accountDialog(before, now){
+  return new Promise(res => {
+    const other = 'another Google account';
+    hideToast();                             // "Connected to Google Drive." from the trip would lie over the buttons
+    const m = modal(`<h2>A different Google account</h2><p>This tablet last synced with ${esc(before.email || other)}. You are signed in as ${esc(now.email || other)}. Syncing sends your library to ${now.email ? esc(now.email) + '&#39;s' : 'that account&#39;s'} Google Drive, and tablets that use different accounts do not stay the same.</p><div class="btns"><button data-x>Cancel</button><button data-choose>Use another account</button><button class="pri" data-ok>Sync with this account</button></div>`);
+    m.classList.add('acctask');
+    const x = m.querySelector('[data-x]'), ok = m.querySelector('[data-ok]'), choose = m.querySelector('[data-choose]');
+    let leaving = false;
+    const back = e => { if(e.persisted){ ok.disabled = choose.disabled = false; leaving = false; } };      // came back with the Back button
+    const done = yes => { removeEventListener('pageshow', back); m.remove(); res(yes); };
+    addEventListener('pageshow', back);
+    x.onclick = () => { if(leaving){ try{ window.stop(); }catch(e){} cancelSignIn(); } done(false); };
+    ok.onclick = () => done(true);
+    choose.onclick = () => { ok.disabled = choose.disabled = true; x.focus(); leaving = true; if(!go('sync', m, {choose:true})) done(false); };
+  });
+}
+
 /* ---------- Sync ---------- */
 const INTRO = 'ss-sync-intro';          // localStorage: the first-time note was read (this tablet only)
 const seenIntro = () => { try{ return localStorage.getItem(INTRO) === '1'; }catch(e){ return false; } };
@@ -117,8 +147,22 @@ export async function syncNow(){
   if(!getToken()){ renderDrive(); return signedOutDialog('sync'); }         // sign in first; the sync carries on by itself when the page comes back
   syncing = true;
   const letGo = awakeHold();                    // the screen stays on for the whole sync
-  const job = busy('Syncing', 'Looking at your Google Drive…');
-  const ac = new AbortController(), watch = setInterval(() => { if(job.stopped) ac.abort(); }, 150);
+  const ac = new AbortController();
+  let job, watch;
+  const working = () => { job = busy('Syncing', 'Looking at your Google Drive…'); watch = setInterval(() => { if(job.stopped) ac.abort(); }, 150); };
+  const rest = () => { clearInterval(watch); job.close(); };
+  const notRun = () => { rest(); syncing = false; letGo(); renderDrive(); };
+  working();
+  const account = await learnAccount({signal:ac.signal});         // never throws; null when it cannot be read
+  renderDrive();
+  const before = lastAccount();
+  if(!job.stopped && account && before && before.id !== account.id){
+    rest();
+    if(!(await accountDialog(before, account))){ notRun(); refocus(); return; }        // nothing was sent and nothing is noted
+    if(!getToken()){ notRun(); return signedOutDialog('sync'); }                        // the sign-in ran out while the question was open
+    working();
+  }
+  if(job.stopped) ac.abort(); else rememberAccount(account);       // noted as the run starts, not before
   let rep = blankReport(), state = 'done', failure = '';
   try{ rep = await runSync({say:job.say, stopped:() => job.stopped, signal:ac.signal, decide:deletionDialog}); }
   catch(err){
@@ -129,7 +173,7 @@ export async function syncNow(){
       failure = failureText(cause);
       if(!(cause && cause.plain)) logProblem('sync', String(cause && cause.message || cause).slice(0, 200), {quiet:true});
     }
-  }finally{ clearInterval(watch); job.close(); syncing = false; letGo(); }
+  }finally{ rest(); syncing = false; letGo(); }
   try{ await load(); }catch(e){}
   hooks.render(); renderDrive();
   const m = reportDialog(rep, state, failure), ok = m.querySelector('[data-ok]'), closeIt = ok.onclick;
@@ -165,7 +209,8 @@ export async function announceSignIn(r){
   renderDrive();
   if(r.ok){
     toast('Connected to Google Drive.');
-    if(r.then === 'sync') await syncNow();            // the person had tapped Sync: carry on with it (an old note that says 'test' just connects)
+    if(r.then === 'sync') await syncNow();            // the person had tapped Sync: carry on with it (an old note that says 'test' just connects); it reads the account first
+    else{ await learnAccount(); renderDrive(); }
     return;
   }
   const t = r.kind === 'error' ? `Google could not sign you in (${r.code}). Nothing was changed.` : RETURN_FAILED[r.kind];

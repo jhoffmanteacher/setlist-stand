@@ -1,13 +1,14 @@
 /* Sync apply: the doing half of one sync run (js/sync.js runs it; js/syncplan.js decided what to do). It sends this tablet's
    newer records and PDFs to Drive (upload), writes Drive's newer ones here (download, keeping a chart it would replace as an
    archived copy: keepOldChart), carries out the person's answers about deletions made elsewhere (deleteHere, keep), puts back
-   PDFs missing in Drive (repairPdfs) and removes the PDFs of deleted songs from Drive (sweepPdfs). A song that comes down brings its
+   PDFs missing in Drive (repairPdfs) and moves the PDFs of deleted songs to the Drive bin (sweepPdfs; nothing is deleted for good).
+   A chart in Drive is replaced only once js/synckeep.js has saved what this tablet lacks of it (ctx.mayReplace). A song that comes down brings its
    pages of marks in the same write (js/syncmarks.js reads and merges them). Everything a run shares (the report, the listings, the
    counters, what was written and sent) is in the run's `ctx` (see js/sync.js). */
 import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending} from './store.js';
 import {unique} from './shareimport.js';
 import {KINDS} from './syncmerge.js';
-import {downloadBlob, putFile, patchFile, deleteFile, recordFileName, pdfFileName, recordProps, pdfProps, TooBig} from './driveops.js';
+import {downloadBlob, putFile, patchFile, trashFile, fileProps, recordFileName, pdfFileName, recordProps, pdfProps, TooBig} from './driveops.js';
 import {DriveError} from './drive.js';
 import {deleteOps} from './deleteops.js';
 import {fetchRecord, normalize, perFile, refusedText, nameOf} from './syncplan.js';
@@ -18,7 +19,8 @@ const STORE = {coll:'colls', song:'songs', set:'sets'};
 const HEX64 = /^[0-9a-f]{64}$/;
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async blob => hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
-const replacedVersion = v => {
+export const WAITS = 'Google Drive has a different chart for it that could not be saved first, so it waits for the next sync';
+export const replacedVersion = v => {
   const d = new Date(), tag = `replaced ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const keep = String(v || '').slice(0, 200 - tag.length - 2).trim();
   return keep ? keep + ', ' + tag : tag;
@@ -31,9 +33,12 @@ async function sendPdf(ctx, rec){
   const h = String(rec.hash || '').toLowerCase(), rp = lib.pdfs.get(rec.id), want = pdfFileName(rec.title);
   if(!HEX64.test(h)){ skip('song', rec, 'its PDF has no checksum on this tablet'); return false; }
   if(rp && rp.h === h){ if(rp.name !== want) await patchFile(rp.fileId, {name:want}, {signal}); ctx.pdfOn.set(rec.id, h); return true; }
+  /* Another chart is there. It is written over only when js/synckeep.js found that nothing of it would be lost. */
+  if(rp && !ctx.mayReplace.has(rec.id + ':' + rp.h)){ skip('song', rec, WAITS); syncPending(); return false; }
   const blob = await get('files', rec.id);
   if(!blob){ skip('song', rec, 'its PDF is missing on this tablet'); return false; }
   if(await sha256(blob) !== h){ skip('song', rec, 'its PDF on this tablet does not match its details'); return false; }
+  if(rp && (await fileProps(rp.fileId, {signal})).h !== rp.h){ skip('song', rec, 'its chart in Google Drive changed while syncing: it goes at the next sync'); syncPending(); return false; }
   await putFile({fileId:rp && rp.fileId, parent:layout.charts, name:want, mime:'application/pdf', appProperties:pdfProps(rec.id, h), bytes:blob}, {signal});
   ctx.pdfOn.set(rec.id, h);
   return true;
@@ -48,7 +53,7 @@ async function upload(ctx, a){
     if(have && !rec.deleted) props.d = null;      // Drive MERGES properties on an update: without this a kept record would stay flagged as a deletion marker
     await putFile({fileId:have && have.fileId, parent:layout.data, name:recordFileName(a.kind, a.id), mime:'application/json',
       appProperties:props, bytes:JSON.stringify(rec)}, {signal});
-    if(a.kind === 'song' && rec.deleted){ const pf = lib.pdfs.get(a.id); if(pf) await deleteFile(pf.fileId, {signal}); }     // the marker is up first; its PDF goes after
+    if(a.kind === 'song' && rec.deleted){ const pf = lib.pdfs.get(a.id); if(pf) await trashFile(pf.fileId, {signal}); }      // the marker is up first; its PDF goes to the Drive bin after
     rep.sent[a.kind]++; ctx.refusals = 0; unskip(a.kind, a.id);
     if(a.kind === 'song') ctx.sent.set(a.id, rec.deleted ? 'deleted' : 'live');       // what Drive holds now for it (the marks follow it)
   }catch(err){
@@ -117,6 +122,7 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
     const copy = newSong({song:here.song, artist:here.artist, version:replacedVersion(here.version)}, here.pages, oldHash, here.colls || []);
     copy.id = unique(new Set([...songs.map(x => x.id), ...(await all('sets')).map(x => x.id)]));
     copy.archived = true;
+    copy.copyOf = here.id;
     if(here.crop !== undefined) copy.crop = structuredClone(here.crop);
     ops.push({store:'files', key:copy.id, value:old}, {store:'songs', key:copy.id, value:copy});
     target = copy; made = true;
@@ -184,7 +190,8 @@ async function download(ctx, a){
   if(a.kind === 'song' && !here && !rec.deleted) ctx.arrived.add(a.id);          // a new song from Drive, written by this run
   if(a.kind === 'song') ctx.downNow.add(a.id);                                    // written from Drive in this round of downloads (js/syncmarks.js)
   rep.marks.got += marks.got;
-  if(marks.up || moved) syncPending();             // this tablet's own marks are in what was written and go up later in the run: until then they are a change to sync
+  if(a.mixed) rep.mixed.push({name:nameOf('song', rec), chart:a.mixed});
+  if(marks.up || moved || a.mixed) syncPending();             // this tablet's own marks are in what was written and go up later in the run: until then they are a change to sync
 }
 
 /* ---------- the person's answers about deletions made elsewhere ---------- */
@@ -234,6 +241,6 @@ export async function sweepPdfs(ctx){
     const pf = lib.pdfs.get(id), l = local.byId.song.get(id);
     if(!e.d || !pf || (l && !l.deleted)) continue;
     check();
-    try{ await deleteFile(pf.fileId, {signal}); }catch(err){ if(!perFile(err)) throw err; }
+    try{ await trashFile(pf.fileId, {signal}); }catch(err){ if(!perFile(err)) throw err; }
   }
 }

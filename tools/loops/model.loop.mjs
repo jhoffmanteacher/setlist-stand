@@ -409,7 +409,10 @@ function checkDb(M, db){
     }
     const want = {id: s.id, song: s.song, artist: s.artist, version: s.version, title: titleOf(s), archived: s.archived, pages: s.pages, hash: s.hash, colls: idsOf(M, s.colls)};
     if(s.crop !== undefined) want.crop = s.crop;
-    if(!keysAre(r, [...Object.keys(want), 'added', 'updated'])) P(`songs: ${s.label} fields ${Object.keys(r).sort().join(',')}`);
+    if(s.copyOf !== undefined) want.copyOf = s.copyOf;
+    const at = s.chartAt ? ['chartAt'] : [];                       // New version's time: checked as a time, not against the model
+    if(at.length && !(r.chartAt > 0 && r.chartAt <= r.updated)) P(`songs: ${s.label} chartAt ${r.chartAt}, updated ${r.updated}`);
+    if(!keysAre(r, [...Object.keys(want), ...at, 'added', 'updated'])) P(`songs: ${s.label} fields ${Object.keys(r).sort().join(',')}`);
     const d = diff(want, Object.fromEntries(Object.keys(want).map(k => [k, k === 'colls' ? sortedIds(r[k]) : r[k]])));
     if(d.length) P(`songs: ${s.label} ${d.join('; ')}`);
     if(!(r.added > 0 && r.updated >= r.added)) P(`songs: ${s.label} added/updated ${r.added}/${r.updated}`);
@@ -723,7 +726,8 @@ A.newVersion = {w: 1.5, plan: (M, r) => { const c = libSongs(M); return c.length
     const ink = new Map();
     for(const [pn, items] of song.ink){ const live = items.filter(i => !i.deleted); if(live.length) ink.set(pn, clone(live)); }
     const old = {label: 'S' + (++M.nSong), n: M.nSong, id: rec.id, song: song.song, artist: song.artist, version: versions.includes(rec.version) ? rec.version : versions[0],
-      archived: true, pages: song.pages, hash: song.hash, crop: song.crop === undefined ? undefined : clone(song.crop), ink, colls: [...song.colls], deleted: false};
+      archived: true, pages: song.pages, hash: song.hash, crop: song.crop === undefined ? undefined : clone(song.crop), ink, colls: [...song.colls], deleted: false,
+      copyOf: song.id};     // the old chart names its song
     M.songs.push(old);
     a.got = `old copy ${old.label}`;
     /* the song keeps its id, details and setlist places, its crop is cleared; its marks start fresh: every mark of the pages that remain
@@ -732,7 +736,7 @@ A.newVersion = {w: 1.5, plan: (M, r) => { const c = libSongs(M); return c.length
       if(pn > fx.pages) song.ink.delete(pn);
       else song.ink.set(pn, items.map(tomb));
     }
-    song.pages = fx.pages; song.hash = fx.hash; song.crop = undefined;
+    song.pages = fx.pages; song.hash = fx.hash; song.crop = undefined; song.chartAt = true;
   }};
 /* Copy song: a NEW song with the original's details and crop, the version typed, the same PDF bytes (so the same hash) and
    every live mark and note of the original under fresh ids; it is in no setlist and the original is untouched. */

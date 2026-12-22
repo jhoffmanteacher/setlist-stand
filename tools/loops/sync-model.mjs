@@ -108,6 +108,10 @@ export function localEdit(m, name, kind, id, change, win, actual){
   const want = {...clone(prev), ...clone(change)};
   for(const k of Object.keys(change)) if(change[k] === undefined) delete want[k];     // undefined = the field is gone (New version clears the crop)
   if(kind === 'song' && ['song', 'artist', 'version'].some(k => k in change)) want.title = titleOf(want);
+  if(kind === 'song' && 'hash' in change && actual){          // a New version also says when the chart changed: `chartAt`, on the tablet's clock
+    if(!inWin(actual.chartAt, win.t0, win.t1)) out.push(`${name}: New version of ${nameOf(kind, prev)} has chartAt ${actual.chartAt}, not ${win.t0}..${win.t1}`);
+    want.chartAt = actual.chartAt;
+  }
   if(!actual) out.push(`${name}: the ${kind} ${nameOf(kind, prev)} is gone after the edit`);
   else{
     if(canon(without(want, 'updated')) !== canon(without(actual, 'updated'))) out.push(`${name}: ${kind} ${nameOf(kind, prev)} after the edit is ${canon(actual).slice(0, 300)}, the model expected ${canon(want).slice(0, 300)}`);

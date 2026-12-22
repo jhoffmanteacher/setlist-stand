@@ -45,6 +45,8 @@ async function closeDialog(page){ await page.locator('.modal').last().locator('[
 const settled = (page, what = 'the Library did not come back') => until(() => page.evaluate(() => document.readyState === 'complete' && !!document.querySelector('#libDriveLine [data-drivestatus]')), what, 15000);
 const authCount = g => g.requests.filter(r => r.kind === 'auth').length;
 const driveCalls = g => g.requests.filter(r => r.kind === 'drive');
+/* after a sign-in the app asks Google one thing by itself: whose account it is (2026-12-22, loops "sync account") */
+const isAbout = r => r.method === 'GET' && r.path === '/drive/v3/about';
 const pageErrors = s => s.errors.filter(e => e.startsWith('pageerror'));
 /* The sign-in is kept in memory only, so "connected" is read from the screen, never from storage: the Google Drive box (its
    sentence and buttons, what the Library's Drive control showed), and every read also checks that the read-only line at the
@@ -54,7 +56,8 @@ async function driveLine(page){
   assert(d.line === d.status && d.status, `the Library's Drive line says "${d.line}" but the Google Drive box says "${d.status}"`);
   return d.box;
 }
-const isConnected = async page => /Connected to Google Drive until/.test(await driveLine(page));
+const CONNECTED = /Connected to Google Drive( as \S+)? until/;
+const isConnected = async page => CONNECTED.test(await driveLine(page));
 const offersConnect = async page => /Connect Google Drive/.test(await driveLine(page)) && !/Connected to Google Drive|ran out/.test(await driveLine(page));
 /* Time passing, without touching any storage: the page's own clock (Date.now, new Date) is held at the real time plus `ms`; timers keep
    running. The Library line is then redrawn the way the app does when the tablet is picked up again (a visibilitychange). */
@@ -88,7 +91,7 @@ async function trip(h, auth = {}){
   await sleep(300);
   await settled(page);
 }
-const connectOk = async h => { await trip(h); const t = await driveLine(h.page); assert(/Connected to Google Drive until/.test(t), 'not connected after a good sign-in: ' + t); };
+const connectOk = async h => { await trip(h); const t = await driveLine(h.page); assert(CONNECTED.test(t), 'not connected after a good sign-in: ' + t); };
 /* What a Sync says. Test connection is gone (2026-11-23): Sync is now the one button that talks to Drive, so these loops tap it and read
    the box it ends in: the report ("Sync finished", "Sync could not finish", "Sync stopped") or, when no sign-in is held, "Sign in to sync".
    The first-time note ("Sync your tablets") is answered with Continue whenever it comes. The box is closed (OK or Cancel) unless
@@ -194,7 +197,8 @@ async function loopConnect(ctx){
     assert(!holdsText(scanned, tok1), 'the token is in storage (localStorage, sessionStorage, a database, a cache) or in the page');
     assert(!scanned.ls.some(x => x.startsWith('ss-google=')) && !scanned.ss.some(x => /^ss-google=/.test(x)), 'a key ss-google exists');
     assert(!JSON.stringify(await snapshot(page)).includes(tok1), 'the token is in the library database');
-    assert(driveCalls(google).length === 0, 'Drive was called before Sync was tapped');
+    await until(() => driveCalls(google).length >= 1, 'the account was not asked for after the sign-in', 8000);
+    assert(driveCalls(google).length === 1 && isAbout(driveCalls(google)[0]), 'Drive was called before Sync was tapped: ' + driveCalls(google).map(r => r.method + ' ' + r.path).join(', '));
     const after = normalise(await snapshot(page));
     assert(!diff(before, after).length, 'signing in changed the library: ' + diff(before, after).join(' | '));
 
@@ -203,22 +207,23 @@ async function loopConnect(ctx){
     assert(await offersConnect(page), 'after a reload the Library does not offer Connect: ' + await driveLine(page));
     const reloaded = await driveState(page);
     assert(!reloaded.count('drivedisconnect'), 'after a reload the Library still offers Disconnect');
-    assert(driveCalls(google).length === 0, 'Drive was called by opening the app (only a button may do that)');
+    assert(driveCalls(google).length === 1, 'Drive was called by opening the app (only a button may do that)');
     assert(!holdsText(await everyStore(page), tok1), 'the token is in storage after a reload');
     /* a token an older version of the app left in storage goes when the app opens, and is never used */
     await page.evaluate(() => localStorage.setItem('ss-google', JSON.stringify({token: 'ya29.old' + 'o'.repeat(60), exp: Date.now() + 3000e3})));
     await page.reload(); await settled(page); await sleep(400);
     assert(!('ss-google' in await ls(page)), 'an old ss-google key was left in storage');
     assert(await offersConnect(page), 'an old ss-google key was taken as a sign-in: ' + await driveLine(page));
-    assert(driveCalls(google).length === 0 && !(await driveState(page)).count('drivedisconnect'), 'an old ss-google key was used');
+    assert(driveCalls(google).length === 1 && !(await driveState(page)).count('drivedisconnect'), 'an old ss-google key was used');
 
     /* sign in again, then Sync, then the token is searched for everywhere it must never be */
+    const n1 = driveCalls(google).length;
     await trip(h);
     const tok = google.issued.at(-1);
     assert(tok !== tok1 && await isConnected(page), 'not connected after signing in again');
     const first = await runSync(page);
     assert(FINISHED.test(first), 'the first Sync after signing in did not finish: ' + first);
-    const calls = driveCalls(google);
+    const calls = driveCalls(google).slice(n1);
     assert(calls.length >= 2 && calls.every(c => c.authorization === 'Bearer ' + tok && !c.tokenInUrl), 'a Drive call lacked the Authorization header, or put the token in the address');
     assert(google.requests.every(r => !r.tokenInUrl), 'the token was sent in an address');
     assert(s.requests.every(u => !u.includes(tok)), 'the token is in a requested address');

@@ -96,7 +96,8 @@ function checkNewVersion(before, after, A, file, days, what){
   const O = fresh[0], a0 = before.songs[A], a1 = after.songs[A], o = after.songs[O];
   /* the song: same id, details and archive flag, no crop; the new chart's pages and hash; the PDF is the file's bytes */
   const {crop: _c, ...a0rest} = a0;            // the crop is cleared: the new chart starts uncropped
-  expectSame({...a0rest, pages: a1.pages, hash: H[file], updated: a1.updated}, a1, P + 'the song');
+  expectSame({...a0rest, pages: a1.pages, hash: H[file], updated: a1.updated, chartAt: a1.chartAt}, a1, P + 'the song');
+  assert(a1.chartAt > (a0.chartAt ?? 0) && a1.chartAt <= a1.updated, P + `when the song's chart was put in: ${a1.chartAt} (before ${a0.chartAt}, updated ${a1.updated})`);
   assert(!('crop' in a1), P + 'the song kept a crop: ' + JSON.stringify(a1.crop));
   assert(a1.updated > a0.updated && a1.pages === {'one-page.pdf': 1, 'two-page.pdf': 2, 'three-page.pdf': 3}[file], P + `the song's pages/updated: ${a1.pages}/${a1.updated}`);
   assert(after.files[A] === H[file], P + 'the stored PDF of the song is not the new file (hash ' + after.files[A] + ')');
@@ -111,7 +112,7 @@ function checkNewVersion(before, after, A, file, days, what){
   const tag = o && /old (\d{4}-\d\d-\d\d)$/.exec(o.version || '');
   assert(tag && days.includes(tag[1]), P + `the old copy's version ${JSON.stringify(o && o.version)}, expected the date ${days.join(' or ')}`);
   const version = (a0.version ? a0.version + ', ' : '') + 'old ' + tag[1];
-  const want = {id: O, song: a0.song, artist: a0.artist, version, title: a0.song + ` (${version})` + (a0.artist ? ' - ' + a0.artist : ''), archived: true, pages: a0.pages, hash: a0.hash, colls: a0.colls};     // the old chart keeps the song's collections
+  const want = {id: O, song: a0.song, artist: a0.artist, version, title: a0.song + ` (${version})` + (a0.artist ? ' - ' + a0.artist : ''), archived: true, pages: a0.pages, hash: a0.hash, colls: a0.colls, copyOf: A};     // the old chart keeps the song's collections and names its song
   if('crop' in a0) want.crop = a0.crop;
   assert(Object.keys(o).sort().join() === [...Object.keys(want), 'added', 'updated'].sort().join(), P + 'the old copy has fields ' + Object.keys(o).sort().join());
   expectSame(want, Object.fromEntries(Object.keys(want).map(k => [k, o[k]])), P + 'the old copy');
@@ -388,7 +389,8 @@ export const loops = [
     assert(w.length === 1 && w[0] === 'files+ink+songs', 'wrote in ' + JSON.stringify(w));
     const after = await snapshot(page);
     assert(JSON.stringify(Object.keys(after.songs)) === JSON.stringify([C]), 'songs after: ' + Object.keys(after.songs).join(', '));
-    expectSame({...before.songs[C], pages: 2, hash: H['two-page.pdf'], updated: after.songs[C].updated}, after.songs[C], 'the song');
+    expectSame({...before.songs[C], pages: 2, hash: H['two-page.pdf'], updated: after.songs[C].updated, chartAt: after.songs[C].chartAt}, after.songs[C], 'the song');
+    assert(after.songs[C].chartAt > 0, 'when the song\'s chart was put in: ' + after.songs[C].chartAt);
     assert(after.files[C] === H['two-page.pdf'], 'the song\'s PDF');
     assert(JSON.stringify(after.ink[C + ':1'].strokes) === JSON.stringify([{id: 'p1', deleted: true, updated: after.ink[C + ':1'].strokes[0].updated}]), 'the song\'s ink: ' + JSON.stringify(after.ink));
     assert(!(await archivedRows(page)).length, 'something is in Archived');

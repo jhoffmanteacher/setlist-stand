@@ -1,5 +1,5 @@
 /*
- * The Google Drive stand-in itself (tools/loops/fake-google.mjs), tested through REAL browser fetches. "sync fake a" .. "sync fake k".
+ * The Google Drive stand-in itself (tools/loops/fake-google.mjs), tested through REAL browser fetches. "sync fake a" .. "sync fake l".
  *
  * Every other Drive loop leans on the stand-in, so it must behave like Drive v3 for what the app uses: uploads (multipart, media,
  * resumable), downloads, appProperties rules, listing filters, paging, quota, faults, and two tablets sharing one Drive. These
@@ -481,6 +481,23 @@ async function faultLoop(t){
   assert(google.requests.filter(r => r.kind === 'upload').every(r => r.bytes === undefined || r.method !== 'POST' || r.bytes > 0), 'upload entries carry the number of bytes');
 }
 
+/* ---------- l: whose account it is ---------- */
+async function aboutLoop(t){
+  const {google} = t;
+  const A = 'https://www.googleapis.com/drive/v3/about';
+  const both = `${A}?fields=${encodeURIComponent('user(emailAddress,permissionId)')}`;
+  const r = expect(await get(t, both), 200, 'about');
+  assert(same(r.json, {user: {emailAddress: google.account.emailAddress, permissionId: google.account.permissionId}}), 'about does not answer the account: ' + r.text);
+  google.account = {emailAddress: 'other@example.com', permissionId: '999', displayName: 'not asked for'};
+  assert(same(expect(await get(t, both), 200, 'another account').json, {user: {emailAddress: 'other@example.com', permissionId: '999'}}), 'a field that was not asked for came back, or the account did not change');
+  assert(same(expect(await get(t, `${A}?fields=${encodeURIComponent('user(permissionId)')}`), 200, 'one field').json, {user: {permissionId: '999'}}), 'only the asked fields');
+  expect(await get(t, A), 400, 'about without fields', 'required');
+  expect(await get(t, `${A}?fields=storageQuota`), 501, 'a part of about that is not modelled');
+  expect(await get(t, both, {auth: false}), 401, 'about with no token');
+  google.account = null;
+  assert(same(expect(await get(t, both), 200, 'no user').json, {}), 'account = null answers no user');
+}
+
 export const loops = [
   {name: 'sync fake a: multipart create and update through real fetches keep every byte, merge appProperties, move modifiedTime, and refuse a broken body', run: withTablet(multipartLoop)},
   {name: 'sync fake b: media (simple) uploads create and update; no or unknown uploadType is refused', run: withTablet(mediaLoop)},
@@ -493,4 +510,5 @@ export const loops = [
   {name: 'sync fake i: listing filters (appProperties has, in parents, name, mimeType, trashed) and paging with pageSize', run: withTablet(listingLoop)},
   {name: 'sync fake j: two tablets share one Drive, one account, one set of fault switches, each its own sign-in address and by tag', run: twoTabletsLoop},
   {name: 'sync fake k: failNext, loseAnswerNext and latency match and hit uploads and downloads; the log names each kind', run: withTablet(faultLoop)},
+  {name: 'sync fake l: about answers only the user fields asked for, needs `fields` and a token, and follows google.account', run: withTablet(aboutLoop)},
 ];

@@ -72,7 +72,9 @@ async function loopSignedIn(ctx){
   try{
     await signIn(A);                                                   // Connect: one trip to the sign-in, nothing else
     await sleep(2500);
-    assert(A.google.requests.every(e => e.kind === 'auth'), 'Connect sent Drive requests by itself: ' + A.google.requests.filter(e => e.kind !== 'auth').map(e => e.method + ' ' + e.path).join(', '));
+    /* one question only: whose account the sign-in is for (2026-12-22); nothing of the library is asked for or sent */
+    const asked = A.google.requests.filter(e => e.kind !== 'auth');
+    assert(asked.length === 1 && asked[0].method === 'GET' && asked[0].path === '/drive/v3/about', 'Connect sent Drive requests by itself: ' + asked.map(e => e.method + ' ' + e.path).join(', '));
     let m = mark(A);
     await everyday(A, 'signed in, before any sync');
     const songs = live(await libraryOf(A));

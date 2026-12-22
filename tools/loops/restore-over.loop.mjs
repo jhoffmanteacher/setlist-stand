@@ -110,7 +110,7 @@ function model(before, F, after, {keep = [], keepSets = [], heldBy = {}} = {}){
     if(!id){ errs.push(`no archived copy holding the chart of "${t.title}" (hash ${String(t.hash).slice(0, 12)})`); continue; }
     used.add(id); copyOf[from] = id;
     const got = after.songs[id], version = (t.version ? t.version + ', ' : '') + 'before restore ' + today();
-    const w = {id, song: t.song, artist: t.artist, version, archived: true, colls: t.colls, pages: t.pages, hash: t.hash, added: got.added, updated: got.updated, title: title(t.song, version, t.artist)};
+    const w = {id, song: t.song, artist: t.artist, version, archived: true, colls: t.colls, pages: t.pages, hash: t.hash, added: got.added, updated: got.updated, title: title(t.song, version, t.artist), copyOf: from};     // the copy names the song it is the old chart of
     if('crop' in t) w.crop = t.crop;
     if(!(got.added > 0 && got.updated === got.added)) errs.push(`copy of "${t.title}": added/updated ${got.added}/${got.updated}`);
     want.songs[id] = w; want.files[id] = before.files[from];
