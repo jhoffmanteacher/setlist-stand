@@ -1,11 +1,12 @@
 /*
- * Closed-loop tests: node tools/loops.mjs [--only <text>] [--live <url>] [--root <dir>] [--seed N] [--case N] [--cases N] [--verbose] [--wait SEC] [--list]
+ * Closed-loop tests: node tools/loops.mjs [--only <text>] [--part 1/2] [--live <url>] [--root <dir>] [--seed N] [--case N] [--cases N] [--verbose] [--wait SEC] [--list]
  *
  * Each file tools/loops/*.loop.mjs exports `loops = [{name, needs?, run(ctx)}]`.
  *   needs: any of 'library' (converted MobileSheets zip), 'msb' (the MobileSheets backup), 'live' (--live URL)
  *   ctx:   {base (local server URL), server, live (URL or null), library, msb, session(opts), browser,
  *           root (the folder served: --root tests a scratch copy with a planted fault), opts {seed, case, cases, verbose}}
  *   A seeded loop prints, for every failure, the command that replays it: node tools/loops.mjs --only <name> --seed S --case N --verbose
+ *   --part K/N runs every Nth loop starting at the Kth: the N parts together are every loop once (GitHub runs 1/2 and 2/2 side by side).
  * A loop throws on failure. Loops whose `needs` are missing print SKIP (never FAIL). Exit code 1 on any FAIL.
  * The private files are found in the main checkout's "Claude outputs/" (or SS_MSB / SS_LIBRARY_ZIP) and are never copied.
  */
@@ -27,6 +28,11 @@ const all = [];
 for(const f of fs.readdirSync(dir).filter(f => f.endsWith('.loop.mjs')).sort()){
   const m = await import(pathToFileURL(path.join(dir, f)).href);
   for(const l of m.loops || []) all.push({...l, file: f});
+}
+const part = args.includes('--part') ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(opt('--part') || '') : null;
+if(args.includes('--part')){
+  if(!part || +part[1] > +part[2]){ console.log('FAIL: nothing was run: --part must look like 1/2'); process.exit(1); }
+  all.splice(0, all.length, ...all.filter((l, i) => i % +part[2] === +part[1] - 1));
 }
 if(args.includes('--list')){ for(const l of all) console.log(`${l.file}  ${l.name}${l.needs ? '  [needs ' + l.needs.join(', ') + ']' : ''}`); process.exit(0); }
 
