@@ -1,0 +1,289 @@
+/*
+ * Sharing to another ChartShark user in fewer steps (js/share.js, js/sharepdf.js). Android's Chrome shares a PDF but not a zip, so the
+ * package goes inside a one-page PDF. The share sheet is the one thing stubbed (headless browsers have none): navigator.canShare
+ * accepts only PDFs ('pdf', Android) or everything ('all', iPad) and navigator.share keeps the File it was given.
+ *
+ * share 7   song menu -> Share -> Send: the PDF is one page, and a fresh library that imports it gets the same song, crop and bytes, no marks
+ * share 8   a setlist sent that way and picked with Add PDFs keeps its order and breaks, and the cover page never becomes a song
+ * share 9   the same PDF shared TO ChartShark asks the package question, and an ordinary PDF beside it is still asked about after
+ * share 10  the dialog: the zip on an iPad, no download on its own, a closed sheet, a failed send, Save file, double taps, no share sheet
+ * share 11  hostile wrappers are refused or treated as an ordinary PDF, and change nothing
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, openSetMenu} from './harness.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary} from './share-lib.mjs';
+import {songAct} from './songrow.mjs';
+
+const STUB = mode => {
+  window.__shared = []; window.__share = 'ok';
+  const def = (k, v) => Object.defineProperty(navigator, k, {value: v, configurable: true});
+  def('canShare', d => { const f = d && d.files && d.files[0]; return !!f && (mode === 'all' || f.type === 'application/pdf'); });
+  def('share', d => {
+    window.__shared.push(d.files[0]);
+    if(window.__share === 'abort') return Promise.reject(new DOMException('closed', 'AbortError'));
+    if(window.__share === 'fail') return Promise.reject(new DOMException('too big', 'NotAllowedError'));
+    if(window.__share === 'hang') return new Promise(() => {});
+    return Promise.resolve();
+  });
+};
+const NONE = () => { for(const k of ['canShare', 'share']) Object.defineProperty(navigator, k, {value: undefined, configurable: true}); };
+
+const dialog = (page, title) => page.locator('.modal [role=dialog]', {hasText: title});
+const noModal = page => page.waitForFunction(() => !document.querySelector('.modal'), null, {timeout: 10000});
+const ready = async page => { const d = dialog(page, 'Ready to send'); await d.waitFor({timeout: 30000}); return d; };
+/* the last File handed to the share sheet */
+const sentFile = async page => {
+  const f = await page.evaluate(async () => {
+    const f = window.__shared.at(-1); if(!f) return null;
+    const url = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+    return {name: f.name, type: f.type, b64: url.slice(url.indexOf(',') + 1)};
+  });
+  assert(f, 'nothing was given to the share sheet');
+  return {name: f.name, mimeType: f.type, buffer: Buffer.from(f.b64, 'base64')};
+};
+const pageText = (page, buf) => page.evaluate(async b64 => {
+  const task = pdfjsLib.getDocument({data: Uint8Array.from(atob(b64), c => c.charCodeAt(0))}), doc = await task.promise;
+  const out = (await (await doc.getPage(1)).getTextContent()).items.map(i => i.str).join(' '); task.destroy(); return out;
+}, buf.toString('base64'));
+const addPackage = async page => {
+  await dialog(page, 'Import share package').waitFor({timeout: 30000});
+  await page.click('.modal [data-ok]');
+  await noModal(page);
+};
+const until = async (fn, what, ms = 15000) => { const end = Date.now() + ms; while(Date.now() < end){ if(await fn()) return; await sleep(80); } throw new Error(what); };
+const downloads = page => { const got = []; page.on('download', d => got.push(d)); return got; };
+const otherPdf = async name => { const d = await PDFDocument.create(); d.addPage([300, 300]).drawText(name, {x: 20, y: 150, size: 12}); return {name: name + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await d.save({updateMetadata: false}))}; };
+
+/* library A: the fixture library; `run` makes the share from it */
+async function fromLibrary(ctx, mode, run){
+  const s = await ctx.session();
+  try{
+    await s.context.addInitScript(STUB, mode);
+    const {page} = s;
+    await s.goto(); await importFixtures(page); await buildLibrary(page);
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    const songs = await songsOf(page), stored = await fileHashes(page);
+    const out = await run(s, {songs, stored});
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    return {songs, stored, ...out};
+  } finally { await s.close(); }
+}
+const sendSong = async (page, song) => {
+  await songAct(page, 'share', song.id);
+  const d = await ready(page);
+  const text = await d.textContent();
+  await d.locator('[data-send]').click(); await noModal(page);
+  return {sent: await sentFile(page), text};
+};
+
+/* ---------- share 7 ---------- */
+async function loopSong(ctx){
+  let downloaded;
+  const a = await fromLibrary(ctx, 'pdf', async ({page}, {songs}) => {
+    downloaded = downloads(page);
+    const before = normalise(await snapshot(page)), two = songs.find(x => x.song === 'Two-page');
+    const {sent, text} = await sendSong(page, two);
+    assert(/1 song ready for another ChartShark user\. They get their own copy, without your pen marks\./.test(text), 'dialog: ' + text);
+    assert(sent.mimeType === 'application/pdf' && sent.name === 'Two-page - ChartShark share.pdf', 'sent: ' + sent.name + ' ' + sent.mimeType);
+    assert((await PDFDocument.load(sent.buffer)).getPageCount() === 1, 'the wrapper is not one page');
+    const words = await pageText(page, sent.buffer);
+    for(const want of [/ChartShark share/, /1 song/, /Import a share package/, /update the app/]) assert(want.test(words), `the cover lacks ${want}: ${words}`);
+    assert(!diff(before, normalise(await snapshot(page))).length, 'sharing changed the library');
+    return {sent, two};
+  });
+  assert(!downloaded.length, 'a file was downloaded although it could be shared');
+
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await page.setInputFiles('#shareFile', a.sent);
+    await addPackage(page);
+    await until(async () => (await songsOf(page)).length === 1, 'the song was not imported');
+    const got = (await songsOf(page))[0];
+    for(const k of ['song', 'artist', 'version', 'pages']) assert(got[k] === a.two[k], `${k}: ${got[k]} != ${a.two[k]}`);
+    assert(JSON.stringify(got.crop) === JSON.stringify(CROPS['Two-page']), 'crop: ' + JSON.stringify(got.crop));
+    const sha = sha256(fs.readFileSync(path.join(FIX, 'two-page.pdf')));
+    assert((await fileHashes(page))[got.id] === sha && got.hash === sha, 'the stored PDF is not the sender\'s bytes');
+    assert(!Object.keys(await idbAll(page, 'ink')).length, 'pen marks travelled');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* ---------- share 8 and 9: a setlist's wrapper, picked with Add PDFs and shared to the app ---------- */
+const sendSet = ctx => fromLibrary(ctx, 'pdf', async ({page}) => {
+  await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]');
+  await openSetMenu(page, 'share');
+  const d = await ready(page); await d.locator('[data-send]').click(); await noModal(page);
+  return {sent: await sentFile(page)};
+});
+async function checkSet(page, a, extra){
+  const songs = await songsOf(page), stored = await fileHashes(page), wrapper = sha256(a.sent.buffer);
+  assert(songs.length === 3 + extra, `${songs.length} songs, expected ${3 + extra}`);
+  assert(!songs.some(x => x.hash === wrapper || stored[x.id] === wrapper || /ChartShark share/.test(x.title)), 'the cover page became a song');
+  const set = Object.values(await idbAll(page, 'sets')).find(x => !x.deleted);
+  const name = id => songs.find(x => x.id === id).song;
+  const got = set.items.map(it => it.type === 'break' ? 'break:' + it.name : name(it.id));
+  assert(set.name === 'Gig: Friday' && JSON.stringify(got) === JSON.stringify(['Fixture Alpha', 'break:Set 2', 'Two-page', 'Fixture Alpha', 'Three-page']), 'setlist: ' + set.name + ' ' + JSON.stringify(got));
+}
+async function loopAddFiles(ctx){
+  const a = await sendSet(ctx);
+  assert(a.sent.name === 'Gig Friday - ChartShark share.pdf' || /ChartShark share\.pdf$/.test(a.sent.name), 'name: ' + a.sent.name);
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await page.setInputFiles('#file', [a.sent, await otherPdf('Ordinary Chart')]);
+    await dialog(page, 'Import share package').waitFor({timeout: 30000});
+    assert((await songsOf(page)).map(x => x.title).join() === 'Ordinary Chart', 'the ordinary PDF is added first');
+    await addPackage(page);
+    await until(async () => (await songsOf(page)).length === 4, 'the package was not imported');
+    await checkSet(page, a, 1);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+async function loopShareTarget(ctx){
+  const a = await sendSet(ctx), other = await otherPdf('Ordinary Chart');
+  const s = await ctx.session();
+  try{
+    const {page, base} = s;
+    await s.goto(); await s.swReady();
+    await page.reload(); await s.swReady();
+    await page.evaluate(async files => {
+      const f = new FormData();
+      for(const x of files) f.append('files', new File([Uint8Array.from(atob(x.b64), c => c.charCodeAt(0))], x.name, {type: 'application/pdf'}));
+      await fetch('share-target', {method: 'POST', body: f, redirect: 'manual'});
+    }, [a.sent, other].map(x => ({name: x.name, b64: x.buffer.toString('base64')})));
+    await page.goto(base + '?shared=1');
+    await dialog(page, 'Import share package').waitFor({timeout: 30000});
+    assert(!(await page.locator('.modal.shareask').count()), '"Add shared PDF?" was asked about a package');
+    await page.click('.modal [data-ok]');
+    const ask = page.locator('.modal.shareask'); await ask.waitFor({timeout: 30000});
+    const text = await ask.textContent();
+    assert(text.includes('Ordinary Chart.pdf') && !text.includes('ChartShark share'), 'the question after the package: ' + text);
+    await ask.locator('[data-ok]').click();
+    await until(async () => (await songsOf(page)).length === 4, 'the shared files were not all added');
+    await checkSet(page, a, 1);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* ---------- share 10: the dialog ---------- */
+async function loopDialog(ctx){
+  const save = async (page, button) => { const [dl] = await Promise.all([page.waitForEvent('download'), button.click()]); const f = path.join(TMP, `${Date.now()}-${dl.suggestedFilename()}`); await dl.saveAs(f); return {name: dl.suggestedFilename(), bytes: fs.readFileSync(f)}; };
+  for(const mode of ['all', 'pdf']){
+    await fromLibrary(ctx, mode, async ({page}, {songs}) => {
+      const got = downloads(page), one = songs.find(x => x.song === 'Fixture Alpha'), ext = mode === 'all' ? '.zip' : '.pdf';
+      await songAct(page, 'share', one.id);
+      const d = await ready(page);
+      await sleep(400);
+      assert(!got.length, mode + ': downloaded on its own');
+      /* closing the share sheet leaves the dialog, quietly */
+      await page.evaluate(() => { window.__share = 'abort'; document.querySelector('#toast').textContent = ''; });
+      await d.locator('[data-send]').click(); await sleep(300);
+      assert(await d.count() === 1 && !(await page.locator('#toast').textContent()), mode + ': AbortError closed the dialog or said something');
+      await page.evaluate(() => { window.__share = 'fail'; });
+      await d.locator('[data-send]').click();
+      await page.waitForFunction(() => /Couldn't send it from here\. Tap Save file/.test(document.querySelector('#toast').textContent), null, {timeout: 5000});
+      assert(await d.count() === 1, mode + ': a failed send closed the dialog');
+      /* a second tap while the sheet is open asks for no second sheet */
+      await page.evaluate(() => { window.__share = 'hang'; window.__shared.length = 0; });
+      await d.locator('[data-send]').click(); await d.locator('[data-send]').click(); await sleep(200);
+      assert(await page.evaluate(() => window.__shared.length) === 1, mode + ': two share calls from two taps');
+      const sent = await sentFile(page);
+      assert(sent.name.endsWith(ext) && sent.mimeType === (mode === 'all' ? 'application/zip' : 'application/pdf'), `${mode}: sent ${sent.name} ${sent.mimeType}`);
+      if(mode === 'all') assert((await JSZip.loadAsync(sent.buffer)).file('share.json'), 'the zip is not a package');
+      const file = await save(page, d.locator('[data-save]'));
+      assert(file.name === sent.name && file.bytes.equals(sent.buffer), mode + ': Save file saved something else: ' + file.name);
+      await noModal(page);
+      /* Cancel sends and saves nothing */
+      await page.evaluate(() => { window.__shared.length = 0; });
+      await songAct(page, 'share', one.id);
+      await (await ready(page)).locator('[data-x]').click(); await noModal(page);
+      assert(got.length === 1 && await page.evaluate(() => window.__shared.length) === 0, mode + ': Cancel sent or saved');
+    });
+  }
+  /* no share sheet: saved at once, as before */
+  const s = await ctx.session();
+  try{
+    await s.context.addInitScript(NONE);
+    const {page} = s;
+    await s.goto(); await importFixtures(page);
+    const one = (await songsOf(page))[0];
+    const [dl] = await Promise.all([page.waitForEvent('download'), songAct(page, 'share', one.id)]);
+    assert(dl.suggestedFilename().endsWith(' - ChartShark share.zip'), dl.suggestedFilename());
+    const d = dialog(page, 'Package saved'); await d.waitFor();
+    assert(await d.locator('button').count() === 1, 'the old dialog has only Done');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* ---------- share 11: hostile wrappers ---------- */
+const edit = (buf, from, to) => { const t = buf.toString('latin1'), out = t.replace(from, to); assert(out !== t, 'test setup: nothing matched ' + from); return Buffer.from(out, 'latin1'); };
+async function loopHostile(ctx){
+  const song = fs.readFileSync(path.join(FIX, 'two-page.pdf')), z = new JSZip();
+  const filler = randomBytes(100000);                  // makes the package run well past the first 64 KB
+  z.file('files/s1.pdf', song, {createFolders: false}); z.file('filler.bin', filler);
+  z.file('share.json', JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs: [{id: 's1', song: 'Wrapped', artist: '', version: '', pages: 2, hash: sha256(song)}], setlist: null}));
+  const zip = Buffer.from(await z.generateAsync({type: 'nodebuffer', compression: 'STORE'}));
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    const good = Buffer.from(await page.evaluate(async b64 => {
+      const {wrapPackage} = await import('./js/sharepdf.js');
+      const blob = await wrapPackage(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]), {count: 1, setName: 'Ünusual ★ name '.repeat(20)});
+      const url = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+      return url.slice(url.indexOf(',') + 1);
+    }, zip.toString('base64')), 'base64');
+    const found = buf => page.evaluate(async b64 => {
+      const {packageInPdf} = await import('./js/sharepdf.js');
+      const b = await packageInPdf(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]));
+      return b ? b.size : null;
+    }, buf.toString('base64'));
+    assert(await found(good) === zip.length, 'the package was not found in a good wrapper');
+    assert(await found(zip) === null, 'a plain zip was taken for a wrapper');
+    const len = new RegExp('/Length ' + zip.length);
+    const damaged = Buffer.from(good); damaged[good.indexOf(filler.subarray(0, 32)) + 10] ^= 0xff;
+    const inside = good.indexOf(song.subarray(100, 140)); assert(inside > 0, 'test setup'); const badPdf = Buffer.from(good); badPdf[inside + 5] ^= 0xff;
+    const CASES = [
+      ['truncated', good.subarray(0, good.indexOf('PK') + 5000), false],
+      ['Length too big', edit(good, len, '/Length 999999999'), false],
+      ['Length too small', edit(good, len, '/Length ' + (zip.length - 7)), false],
+      ['Length negative', edit(good, len, '/Length -5'), false],
+      ['Length huge', edit(good, len, '/Length 99999999999999999999'), false],
+      ['Length indirect', edit(good, len, '/Length 9 0 R'), false],
+      ['not a zip', edit(good, 'PK\x03\x04', 'XXXX'), false],
+      ['a damaged PDF in the zip', badPdf, true],
+    ];
+    const baseline = normalise(await snapshot(page));
+    for(const [name, buf, isWrapper] of CASES){
+      assert((await found(buf) !== null) === isWrapper, name + ': packageInPdf');
+      await page.setInputFiles('#shareFile', {name: 'x.pdf', mimeType: 'application/pdf', buffer: buf});
+      const d = dialog(page, "Can't import that package"); await d.waitFor({timeout: 30000});
+      const text = await d.textContent();
+      assert(/not a ChartShark share package|damaged|too big/.test(text) && !/Error|undefined/.test(text), name + ': ' + text);
+      await page.click('.modal [data-x]'); await noModal(page);
+      assert(!diff(baseline, normalise(await snapshot(page))).length, name + ': the library changed');
+    }
+    /* Add PDFs: a damaged package is refused, never added; a broken wrapper is just a PDF */
+    await page.setInputFiles('#file', {name: 'x.pdf', mimeType: 'application/pdf', buffer: badPdf});
+    const d = dialog(page, "Can't import that package"); await d.waitFor({timeout: 30000});
+    await page.click('.modal [data-x]'); await noModal(page);
+    assert(!diff(baseline, normalise(await snapshot(page))).length, 'Add PDFs: a damaged package changed the library');
+    await page.setInputFiles('#file', {name: 'Plain One.pdf', mimeType: 'application/pdf', buffer: CASES[1][1]});
+    await until(async () => (await songsOf(page)).length === 1, 'a broken wrapper was not added as an ordinary PDF');
+    assert((await songsOf(page))[0].hash === sha256(CASES[1][1]), 'its bytes changed');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+export const loops = [
+  {name: 'share 7: song menu Share sends a one-page PDF; another library imports it with the same details, crop and bytes and no marks', run: loopSong},
+  {name: 'share 8: a setlist package inside a PDF picked with Add PDFs keeps its order and breaks, and the cover page is never a song', run: loopAddFiles},
+  {name: 'share 9: a package PDF shared to ChartShark asks the package question, then asks about the ordinary PDF beside it', run: loopShareTarget},
+  {name: 'share 10: Ready to send: the zip or the PDF, no download on its own, closed sheet, failed send, Save file, one sheet, and no share sheet as before', run: loopDialog},
+  {name: 'share 11: a broken or hostile wrapper PDF is refused or treated as an ordinary PDF and changes nothing', run: loopHostile},
+];

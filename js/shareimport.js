@@ -15,6 +15,7 @@ import {ID_RE, LIMITS, okText as okName} from './backup.js';
 import {SHARE_VERSION} from './sharepack.js';
 import {crc32, readCapped, mb, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
 import {clearUndo} from './undo.js';
+import {packageInPdf} from './sharepdf.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
 
 /* maxPdfBytes: the PDFs of one package together; maxJson: share.json; maxSongs: songs in one package; maxDirectory: the zip's
@@ -196,7 +197,7 @@ async function runImport(file){
   const m = modal('<h2>Reading the package</h2><p class="hint" role="status">Checking every song…</p><div class="btns"><button data-x>Cancel</button></div>');
   m.querySelector('[data-x]').onclick = () => { stopped = true; m.remove(); };
   let plan;
-  try{ plan = await readPackage(file, () => stopped); }
+  try{ plan = await readPackage((await packageInPdf(file)) || file, () => stopped); }       // a package may come inside a PDF (js/sharepdf.js)
   catch(err){ m.remove(); if(!stopped) notice("Can't import that package", explainError(err, 'That package could not be read. Nothing was changed.')); return; }
   if(stopped) return;
   m.remove();
