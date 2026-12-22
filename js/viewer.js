@@ -9,6 +9,7 @@ import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointe
 import {jumpList} from './songjump.js';
 import {menuBox} from './menubox.js';
 import {isPhone} from './device.js';
+import {keyOf, turnOf, tabbing, pedalBox} from './pedal.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
@@ -453,6 +454,11 @@ function openJump(){
     () => { if(document.activeElement === ttl()) ttl().blur(); });     // a pedal's Space must turn the page, not open the list again
 }
 
+/* ---------- keys: a keyboard or a foot pedal (js/pedal.js says which key turns which way) ---------- */
+/* Enter from someone moving about with Tab, on a button: it presses the button. After a tap the focus may still sit on one (Tools
+   gets it back when its menu closes): then Enter is the pedal's and turns the page. */
+const pressing = e => keyOf(e) === 'Enter' && tabbing() && !!(e.target.closest && e.target.closest('#viewer, .modal') && e.target.closest('button, [role=button]'));
+
 /* ---------- pointers: drawing goes to ink.js, everything else is page turning ---------- */
 /* One swipe or tap at a time. A primary pointerdown starts a new one even if the last never ended (its pointerup can
    be lost when the page under the finger is replaced mid-touch); another finger is ignored while a gesture under
@@ -507,6 +513,7 @@ export function initViewer(){
   initBackNav();
   initAwake();
   $('#vCrop').onclick = () => openCropper();
+  $('#vPedal').onclick = () => pedalBox($('#vPedal'));
   $('#vPrev').onclick = prev;
   /* pinch to zoom on a phone; a page zoomed in is drawn again, sharper, at the zoomed size once the fingers rest */
   initZoom({stage, viewer, fit:$('#vFit'), annot:() => V.annot, sharpen:async (sh, f) => {
@@ -522,6 +529,7 @@ export function initViewer(){
     if(shown('#vAnn')) items.push({id:'#vAnn', label:V.annot ? 'Annotate: on' : 'Annotate', hint:V.annot ? 'Tap to turn it off' : 'Pen, highlighter and notes'});
     if(shown('#v2up')) items.push({id:'#v2up', label:V.two ? 'Two pages: on' : 'Two pages: off', hint:'Side by side when the screen is wide'});
     if(shown('#vFull')) items.push({id:'#vFull', label:fsElement() ? 'Leave full screen' : 'Full screen', hint:'Hide the browser\'s bars'});
+    if(shown('#vPedal')) items.push({id:'#vPedal', label:'Foot pedal', hint:'Test it or set it up'});
     if(!items.length) return;
     /* each item clicks the bar's own button in the very tap that chose it (Full screen needs that); the box is a modal(), so Escape
        and the back gesture close it like any dialog (js/backnav.js) */
@@ -541,17 +549,19 @@ export function initViewer(){
   };
   const t = ttl();
   t.addEventListener('click', e => { if(e.pointerType || e.detail) t.blur(); openJump(); });     // a tap leaves no focus on it (see openJump)
-  t.addEventListener('keydown', e => { if((e.key === 'Enter' || e.key === ' ') && t.classList.contains('canjump')){ e.preventDefault(); if(!e.repeat) openJump(); } });
+  // only for someone who Tabbed to it: a pedal's Enter or Space turns the page instead
+  t.addEventListener('keydown', e => { if((e.key === 'Enter' || e.key === ' ') && tabbing() && t.classList.contains('canjump')){ e.preventDefault(); if(!e.repeat) openJump(); } });
   viewer.addEventListener('click', e => { const b = e.target.closest('button'); if(b) b.blur(); });
   addEventListener('keydown', e => {
     if(e.defaultPrevented || !viewer.classList.contains('on') || !$('#cropper').hidden) return;
     const k = e.key, jm = [...document.querySelectorAll('.modal')].pop(), jl = jm && jm.classList.contains('jumplist') ? jm : null;      // the jump list only when it is the dialog on top
+    const turn = pressing(e) ? 0 : turnOf(e);     // wherever the focus is: on an iPad it can still be in the Library's search box
     /* a dialog already took this key, except that a pedal's page-turn key closes the "Go to a song" list (a stray tap on the title opened it) and turns */
-    if(document.querySelector('.modal') && !(jl && ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'ArrowLeft', 'ArrowUp', 'PageUp'].includes(k))) return;
+    if(document.querySelector('.modal') && !(jl && turn)) return;
     if(jl) jl.remove();
     /* a key held down (a pedal held, a key repeating) turns ONE page, not one per repeat */
-    if(['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)){ e.preventDefault(); if(!e.repeat) next(); }
-    else if(['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)){ e.preventDefault(); if(!e.repeat) prev(); }
+    if(turn > 0){ e.preventDefault(); if(!e.repeat) next(); }
+    else if(turn < 0){ e.preventDefault(); if(!e.repeat) prev(); }
     else if(k === 'Escape'){ if(!$('#wdMenu').hidden) widthMenu(false); else if(V.annot) setAnnot(false); else closeViewer(); }   // one layer at a time (back means this too: js/backnav.js)
   });
   let rt;

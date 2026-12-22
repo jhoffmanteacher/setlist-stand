@@ -306,7 +306,7 @@ export const loops = [
     assert((await sub(page)).startsWith('Song 6 of 10'), 'the counter after the jump: ' + await sub(page));
     await waitFor(async () => await depth() === 1, async () => 'the history entry of the list stayed: d=' + await depth());
     /* the keyboard: Enter on the focused title opens it (the current song marked), Escape closes it, and Space then turns the page */
-    await page.focus('#vtop .ttl'); await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab'); await page.focus('#vtop .ttl'); await page.keyboard.press('Enter');     // a keyboard user (Tabbed): without it Enter is a pedal's
     await page.waitForSelector('.modal .jump');
     assert(await page.evaluate(() => document.querySelector('.modal [aria-current]')?.dataset.qi) === '7', 'after the jump the list marks another song');
     await page.keyboard.press('Escape');
