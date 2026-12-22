@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-22: Capo/Transpose lets you pick the capo
+- **Capo/Transpose no longer picks a capo for you.** It opens the chart at its own capo, so you can change the key, the capo, or both. Tap **Easiest capo** when you want ChartShark to find the easiest one.
+
 ## 2026-12-22: Google Drive sync keeps more, and shows your account
 - **A sync no longer replaces a chart in Drive for good.** When both tablets gave a song a new chart, the one in Drive and its pen marks are saved in Archived first, on every tablet.
 - **A small edit no longer brings back an old chart.** If one tablet gets a New version and the other changes the artist or title, you now get the new chart with the new details.

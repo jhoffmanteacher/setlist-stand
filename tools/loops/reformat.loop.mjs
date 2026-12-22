@@ -24,7 +24,7 @@
  *  reformat 7  the reader's language file cannot be loaded (404, and not in the worker's cache): a picture chart ends within 30 s with a
  *              plain toast, nothing written, the app still works
  *  reformat 8  Try a capo on a picture chart (Jonathan, 2026-12-20): the question is titled Try a capo (Cancel and Escape change nothing), Cancel
- *              while reading changes nothing, then the capo box opens with most of the chords, Easiest capo pressed and the "check the
+ *              while reading changes nothing, then the capo box opens with most of the chords, no capo picked until Easiest capo is pressed, and the "check the
  *              chords" note; Cancel writes nothing; Add makes ONE new song and the scan's song, PDF bytes and marks are unchanged
  * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
  */
@@ -788,7 +788,7 @@ export const loops = [
     expectSame(before, await snapshot(page), 'the library after Cancel while reading');
     assert(!(await page.evaluate(() => document.body.classList.contains('busy'))), 'the page is still marked busy after Cancel');
 
-    /* read it for real: the box has the chords (most of them), Easiest capo is pressed, the note says to check */
+    /* read it for real: the box has the chords (most of them), no capo is picked until Easiest capo is pressed, the note says to check */
     await startCapo();
     await page.click('.modal [data-ok]');
     await boxUp(page, 180000);
@@ -803,6 +803,9 @@ export const loops = [
     assert(found >= Math.ceil(chords.length * 0.75), `only ${found} of ${chords.length} chords are in the box; the box says:\n${text}`);
     const note = (await page.locator('.pastebox [role=note]').allTextContents()).join(' ');
     assert(/Read from a picture, so check the words and chords\./.test(note), 'the note says ' + JSON.stringify(note));
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '0', 'a capo was picked for him: ' + await page.locator('.pastebox [data-capo]').inputValue());
+    assert(await page.locator('.pastebox [data-capomsg]').textContent() === '', 'the capo line at open reads ' + await page.locator('.pastebox [data-capomsg]').textContent());
+    await page.click('.pastebox [data-bestcapo]');
     const said = await page.locator('.pastebox [data-capomsg]').textContent();
     assert(/^(No capo\.|Capo \d)/.test(said), 'Easiest capo was not applied: ' + JSON.stringify(said));
     const capo = await page.locator('.pastebox [data-capo]').inputValue();

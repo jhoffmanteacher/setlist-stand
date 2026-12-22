@@ -10,8 +10,8 @@
    Nothing is fetched from any site: the app only sees what was copied or shared to it.
 
    Try a capo (js/capocopy.js, from a library row's menu) opens the same box with `from` (the song
-   record): the chart's own text is in the box, the heading says "Capo: <song>", Easiest capo is pressed at once, the Version
-   follows the capo until it is typed in, and Add keeps the result as a NEW song in the original's collections. The original
+   record): the chart's own text is in the box, the heading says "Capo: <song>", the box opens at the chart's own capo (Easiest capo
+   is not pressed for the person), the Version follows the capo once one is chosen, until the field is typed in, and Add keeps the result as a NEW song in the original's collections. The original
    is never touched; Cancel throws the copy away.
 
    A Chords panel lists the chords as they will be printed, each with a "Play as" box (Simplify chords fills them), js/chordpanel.js.
@@ -79,10 +79,10 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
     const err = m.querySelector('[data-err]'), keyOut = m.querySelector('[data-key]'), sizeSel = m.querySelector('[data-size]');
     const capoSel = m.querySelector('[data-capo]'), capoMsg = m.querySelector('[data-capomsg]');
     const field = k => m.querySelector(`[data-k="${k}"]`);
-    let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '', typedVersion = false;
+    let steps = 0, capo = 0, readCapo = 0, chart = null, made = null, timer = 0, drawn = 0, saving = false, namedFrom = '', typedVersion = false, pickedCapo = false;
     ta.value = text;
     if(target){ field('song').value = target.song; field('artist').value = target.artist || ''; field('version').value = target.version || ''; }   // the chart's own heading
-    else{ field('song').value = from ? song : guess.song; field('artist').value = from ? artist : guess.artist; }
+    else{ field('song').value = from ? song : guess.song; field('artist').value = from ? artist : guess.artist; if(from) field('version').value = version || ''; }   // a copy keeps its version until a capo is picked
     const panel = chordPanel(m.querySelector('[data-chords]'), () => later(0));
     const clip = m.querySelector('[data-clip]');
     if(!(navigator.clipboard && navigator.clipboard.readText)){ clip.hidden = true; m.querySelector('[data-cliphint]').textContent = 'Touch and hold in the box, then tap Paste.'; }
@@ -101,9 +101,10 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       if(chart.artist && !a.value.trim()) a.value = chart.artist;
       return '';
     }
-    /* Try a capo: the version follows the capo ("Capo 3", "in G, capo 3", "No capo") until the person types in the field. */
+    /* Try a capo: once a capo is chosen (by hand or Easiest capo) the version follows it ("Capo 3", "in G, capo 3", "No capo")
+       until the person types in the field. */
     const syncVersion = () => {
-      if(!from || typedVersion) return;
+      if(!from || typedVersion || !pickedCapo) return;
       const was = (version || '').trim(), c = capo ? `capo ${capo}` : 'no capo';
       field('version').value = was ? `${was}, ${c}` : c[0].toUpperCase() + c.slice(1);
     };
@@ -167,11 +168,12 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
     sizeSel.onchange = () => later(0);
     /* "Capo 3: play G shapes." (the shapes' key), or nothing at no capo */
     const capoSay = () => { const k = chart && chart.key ? moveKey(chart.key, shiftNow()) : ''; return capo ? `Capo ${capo}${k ? `: play ${k} shapes` : ''}.` : ''; };
-    capoSel.onchange = () => { panel.reset(SWAPS_CLEARED); capo = +capoSel.value; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); syncVersion(); later(0); };
+    capoSel.onchange = () => { panel.reset(SWAPS_CLEARED); capo = +capoSel.value; pickedCapo = true; keyOut.textContent = keyText(); capoMsg.textContent = capoSay(); syncVersion(); later(0); };
     const easiest = () => {
       const r = read();
       if(r){ say(r); return; }
       if(!chart.rows.some(x => x.kind === 'chords')){ capoMsg.textContent = 'Paste a song with chords first.'; return; }
+      pickedCapo = true;
       const b = bestCapo(chart.rows, chart.key, chart.capo + steps);
       panel.reset(SWAPS_CLEARED); capo = b.capo; capoSel.value = String(capo); keyOut.textContent = keyText();
       capoMsg.textContent = (capo ? capoSay() : 'No capo.') + (b.hard.length ? ` Still a harder shape: ${b.hard.join(', ')}.` : ' Every chord is an open shape.');
@@ -206,8 +208,7 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       finally{ saving = false; }
       if(ok) done(true); else draw();
     };
-    if(from) easiest();                                          // Try a capo starts at the easiest one
-    else if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }
+    if(text) draw(); else{ sum.textContent = 'Paste a song to see the chart here.'; ta.focus(); }
   });
 }
 /* Saved like Add PDFs saves a file: the duplicate question, then the song and its PDF in one putAll. */

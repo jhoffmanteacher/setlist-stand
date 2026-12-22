@@ -272,12 +272,17 @@ async function capoLoop(ctx){
     const prevReady = () => page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
     const tryIt = async () => { await page.click('#tLib'); await songAct(page, 'capo', src.id); await page.locator('.modal.pastebox').waitFor({timeout: 10000}); await prevReady(); };
 
-    /* the box: its own heading, Easiest capo already pressed, the version following the capo */
+    /* the box: its own heading, the chart's own capo (nothing picked for him); Easiest capo, once pressed, moves the version too */
     await tryIt();
     const head = await page.locator('.pastebox h2').textContent();
     assert(head === 'Capo/Transpose: Capo Source', 'the heading reads ' + head);
     assert(await page.locator('.pastebox [data-clip]').isHidden(), 'the Paste button shows in Try a capo');
-    assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'Easiest capo was not applied (capo ' + await page.locator('.pastebox [data-capo]').inputValue() + ')');
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '1', 'the box did not open at the chart\'s own capo 1 (capo ' + await page.locator('.pastebox [data-capo]').inputValue() + ')');
+    const atOpen = await page.locator('.pastebox [data-capomsg]').textContent();
+    assert(atOpen === 'Capo 1: play A shapes.', 'the capo line at open reads ' + atOpen);
+    assert(await page.locator('.pastebox [data-k=version]').inputValue() === '', 'the version at open reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
+    await page.click('.pastebox [data-bestcapo]');
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'Easiest capo did not pick 3 (capo ' + await page.locator('.pastebox [data-capo]').inputValue() + ')');
     const said = await page.locator('.pastebox [data-capomsg]').textContent();
     assert(said === 'Capo 3: play G shapes. Every chord is an open shape.', 'the capo line reads ' + said);
     assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 3', 'the version reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
@@ -312,10 +317,13 @@ async function capoLoop(ctx){
     const now = (await songs(page)).find(x => x.id === src.id);
     assert(JSON.stringify(now) === JSON.stringify(src) && (await fileHashes(page))[src.id] === hash0, 'the original changed');
 
-    /* the copy reads back too: Try a capo on it starts from ITS heading (Bb sounding at capo 5, so the easiest is capo 3 again) */
+    /* the copy reads back too: Try a capo on it opens at ITS heading's capo 5; the easiest (Bb sounding) is capo 3 again */
     await page.click('#tLib');
     await songAct(page, 'capo', made.id);
     await page.locator('.modal.pastebox').waitFor({timeout: 10000}); await prevReady();
+    assert(await page.locator('.pastebox [data-capo]').inputValue() === '5', 'a copy at capo 5 did not open at capo 5: ' + await page.locator('.pastebox [data-capo]').inputValue());
+    assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 5', 'the copy\'s version at open reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
+    await page.click('.pastebox [data-bestcapo]');
     assert(await page.locator('.pastebox [data-capo]').inputValue() === '3', 'a copy at capo 5 did not come back to capo 3: ' + await page.locator('.pastebox [data-capo]').inputValue());
     assert(await page.locator('.pastebox [data-k=version]').inputValue() === 'Capo 5, capo 3', 'the copy\'s version reads ' + await page.locator('.pastebox [data-k=version]').inputValue());
     await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
@@ -459,5 +467,5 @@ export const loops = [
   {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, the key beside a capo, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},
-  {name: 'pastechords 4: Try a capo on a chart in the library (row menu and viewer button): the chart is read back, Easiest capo applied, the version follows the capo, Cancel writes nothing, Add is one write of a new song in the same collections with the hand-written chord lines, and the original never changes', run: capoLoop},
+  {name: 'pastechords 4: Try a capo on a chart in the library (row menu and viewer button): the chart is read back, it opens at the chart\'s own capo, Easiest capo works when pressed and the version follows the capo, Cancel writes nothing, Add is one write of a new song in the same collections with the hand-written chord lines, and the original never changes', run: capoLoop},
 ];
