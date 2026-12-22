@@ -1,7 +1,8 @@
 /*
  * Sharing to another ChartShark user in fewer steps (js/share.js, js/sharepdf.js). Android's Chrome shares a PDF but not a zip, so the
  * package goes inside a one-page PDF. The share sheet is the one thing stubbed (headless browsers have none): navigator.canShare
- * says yes to any file, as Chrome's does (it never looks at the type); navigator.share keeps the File it was given, and on Android
+ * says yes to any file, as Chrome's does (it never looks at the type); navigator.share rejects unless it is called inside the tap on
+ * Send with no wait before it, keeps the File it was given, and on Android
  * ('pdf') rejects one that is not a PDF or is over 50 MB, while the iPad ('all') takes anything.
  *
  * share 7   song menu -> Share -> Send: the PDF is one page, and a fresh library that imports it gets the same song, crop and bytes, no marks
@@ -9,9 +10,9 @@
  * share 9   the same PDF shared TO ChartShark asks the package question, and an ordinary PDF beside it is still asked about after
  * share 10  the dialog: the PDF on Android and iPad, no download on its own, a closed sheet, a failed send (quiet once the dialog
  *           is closed), Save file, double taps, no share sheet
- * share 11  hostile wrappers are refused or treated as an ordinary PDF, and change nothing; a read that fails after the mark
+ * share 11  hostile and cut-off wrappers are refused and change nothing; a read that fails after the mark; an ordinary PDF still adds
  * share 12  a package over the limit is offered as the zip and the wrapper is never built
- * share 13  New version and Split a songbook refuse a package PDF and change nothing
+ * share 13  New version, Split a songbook and a setlist's Import from a file refuse a package PDF and change nothing
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,17 @@ const STUB = mode => {
   window.__shared = []; window.__share = 'ok';
   const def = (k, v) => Object.defineProperty(navigator, k, {value: v, configurable: true});
   def('canShare', d => !!(d && d.files && d.files[0]));
+  /* true only while Send's own click handler runs. A real tap lets microtasks run between listeners, so the tap on Send is
+     replayed from here by script: nothing waited for can then run until the flag is down again. */
+  let inTap = false;
+  window.addEventListener('click', e => {
+    const b = e.isTrusted && e.target.closest && e.target.closest('[data-send]');
+    if(!b) return;
+    e.stopImmediatePropagation();
+    inTap = true; try{ b.click(); } finally{ inTap = false; }
+  }, true);
   def('share', d => {
+    if(!inTap) return Promise.reject(new DOMException('not in the tap', 'NotAllowedError'));
     const f = d.files[0];
     window.__shared.push(f);
     if(mode === 'pdf' && (f.type !== 'application/pdf' || !/\.pdf$/i.test(f.name) || f.size > 50 * 1024 * 1024)) return Promise.reject(new DOMException('refused', 'NotAllowedError'));
@@ -240,18 +251,31 @@ async function loopHostile(ctx){
   const song = fs.readFileSync(path.join(FIX, 'two-page.pdf')), z = new JSZip();
   const filler = randomBytes(100000);                  // makes the package run well past the first 64 KB
   z.file('files/s1.pdf', song, {createFolders: false}); z.file('filler.bin', filler);
-  z.file('share.json', JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs: [{id: 's1', song: 'Wrapped', artist: '', version: '', pages: 2, hash: sha256(song)}], setlist: null}));
+  const manifest = songs => JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs, setlist: null});
+  z.file('share.json', manifest([{id: 's1', song: 'Wrapped', artist: '', version: '', pages: 2, hash: sha256(song)}]));
   const zip = Buffer.from(await z.generateAsync({type: 'nodebuffer', compression: 'STORE'}));
+  /* several songs, their PDFs stored raw, so whole charts are still there to be found in a cut-off file */
+  const many = new JSZip(), list = [];
+  for(let i = 1; i <= 4; i++){
+    const pdf = (await otherPdf('Chart ' + i)).buffer;
+    many.file(`files/m${i}.pdf`, pdf, {createFolders: false});
+    list.push({id: 'm' + i, song: 'Chart ' + i, artist: '', version: '', pages: 1, hash: sha256(pdf)});
+  }
+  many.file('share.json', manifest(list));
+  const manyZip = Buffer.from(await many.generateAsync({type: 'nodebuffer', compression: 'STORE'}));
   const s = await ctx.session();
   try{
     const {page} = s;
     await s.goto();
-    const good = Buffer.from(await page.evaluate(async b64 => {
+    const wrap = async (bytes, count) => Buffer.from(await page.evaluate(async ([b64, count]) => {
       const {wrapPackage} = await import('./js/sharepdf.js');
-      const blob = await wrapPackage(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]), {count: 1, setName: 'Ünusual ★ name '.repeat(20)});
+      const blob = await wrapPackage(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]), {count, setName: 'Ünusual ★ name '.repeat(20)});
       const url = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
       return url.slice(url.indexOf(',') + 1);
-    }, zip.toString('base64')), 'base64');
+    }, [bytes.toString('base64'), count]), 'base64');
+    const good = await wrap(zip, 1), goodMany = await wrap(manyZip, 4);
+    const cutAt = goodMany.indexOf('PK\x03\x04') + Math.floor(manyZip.length * 0.98);
+    const cutMany = goodMany.subarray(0, cutAt);
     const found = buf => page.evaluate(async b64 => {
       const {packageInPdf} = await import('./js/sharepdf.js');
       const b = await packageInPdf(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]));
@@ -262,7 +286,7 @@ async function loopHostile(ctx){
     const len = new RegExp('/Length ' + zip.length);
     const damaged = Buffer.from(good); damaged[good.indexOf(filler.subarray(0, 32)) + 10] ^= 0xff;
     const inside = good.indexOf(song.subarray(100, 140)); assert(inside > 0, 'test setup'); const badPdf = Buffer.from(good); badPdf[inside + 5] ^= 0xff;
-    const CASES = [
+    const CASES = [        // [what, the file, can the package be cut out: if not, the file itself comes back to be refused]
       ['truncated', good.subarray(0, good.indexOf('PK') + 5000), false],
       ['Length too big', edit(good, len, '/Length 999999999'), false],
       ['Length too small', edit(good, len, '/Length ' + (zip.length - 7)), false],
@@ -271,10 +295,11 @@ async function loopHostile(ctx){
       ['Length indirect', edit(good, len, '/Length 9 0 R'), false],
       ['not a zip', edit(good, 'PK\x03\x04', 'XXXX'), false],
       ['a damaged PDF in the zip', badPdf, true],
+      ['several songs, cut off near the end', cutMany, false],
     ];
     const baseline = normalise(await snapshot(page));
-    for(const [name, buf, isWrapper] of CASES){
-      assert((await found(buf) !== null) === isWrapper, name + ': packageInPdf');
+    for(const [name, buf, cuts] of CASES){
+      assert(await found(buf) === (cuts ? zip.length : buf.length), name + ': packageInPdf');
       await page.setInputFiles('#shareFile', {name: 'x.pdf', mimeType: 'application/pdf', buffer: buf});
       const d = dialog(page, "Can't import that package"); await d.waitFor({timeout: 30000});
       const text = await d.textContent();
@@ -282,14 +307,18 @@ async function loopHostile(ctx){
       await page.click('.modal [data-x]'); await noModal(page);
       assert(!diff(baseline, normalise(await snapshot(page))).length, name + ': the library changed');
     }
-    /* Add PDFs: a damaged package is refused, never added; a broken wrapper is just a PDF */
-    await page.setInputFiles('#file', {name: 'x.pdf', mimeType: 'application/pdf', buffer: badPdf});
-    const d = dialog(page, "Can't import that package"); await d.waitFor({timeout: 30000});
-    await page.click('.modal [data-x]'); await noModal(page);
-    assert(!diff(baseline, normalise(await snapshot(page))).length, 'Add PDFs: a damaged package changed the library');
-    await page.setInputFiles('#file', {name: 'Plain One.pdf', mimeType: 'application/pdf', buffer: CASES[1][1]});
-    await until(async () => (await songsOf(page)).length === 1, 'a broken wrapper was not added as an ordinary PDF');
-    assert((await songsOf(page))[0].hash === sha256(CASES[1][1]), 'its bytes changed');
+    /* Add PDFs: a damaged or cut-off package is refused, never added */
+    for(const [name, buf] of [['damaged', badPdf], ['bad Length', CASES[1][1]], ['cut off', cutMany]]){
+      await page.setInputFiles('#file', {name: 'x.pdf', mimeType: 'application/pdf', buffer: buf});
+      await dialog(page, "Can't import that package").waitFor({timeout: 30000});
+      await page.click('.modal [data-x]'); await noModal(page);
+      assert(!diff(baseline, normalise(await snapshot(page))).length, `Add PDFs: a ${name} package changed the library`);
+    }
+    /* an ordinary PDF, without the mark, is still added */
+    const plain = await otherPdf('Plain One');
+    await page.setInputFiles('#file', plain);
+    await until(async () => (await songsOf(page)).length === 1, 'an ordinary PDF was not added');
+    assert((await songsOf(page))[0].hash === sha256(plain.buffer), 'its bytes changed');
     /* a read that fails after the mark was seen: still a package (the file itself), so the cover page is never added */
     const after = normalise(await snapshot(page));
     await page.evaluate(() => {
@@ -347,6 +376,11 @@ async function loopNotAChart(ctx){
     await page.click('.modal [data-x]'); await noModal(page);
     assert(await page.locator('#splitter').isHidden(), 'the splitter opened');
     assert(!diff(before, normalise(await snapshot(page))).length, 'Split changed the library');
+    await page.setInputFiles('#setTextFile', a.sent);
+    const t = dialog(page, "Can't import that setlist"); await t.waitFor({timeout: 30000});
+    assert((await t.textContent()).includes('That is a share package, not a setlist. Use Import a share package. Nothing was changed.'), await t.textContent());
+    await page.click('.modal [data-x]'); await noModal(page);
+    assert(!diff(before, normalise(await snapshot(page))).length, 'Import from a file changed the library');
     return {};
   });
 }
@@ -356,7 +390,7 @@ export const loops = [
   {name: 'share 8: a setlist package inside a PDF picked with Add PDFs keeps its order and breaks, and the cover page is never a song', run: loopAddFiles},
   {name: 'share 9: a package PDF shared to ChartShark asks the package question, then asks about the ordinary PDF beside it', run: loopShareTarget},
   {name: 'share 10: Ready to send: the PDF on Android and iPad, no download on its own, closed sheet, failed send (quiet once closed), Save file, one sheet, and no share sheet as before', run: loopDialog},
-  {name: 'share 11: a broken or hostile wrapper PDF is refused or treated as an ordinary PDF and changes nothing; a failed read after the mark adds no song', run: loopHostile},
+  {name: 'share 11: a broken, cut-off or hostile wrapper PDF is refused and changes nothing; a failed read after the mark adds no song; an ordinary PDF still adds', run: loopHostile},
   {name: 'share 12: a package over the share limit is offered as the zip and the PDF wrapper is never built', run: loopBig},
-  {name: 'share 13: New version and Split a songbook refuse a package PDF and change nothing', run: loopNotAChart},
+  {name: 'share 13: New version, Split a songbook and setlist Import from a file refuse a package PDF and change nothing', run: loopNotAChart},
 ];
