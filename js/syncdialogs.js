@@ -24,7 +24,8 @@ export function introDialog(){
    taps, like Delete) or Keep. Resolves to Map "kind:id" -> 'delete' | 'keep'; a row left alone is asked again at the next sync. */
 export function deletionDialog(items){
   return new Promise(res => {
-    const rows = items.map((it, i) => `<li class="row" data-row="${i}"><span class="main"><span class="t">${esc(it.name)}</span><span class="s">${esc(WORD[it.kind][0])}, deleted on your other tablet</span></span><span class="acts"><button data-del="${i}">Delete here</button><button data-keep="${i}">Keep</button></span></li>`).join('');
+    const newer = n => n ? `. <span class="warnline">You have newer marks on ${n} ${n === 1 ? 'page' : 'pages'} here. Delete here removes them too.</span>` : '';
+    const rows = items.map((it, i) => `<li class="row" data-row="${i}"><span class="main"><span class="t">${esc(it.name)}</span><span class="s">${esc(WORD[it.kind][0])}, deleted on your other tablet${newer(it.marks)}</span></span><span class="acts"><button data-del="${i}">Delete here</button><button data-keep="${i}">Keep</button></span></li>`).join('');
     const m = modal(`<h2>Deleted on your other tablet</h2><p>These were deleted there. Delete them here too, or keep them (a kept one goes back to your other tablet at the next sync, but not back into the setlists or collections it was taken out of). Nothing is deleted until you tap.</p><ul class="syncdel">${rows}</ul><div class="btns"><button class="pri" data-x data-ok>Done</button></div>`);
     const answers = new Map(), key = i => items[i].kind + ':' + items[i].id;
     /* The answered row's buttons go; focus moves on (to the next row's first button, or Done) so Escape and Tab keep working inside this box. */
@@ -48,7 +49,7 @@ export function failureText(err){
   const k = err && err.kind;
   if(k === 'auth') return 'Your Google sign-in ran out. Tap Sync to sign in again and finish.';
   if(k === 'offline') return 'The connection to Google was lost. Tap Sync to finish.';
-  if(k === 'full') return 'Your Google Drive is full. Free up some space in Drive, then tap Sync.';
+  if(k === 'full') return 'Your Google Drive is full. Free up some space in Drive (its bin counts too), then tap Sync.';
   if(k === 'busy') return 'Google is busy right now. Wait a minute, then tap Sync.';
   if(k === 'denied') return 'Google did not give this app permission to use its Drive folder. Tap Disconnect, then Connect again and allow it.';
   if(k === 'off') return 'Google Drive is not switched on for this app in Google\'s settings. That is a setup step, not something wrong on this tablet.';
@@ -94,6 +95,14 @@ export function reportDialog(rep, state = 'done', failure = ''){
     for(const n of names) P(`${n}: now plays the chart from your other tablet. The chart it had is in Archived.`);
     if(rep.archived > names.length) P(`and ${rep.archived - names.length} more (the charts they had are in Archived).`);
   }
+  const some = (items, line, more) => {            // one line per song, past 5 "and N more"
+    for(const x of (items || []).slice(0, 5)) P(line(x));
+    if(items && items.length > 5) P(`and ${items.length - 5} more${more}.`);
+  };
+  some(rep.keptCharts, x => `${x.name}: Google Drive had a different chart for it. That chart is in Archived, and the song keeps the one from here.`, ' (their other charts are in Archived)');
+  if(rep.keptMarks) P(`Saved marks from your other tablet on ${rep.keptMarks} archived ${rep.keptMarks === 1 ? 'page' : 'pages'}.`);
+  some(rep.mixed, x => `${x.name}: changed on both tablets. ` + (x.chart === 'there' ? 'It plays the newer chart from your other tablet and keeps the newer details from here.'
+    : 'It keeps the newer chart from here and takes the newer details from your other tablet.'), ' changed on both tablets');
   if(rep.later) P(`${rep.later} deleted on your other tablet ${rep.later === 1 ? 'is' : 'are'} still waiting for your answer: you are asked again at the next sync.`);
   const names = n => `'${esc(n.name)}'`;
   if(rep.both.length) lines.push(`${rep.both.length} changed on both tablets (the newer one was kept: ${list(rep.both.slice(0, 6).map(n => `${names(n)}${n.kept === 'there' ? ' from your other tablet' : ' from here'}`))}${rep.both.length > 6 ? ` and ${rep.both.length - 6} more` : ''}).`);

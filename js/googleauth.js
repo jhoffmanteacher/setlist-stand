@@ -13,11 +13,13 @@
    The one thing kept in storage is the note for the trip (this tablet only, never in a backup or a share package):
      ss-google-pending  {state, t, then}        the trip in progress; removed as soon as an answer comes back
    (An older version kept the token itself in `ss-google`; it is removed when this file loads.)
-   The token is never logged, shown, put in an address or written anywhere else. getToken() is the only reader. */
+   The token is never logged, shown, put in an address or written anywhere else. getToken() is the only reader. signInNumber()
+   tells one sign-in from the next without handing the token out (js/driveaccount.js keeps the account's name only that long). */
 import {CLIENT_ID, SCOPE, AUTH_URL, redirectUri} from './driveconfig.js';
 
 const OLD_TOKEN_KEY = 'ss-google', PENDING_KEY = 'ss-google-pending';
 let held = null;                      // {token, exp} while signed in; {token:null, exp} after it ran out; null when not signed in
+let signIns = 0;                      // how many sign-ins this page has taken
 const TRIP_MS = 15 * 60e3;            // an answer for a trip older than this is not believed
 export const MARGIN_MS = 60e3;        // a token with less than this left is not used (a request could outlive it)
 const MAX_LIFE_S = 86400;             // Google gives about an hour; anything longer than a day is not believed
@@ -31,14 +33,16 @@ const randomState = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b 
 
 /* Sends the page to Google. Returns {ok:true} when it is on its way, or {ok:false, why:'offline'|'storage'} when it did
    not go (then nothing was changed). It never leaves unless the note for the way back is really written: an answer
-   with no note is refused, so going without one would only lose the sign-in. */
-export function beginSignIn(then = 'connect'){
+   with no note is refused, so going without one would only lose the sign-in. `choose` asks Google to show its list of accounts
+   (the person wants another one than the browser would pick by itself). */
+export function beginSignIn(then = 'connect', {choose = false} = {}){
   if(navigator.onLine === false) return {ok:false, why:'offline'};
   const trip = {state:randomState(), t:Date.now(), then:THEN.includes(then) ? then : 'connect'};
   try{ localStorage.setItem(PENDING_KEY, JSON.stringify(trip)); }catch(e){ return {ok:false, why:'storage'}; }
   const kept = read(PENDING_KEY);
   if(!kept || kept.state !== trip.state) return {ok:false, why:'storage'};
   const q = new URLSearchParams({client_id:CLIENT_ID, redirect_uri:redirectUri(), response_type:'token', scope:SCOPE, state:trip.state});
+  if(choose) q.set('prompt', 'select_account');
   location.assign(AUTH_URL + '?' + q);
   return {ok:true};
 }
@@ -76,6 +80,7 @@ export function takeReturn(){
   if(scope !== null && !scope.split(/\s+/).includes(SCOPE)) return {ok:false, kind:'scope'};   // the permission was not given
   const exp = Date.now() + life * 1000;
   held = {token, exp};
+  signIns++;
   return {ok:true, then:THEN.includes(trip.then) ? trip.then : 'connect', until:exp};
 }
 
@@ -88,6 +93,8 @@ addEventListener('pageshow', e => { if(e.persisted) drop(PENDING_KEY); });
 export function getToken(){
   return held && held.token && held.exp - Date.now() > MARGIN_MS ? held.token : null;
 }
+/* Which sign-in is held now: 0 when there is none that can be used, else a number that differs for every sign-in. */
+export const signInNumber = () => getToken() ? signIns : 0;
 /* For the Library line: {state:'none'} | {state:'connected', until} | {state:'expired', until}. Never the token. A token that has
    ended is let go of here, so only the time it ended is kept (for "ran out at ..."). */
 export function signInState(){

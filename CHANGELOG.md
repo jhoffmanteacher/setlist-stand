@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22: Google Drive sync keeps more, and shows your account
+- **A sync no longer replaces a chart in Drive for good.** When both tablets gave a song a new chart, the one in Drive and its pen marks are saved in Archived first, on every tablet.
+- **A small edit no longer brings back an old chart.** If one tablet gets a New version and the other changes the artist or title, you now get the new chart with the new details.
+- **Deleted songs go to your Google Drive's bin**, where Google keeps them for about 30 days. Before, they were gone at once.
+- **"Deleted on your other tablet" warns you** when you have newer marks on that song here.
+- **You can see which Google account is connected**, and ChartShark asks before it syncs to a different account than last time.
+- **A sync that is cut off halfway is safer.** Marks on an archived chart could be erased when the Wi-Fi dropped at the wrong moment. Now they stay.
+- PDFs with a few stray characters at the start now sync too.
+- The privacy page says all this, and mentions the weekly backup copy.
+- Update both tablets before you count on this: a tablet with the old version still syncs the old way.
+
 ## 2026-12-21: Six fixes from the Opus 5.6 review
 - **Clear page always takes two taps on the same page.** A first tap used to carry over a page turn, so one tap could clear the next page or song.
 - **Undo after Clear page brings back both pages** when two are showing, in one tap.

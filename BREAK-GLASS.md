@@ -86,6 +86,8 @@ Sync copies a change on one tablet to the other, so a mistake can be copied too 
 3. To start clean: in Google Drive on a computer, delete the folder "ChartShark" (or "Setlist Stand", its name before 2026-11-25) (this loses nothing on the tablets: every tablet keeps its own copy). On BOTH tablets restore the same good backup (Library → "Back up / Sync" → "Restore from backup"), then on one tablet connect and tap Sync, then on the other.
 4. Restoring an OLDER backup while Sync is still connected does not hold: the next Sync brings back whatever the other tablet changed since, because the newer change wins. Disconnect first (step 2).
 5. Keep the clock of both tablets on "automatic": the newer change wins, and the tablet's clock says which is newer.
+6. One song was deleted by mistake and the sync carried it to Drive (since 2026-12-22): its PDF is in Google Drive's bin for about 30 days. In Drive on a computer: Bin (or Trash) → find the PDF by the song's name → Restore, download it, then add it in ChartShark with Add PDFs. Its pen marks are not in that PDF; a backup from before the deletion has both.
+7. A song plays an older chart than you expect after a sync: look in the Library with "Show archived" on. A chart that a sync replaced is kept there with its marks.
 
 ## (g) The app does not open without internet although it did before
 Another website on the same address (jhoffmanteacher.github.io, for example the guitar-class site) can delete Setlist

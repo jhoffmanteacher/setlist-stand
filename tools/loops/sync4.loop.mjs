@@ -519,10 +519,10 @@ async function loopCharts(ctx){
     /* the review's case: New version of a on A, then a later change of a's details on B: B's record (old chart) wins */
     const p2 = await makePdf(2000, 'sync4-new-a.pdf');
     await newVersionUi(A, a.id, p2.file);
+    await noChartAt(A, a.id);
     await sleep(30);
     await saveSong(B, a.id, {version: 'details on B'});
-    finished(await syncTap(A), 'Sync A (New version of a)');
-    finished(await syncTap(B), 'Sync B (its later details of a)');
+    finished(await syncTap(B), 'Sync B (its later details of a)');          // before A syncs, so only A holds the new chart
     const ra = await syncTap(A);
     finished(ra, 'Sync A (gets B\'s record of a)');
     finished(await syncTap(B), 'Sync B');
@@ -663,16 +663,24 @@ async function loopRealTie(ctx){
 }
 
 /* ---------- 4m: "kept in Archived" only when the archived copy was really written ---------- */
+/* A New version's record as the app before `chartAt` left it: only then does a newer edit of the details still win the whole record,
+   old chart and all (with `chartAt` the newer chart stays: sync keep a and b). */
+const noChartAt = (t, id) => t.page.evaluate(async id => {
+  const st = await import('./js/store.js');
+  let s = await st.get('songs', id);
+  for(let i = 0; i < 400 && !s.chartAt; i++){ await new Promise(r => setTimeout(r, 50)); s = await st.get('songs', id); }      // the New version's own write may still be on its way
+  delete s.chartAt; await st.put('songs', id, s); await st.load();
+}, id);
 async function loopArchiveFails(ctx){
   const {A, B} = await startPair(ctx);
   try{
     const g = A.google, {a} = roles(await libraryOf(A));
     const p2 = await makePdf(2000, 'sync4-arch-new.pdf');
     await newVersionUi(A, a.id, p2.file);
+    await noChartAt(A, a.id);
     await sleep(30);
     await saveSong(B, a.id, {version: 'details on B'});
-    finished(await syncTap(A), 'Sync A (New version)');
-    finished(await syncTap(B), 'Sync B (its later details win)');
+    finished(await syncTap(B), 'Sync B (its later details win)');          // (A has not synced its new chart: Drive still holds the old one)
     const fid = pdfFileId(g, a.id);
     g.latency = 1200;
     await tapSync(A);

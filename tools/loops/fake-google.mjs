@@ -58,6 +58,8 @@ function newCore(clientId, appBase){
   const google = {
     clientId, appBase, rootId, n: 0,
     auth: {mode: 'ok', errorCode: 'server_error', expiresIn: 3599},
+    /* who /about says is signed in (a loop changes it, sets it to null for an answer with no user, or fills it with rubbish) */
+    account: {emailAddress: 'teacher@example.com', permissionId: '05124578963214785236'},
     tokens: new Map(), issued: [], files: new Map(), sessions: new Map(), requests: [], faults: [], lost: [],
     offline: false, quotaFull: false, apiEnabled: true, maxPage: 0, latency: 0,
     /* Response headers page JavaScript may read across origins. Google's exact list is not known here. `location` (a resumable
@@ -274,7 +276,16 @@ function newCore(clientId, appBase){
     return [200, project(view(f), fieldsFor())];
   }
 
-  google._drive = {listFiles, createFile, getFile, patchFile, deleteFile, upload};
+  /* GET /drive/v3/about: Drive insists on `fields` here, and answers only what they name (only the user's address and id are modelled). */
+  function about(query){
+    if(query.fields == null) throw new DriveError(400, 'required', "The 'fields' parameter is required for this method.", {locationType: 'parameter', location: 'fields'});
+    const tree = parseFields(query.fields), user = tree.user;
+    if(Object.keys(tree).join() !== 'user' || user === true || Object.keys(user).some(k => k !== 'emailAddress' && k !== 'permissionId'))
+      throw new NotModelled(`fake-google: /about fields=${query.fields} is not modelled (user(emailAddress,permissionId) only)`);
+    return [200, google.account ? {user: project(google.account, user)} : {}];
+  }
+
+  google._drive = {listFiles, createFile, getFile, patchFile, deleteFile, upload, about};
   return google;
 }
 
@@ -315,6 +326,7 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
     if(query.redirect_uri !== appBase) return page(400, 'redirect_uri_mismatch');
     if(query.response_type !== 'token') return page(400, 'unsupported_response_type');
     if(!(query.scope || '').split(/\s+/).includes(DRIVE_FILE)) return page(400, 'invalid_scope');
+    if(query.prompt != null && query.prompt !== 'select_account') return page(400, 'prompt_not_modelled');
     const a = google.auth, state = query.state;
     const issue = scope => {
       const token = 'ya29.' + crypto.randomBytes(90).toString('base64url');
@@ -391,11 +403,12 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
       const body = post || Buffer.alloc(0);
       const up = e.kind === 'upload' ? u.pathname.match(/^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/) : null;
       if(e.kind === 'upload' && !up) throw new DriveError(404, 'notFound', 'Not Found');
-      const p = up || u.pathname.match(/^\/drive\/v3\/files(?:\/([^/]+))?$/);
+      const isAbout = !up && u.pathname === '/drive/v3/about' && r.method() === 'GET';
+      const p = isAbout ? [] : up || u.pathname.match(/^\/drive\/v3\/files(?:\/([^/]+))?$/);
       if(!p) throw (u.pathname.startsWith('/drive/v3/') ? new NotModelled(`fake-google: ${r.method()} ${u.pathname} is not modelled`) : new DriveError(404, 'notFound', 'Not Found'));
       const id = p[1] && decodeURIComponent(p[1]);
       const route2 = `${r.method()} ${id ? 'one' : 'all'}`;
-      const out = up ? drive.upload(r.method(), id, query, body, h)
+      const out = isAbout ? drive.about(query) : up ? drive.upload(r.method(), id, query, body, h)
         : route2 === 'GET all' ? drive.listFiles(query) : route2 === 'POST all' ? drive.createFile(query, body)
         : route2 === 'GET one' ? drive.getFile(id, query) : route2 === 'PATCH one' ? drive.patchFile(id, query, body)
         : route2 === 'DELETE one' ? drive.deleteFile(id) : null;
@@ -436,7 +449,8 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
 /*
  * What this stand-in does and does not model
  *  - Sign-in: the implicit flow (response_type=token) only, checked for client_id, an EXACT redirect_uri, response_type
- *    and the drive.file scope. No consent screen, no account chooser, no prompt=none/silent re-auth, no popup or GIS
+ *    and the drive.file scope (and prompt, when sent, must be select_account). No consent screen, no account chooser (a loop
+ *    changes google.account where the person would pick another), no prompt=none/silent re-auth, no popup or GIS
  *    library flow, no oauth2.googleapis.com (token revoke, tokeninfo): those addresses are NOT routed, so a call to them
  *    goes to the real network and fails offline. One account: a token issued to any tablet works on every tablet.
  *  - Two tablets, one Drive: installFakeGoogle(contextB, {appBase, share: googleA, name: 'B'}) serves the same files, sessions,
@@ -480,8 +494,11 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
  *    PUT) and to a metadata-only create; renames, trashing and deletes still work (real Drive's quota rules are more subtle).
  *    A request body the browser announced but Playwright could not hand over is refused 501 rather than read as empty.
  *  - Not modelled (answered 501 so a loop fails loudly): `or`, parentheses, fullText and other q terms, file fields beyond
- *    FILE_FIELDS, spaces other than drive, /about, /changes, revisions, copy, export, generateIds, emptyTrash, permissions,
+ *    FILE_FIELDS, spaces other than drive, /about fields other than the user's emailAddress and permissionId, /changes, revisions, copy, export, generateIds, emptyTrash, permissions,
  *    batch.
+ *  - About: GET /drive/v3/about?fields=user(emailAddress,permissionId) answers google.account (the default is one made-up
+ *    teacher) for any valid token: one account per Drive, whoever the token was issued to. Without `fields` it is 400, as in
+ *    Drive. google.account = null answers {} (no user).
  *  - Trash: `trashed` is stored and searchable and PATCH can set it; trashed files are listed unless q says
  *    trashed = false (real Drive's default). No trash expiry. DELETE is permanent and takes a folder's contents too.
  *  - No storage quota accounting (only the quotaFull switch), no rate limiting (only failNext), no ETags,

@@ -56,7 +56,8 @@ export async function copySong(id){
     if(!f){ toast('This song has no PDF stored on this tablet, so it cannot be copied.'); return; }
     const bytes = await f.arrayBuffer();
     const taken = new Set([...state.songs.map(x => x.id), ...state.sets.map(x => x.id)]);
-    const copy = {...JSON.parse(JSON.stringify(cur)), id:unique(taken), song:cutName(cur.song), artist:cutName(cur.artist), version:cutName(version), archived:false, added:t, updated:t};
+    const {chartAt:_chartAt, copyOf:_copyOf, ...kept} = cur;      // these two say when THIS song's chart changed and whose old chart it is: a copy has neither
+    const copy = {...JSON.parse(JSON.stringify(kept)), id:unique(taken), song:cutName(cur.song), artist:cutName(cur.artist), version:cutName(version), archived:false, added:t, updated:t};
     copy.title = displayName(copy);
     const ops = [{store:'files', key:copy.id, value:new Blob([bytes], {type:'application/pdf'})}, {store:'songs', key:copy.id, value:copy}];
     /* The marks of every page: the live ones only, each with a fresh id and time (a deletion marker means nothing to a new song). */

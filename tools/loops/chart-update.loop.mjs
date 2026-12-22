@@ -206,7 +206,8 @@ async function loopClosed(ctx){
       const copies = {};
       for(const [t, [buf, pages]] of Object.entries(want)){
         const id = lib[t], {crop: _c, ...rest} = b[id];
-        expectSame({...rest, pages, hash: hash(buf), updated: a[id].updated}, a[id], P + t + ' (the song)');
+        expectSame({...rest, pages, hash: hash(buf), updated: a[id].updated, chartAt: a[id].chartAt}, a[id], P + t + ' (the song)');
+        assert(a[id].chartAt > b[id].updated && a[id].chartAt <= a[id].updated, P + t + ': when its chart was put in: ' + a[id].chartAt);
         assert(a[id].updated > b[id].updated, P + t + ' was not stamped');
         assert(after.files[id] === hash(buf), P + t + ' does not hold the new bytes');
         const arch = Object.values(a).filter(x => !(x.id in b) && x.archived && x.song === t);
@@ -215,6 +216,7 @@ async function loopClosed(ctx){
         assert(c.hash === hash(oldBuf) && after.files[c.id] === hash(oldBuf), P + t + "'s archived copy does not hold the old bytes");
         const m = /^(?:in G, )?old (\d{4}-\d\d-\d\d)$/.exec(c.version);
         assert(m && days().includes(m[1]) && (t === 'Alpha') === c.version.startsWith('in G'), P + t + "'s old copy version is " + JSON.stringify(c.version));
+        assert(c.copyOf === id && !('chartAt' in c), P + t + "'s old copy names its song: " + c.copyOf);
         assert(c.artist === 'Band' && c.pages === b[id].pages && JSON.stringify(c.colls) === JSON.stringify(b[id].colls) && JSON.stringify(c.crop) === JSON.stringify(b[id].crop), P + t + "'s old copy details: " + JSON.stringify(c));
       }
       assert(a[lib.Alpha].future && a[lib.Alpha].future.kept === 'a field this code does not know' && a[lib.Delta].future === 'kept too', P + 'a field this code does not know was lost');

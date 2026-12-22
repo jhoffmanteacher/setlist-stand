@@ -335,7 +335,7 @@ async function loopHostile(ctx){
       assert(!out.length, `${who}: the report does not list ${out.join(', ')} as skipped: ${JSON.stringify(items).slice(0, 900)}`);
       const p1 = items.filter(s => /: page 1: \S/.test(s) && !s.startsWith(TB(hs[3]) + ':'));
       assert(p1.length >= 1, `${who}: the page of an unknown song is not listed as skipped: ${JSON.stringify(items).slice(0, 600)}`);
-      const deadFile = planted.find(f => g.files.has(f) && g.files.get(f).appProperties.id === del);
+      const deadFile = planted.find(f => g.files.has(f) && !g.files.get(f).trashed && g.files.get(f).appProperties.id === del);      // removed = in the Drive bin
       assert(!deadFile || p1.length >= 2, `${who}: the page planted for a deleted song is neither listed nor removed from Drive`);
     }
     await clean(A, 'after batch 2'); await clean(B, 'after batch 2');

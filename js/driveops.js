@@ -1,4 +1,5 @@
-/* What a sync does to Google Drive (Parts 2 and 3): the three sub-folders, ONE listing of each, downloads, uploads, rename, delete.
+/* What a sync does to Google Drive (Parts 2 and 3): the three sub-folders, ONE listing of each, downloads, uploads, rename, and
+   the Drive bin (a file is never deleted for good).
    Built on the thin client in js/drive.js (token, retries, plain errors). Nothing here decides anything about the library:
    js/syncmerge.js decides, js/sync.js carries it out (js/syncplan.js reads both sides, js/syncapply.js does the work).
 
@@ -210,10 +211,5 @@ export async function patchFile(fileId, {name, appProperties}, {signal} = {}){
 /* Moves a file to the Drive bin (it can be taken back there for 30 days). */
 export async function trashFile(fileId, {signal} = {}){
   try{ await call('/files/' + encodeURIComponent(fileId), {method:'PATCH', query:{fields:FILE_FIELDS}, signal, json:{trashed:true}}); }
-  catch(e){ if(!(e instanceof DriveError && e.status === 404)) throw e; }
-}
-/* Removes a file for good. A file that is already gone is done (somebody deleted it by hand). */
-export async function deleteFile(fileId, {signal} = {}){
-  try{ await call('/files/' + encodeURIComponent(fileId), {method:'DELETE', signal}); }
-  catch(e){ if(!(e instanceof DriveError && e.status === 404)) throw e; }
+  catch(e){ if(!(e instanceof DriveError && e.status === 404)) throw e; }          // already gone (somebody removed it by hand): done
 }

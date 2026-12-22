@@ -66,8 +66,8 @@ async function loopAnswers(ctx){
     for(const [s, fid] of [[b, pdfB], [c, pdfC]]){
       const log = A.google.requests;
       const up = log.find(e => e.kind === 'upload' && e.status === 200 && (e.body || '').includes(`song-${s.id}.json`));
-      const del = log.find(e => e.method === 'DELETE' && e.status === 204 && e.path.endsWith('/' + fid));
-      assert(up && del && up.n < del.n, `the PDF of "${s.title}" must leave Drive after its marker is up: marker upload #${up && up.n}, PDF removal #${del && del.n}`);
+      const del = log.find(e => e.method === 'PATCH' && e.status === 200 && e.path === '/drive/v3/files/' + fid && /"trashed":true/.test(e.body || ''));      // to the Drive bin, not deleted for good
+      assert(up && del && up.n < del.n && A.google.files.get(fid).trashed && !log.some(e => e.method === 'DELETE'), `the PDF of "${s.title}" must leave Drive after its marker is up: marker upload #${up && up.n}, PDF removal #${del && del.n}`);
     }
 
     /* the twin presses the real Delete button for b */
@@ -299,20 +299,20 @@ async function loopSweep(ctx){
     const {b} = roles(await libraryOf(A));
     const fid = pdfFileId(A.google, b.id);
     await deleteSongUi(A, b.id);
-    A.google.failNext(500, {times: 20, match: e => e.method === 'DELETE' && e.path.endsWith('/' + fid)});
+    A.google.failNext(500, {times: 20, match: e => e.method === 'PATCH' && e.path === '/drive/v3/files/' + fid});
     await A.page.evaluate(async () => { (await import('./js/drive.js')).tuning.pauseMs = 5; });
     const r1 = await syncTap(A);
     assert(r1.state === 'failed', 'the run whose PDF removal kept failing did not end with a message: ' + r1.text);
     A.google.faults.length = 0;
     let drive = readDrive(A.google);
-    assert(drive.recs.song.get(b.id).deleted === true && A.google.files.has(fid), 'the test did not leave a marker with its PDF on Drive');
+    assert(drive.recs.song.get(b.id).deleted === true && !A.google.files.get(fid).trashed, 'the test did not leave a marker with its PDF on Drive');
     /* B still has the song live and is asked: its run must not sweep the PDF */
     finished(await syncTap(B, {close: 'escape'}), 'Sync B (asked, no answer)');
-    assert(A.google.files.has(fid), 'the PDF of a song that is still live on B (and asked about) was swept by B\'s Sync');
+    assert(!A.google.files.get(fid).trashed, 'the PDF of a song that is still live on B (and asked about) was swept by B\'s Sync');
     const live0 = [...readDrive(A.google).pdfs.keys()];
     finished(await syncTap(A), 'Sync A (the next run sees the marker)');
     drive = readDrive(A.google);
-    assert(!A.google.files.has(fid) && !drive.pdfs.has(b.id), 'the PDF left behind by the cut-off run is still on Drive after the next Sync');
+    assert(A.google.files.get(fid) && A.google.files.get(fid).trashed && !drive.pdfs.has(b.id), 'the PDF left behind by the cut-off run is still on Drive after the next Sync');
     for(const id of live0) if(id !== b.id) assert(drive.pdfs.has(id), `the sweep removed the PDF of a live song ${id}`);
     assert(!drive.problems.length, 'Drive layout after the sweep: ' + drive.problems.join(' | '));
     noErrors(A, B);

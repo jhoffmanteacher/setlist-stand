@@ -1,14 +1,18 @@
 /* Sync plan: the reading and deciding half of one sync run (js/sync.js runs it). It lists both sides (one listing of each Drive
    folder, this tablet's records), asks js/syncmerge.js what to do, settles ties, reads and checks Drive's record files
    (fetchRecord) and says which deletions made elsewhere must be asked about. It writes nothing on this tablet or in Drive; doing
-   is js/syncapply.js. Everything a run shares (the report, the listings, the counters) is in the run's `ctx` (see js/sync.js). */
-import {all, upgradeSong, upgradeSet, MAX_U} from './store.js';
+   is js/syncapply.js. A song whose chart and details are newer on different sides becomes a download of the two together
+   (mixSong() in js/synckeep.js), unless this run found that chart's file in Drive damaged (ctx.badChart): then the newer record wins
+   whole. Everything a run shares (the report, the listings, the counters) is in the run's `ctx` (see js/sync.js). */
+import {all, get, upgradeSong, upgradeSet, upgradeInk, stamp, MAX_U} from './store.js';
 import {KINDS, canon, digest, indexOf, plan, breakTie} from './syncmerge.js';
 import {songProblem, setProblem, collProblem} from './backup.js';
 import {MAX_READ} from './syncink.js';
 import {listLibrary, downloadJson, TooBig} from './driveops.js';
 import {DriveError} from './drive.js';
+import {mixSong} from './synckeep.js';
 
+const lower = h => String(h || '').toLowerCase();
 const PROBLEM = {coll:collProblem, song:songProblem, set:setProblem};
 const NAME = {coll:r => r.name, song:r => r.title || r.song, set:r => r.name};
 export const nameOf = (kind, rec) => String((rec && NAME[kind](rec)) || (rec && rec.id) || '').slice(0, 120);
@@ -48,7 +52,17 @@ async function readLocal(){
 }
 const remoteIndex = lib => Object.fromEntries(KINDS.map(k => [k, new Map([...lib.records[k]].map(([id, e]) => [id, {u:e.u, c:e.c, d:e.d}]))]));
 
-/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?}], asks: [{kind, id, name, marker, here}]}.
+/* The pages of a song (asked about because it was deleted elsewhere) with a mark made here since then: since the marker's time,
+   or since this tablet last synced when that is earlier (the other tablet's clock may be ahead). */
+async function newerMarks(song, marker, synced){
+  const since = synced && synced < marker.updated ? synced : marker.updated;
+  let n = 0;
+  for(let p = 1; p <= song.pages; p++) if(upgradeInk(await get('ink', song.id + ':' + p)).record.strokes.some(s => !s.deleted && s.updated > since)) n++;
+  return n;
+}
+
+/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?, mixed?}], asks: [{kind, id, name, marker, here, marks}]}.
+   `mixed` ('here' | 'there'): `rec` is one side's record with the other's chart, which is from the side named.
    It sets ctx.startedAt, ctx.lib and ctx.local (what the apply half then works from). */
 export async function survey(ctx, deferred){
   const {rep, check, signal, synced} = ctx, CAP = ctx.cap;
@@ -63,11 +77,32 @@ export async function survey(ctx, deferred){
   const work = [], asks = [], both = [], survived = [], skips = new Map(), holdOff = new Set();
   const sskip = (kind, rec, why) => skips.set(kind + ':' + (rec && rec.id), {kind, name:nameOf(kind, rec), why});
   for(const b of local.bad) sskip(b.kind, b.rec, 'it could not be read here (its time is not a date, or it is damaged), so it is not synced');
-  const ask = (kind, id, marker) => { if(!deferred.has(kind + ':' + id)) asks.push({kind, id, name:nameOf(kind, local.byId[kind].get(id)), marker, here:local.byId[kind].get(id)}); };
+  const ask = async (kind, id, marker) => {
+    if(deferred.has(kind + ':' + id)) return;
+    const here = local.byId[kind].get(id);
+    asks.push({kind, id, name:nameOf(kind, here), marker, here, marks:kind === 'song' ? await newerMarks(here, marker, synced) : 0});
+  };
   for(const a of p.actions){
     check();
     const here = local.byId[a.kind].get(a.id), li = local.index[a.kind].get(a.id), ri = lib.records[a.kind].get(a.id);
     if(a.op === 'up' || a.op === 'down'){
+      /* A live song whose chart differs: the newer record must not take back a newer chart (js/synckeep.js). Drive's record is read to
+         tell; refused, or not naming the PDF that is listed, nothing changes. */
+      let read = null;
+      const pf = a.kind === 'song' && li && ri && !li.d && !ri.d ? lib.pdfs.get(a.id) : null;
+      if(pf && pf.h !== lower(here.hash)){
+        const refusals = ctx.recRefusals, r = await fetchRecord(ctx, a.kind, a.id);
+        if(r.skip){ if(a.op === 'down') ctx.recRefusals = refusals; }          // the download reads it again: one refusal, counted once
+        else{
+          read = r.rec;
+          const there = normalize(a.kind, read);
+          const mix = lower(there.hash) === pf.h ? mixSong(here, there, a.op === 'up' ? 'here' : 'there') : null;
+          if(mix && !(mix.side === 'there' && ctx.badChart.has(a.id + ':' + pf.h))){
+            work.push({op:'down', kind:a.kind, id:a.id, mixed:mix.side, rec:{...mix.rec, updated:stamp({updated:Math.max(here.updated, there.updated)})}});
+            continue;
+          }
+        }
+      }
       /* both sides live, different content: one of them is thrown away; say so when that version was edited since this tablet last synced
          (a time more than a day ahead says nothing about when it was edited, so such a version is never reported as a conflict) */
       if(li && ri && !li.d && !ri.d && li.c !== ri.c && synced){
@@ -76,12 +111,12 @@ export async function survey(ctx, deferred){
       }
       /* changed here after it was deleted on the other tablet: it stays, and the report says so */
       if(a.op === 'up' && li && ri && !li.d && ri.d && li.u > ri.u) survived.push({kind:a.kind, name:nameOf(a.kind, here), key:a.kind + ':' + a.id});
-      work.push({op:a.op, kind:a.kind, id:a.id});
+      work.push({op:a.op, kind:a.kind, id:a.id, ...(a.op === 'down' && read ? {rec:read} : {})});
     }else if(a.op === 'askDelete'){
       const r = await fetchRecord(ctx, a.kind, a.id);
       if(r.skip){ sskip(a.kind, here, r.skip); holdOff.add(a.kind + ':' + a.id); }
       else if(r.rec.deleted !== true) sskip(a.kind, here, 'its file in Drive was changed outside the app');
-      else ask(a.kind, a.id, r.rec);
+      else await ask(a.kind, a.id, r.rec);
     }else if(a.op === 'tie'){
       const r = await fetchRecord(ctx, a.kind, a.id);
       if(r.skip){ sskip(a.kind, here, r.skip); continue; }
@@ -89,7 +124,7 @@ export async function survey(ctx, deferred){
       const win = breakTie(here, r.rec);          // the same `updated` and other content that is not just an upgrade: two real edits made at the same time
       if(!r.rec.deleted && !here.deleted) both.push({kind:a.kind, name:nameOf(a.kind, here), kept:win === 'local' ? 'here' : 'there'});
       if(win === 'local') work.push({op:'up', kind:a.kind, id:a.id});
-      else if(r.rec.deleted && !here.deleted) ask(a.kind, a.id, r.rec);          // a deletion is never done without the tap, even one that won a tie
+      else if(r.rec.deleted && !here.deleted) await ask(a.kind, a.id, r.rec);          // a deletion is never done without the tap, even one that won a tie
       else work.push({op:'down', kind:a.kind, id:a.id, rec:r.rec});
     }
   }

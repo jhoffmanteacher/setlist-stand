@@ -5,17 +5,20 @@
 
    What decides is js/syncmerge.js (pure; by id and `updated` only: never by title or PDF hash, because Copy song makes two songs
    with one PDF). What talks to Drive is js/driveops.js. This file holds the run's order, its report, its limits and `lastSync`;
-   reading both sides and deciding is js/syncplan.js, doing it is js/syncapply.js, and the run's shared state goes to both in one
+   reading both sides and deciding is js/syncplan.js, doing it is js/syncapply.js, saving what only Drive holds before it is
+   replaced (and keeping a newer chart under a newer edit) is js/synckeep.js, and the run's shared state goes to both in one
    `ctx` object made here for each run. The decisions are carried out in this order:
      1. one listing of each Drive folder, this tablet's records, the plan;
      2. a record with the same `updated` as Drive's but other content (a tie): Drive's is read and the same rule on both tablets
         picks one, so they stop swapping;
      3. deletions made on the other tablet are LISTED and nothing is deleted until the person taps Delete here or Keep;
-     4. upload what is newer here (a song's PDF first, so a reader never meets a record without its file), then download what
-        is newer there, one song at a time: the PDF must start with %PDF- and its SHA-256 must equal the record's `hash`, and it
+     4. upload what is newer here (a song's PDF first, so a reader never meets a record without its file; a different chart in
+        Drive is saved here as an archived copy before it is replaced), then download what
+        is newer there, one song at a time: the PDF's SHA-256 must equal the record's `hash` and it must be a PDF, and it
         is written WITH its record (and Drive's pages of marks for it, merged) in ONE putAll, and only if the local record still
         has the `updated` that was read (ifUpdated);
-     5. the pages of marks of the songs already here, page by page (js/syncmarks.js), then the sweeps of a deleted song's files;
+     5. the pages of marks of the songs already here, page by page (js/syncmarks.js: what only an old chart's page holds goes to the
+        archived copy, the archived songs' pages go up, then the others), then a deleted song's files go to the Drive bin;
      6. the report;
      7. after `ss-last-sync` is written, a backup copy of the whole library into Drive's Backups folder if one is due (js/drivebackup.js).
    Every unit is safe to repeat. A run that is stopped, loses the network or the sign-in, or is cut off by a reload leaves the
@@ -26,6 +29,7 @@ import {ensureLayout} from './driveops.js';
 import {survey, nameOf} from './syncplan.js';
 import {runUps, runDowns, downs, deleteHere, keep, repairPdfs, sweepPdfs} from './syncapply.js';
 import {syncMarks, sweepMarks} from './syncmarks.js';
+import {keepDriveCharts} from './synckeep.js';
 import {driveBackup} from './drivebackup.js';
 import {clearUndo} from './undo.js';
 
@@ -43,7 +47,7 @@ export class Stopped extends Error { constructor(report){ super('stopped'); this
 /* Drive, the network or this tablet's storage failed part-way; `cause` is the error, `report` what was done before. */
 export class Failed extends Error { constructor(cause, report){ super(cause && cause.message || 'failed'); this.name = 'Failed'; this.cause = cause; this.report = report; } }
 
-export const blankReport = () => ({sent:{coll:0, song:0, set:0}, got:{coll:0, song:0, set:0}, marks:{sent:0, got:0}, both:[], skipped:[], future:[], kept:0, removed:0, later:0, limited:0, strays:0, changedMeanwhile:0, archived:0, repaired:0, survived:[], unapplied:0, backup:null});
+export const blankReport = () => ({sent:{coll:0, song:0, set:0}, got:{coll:0, song:0, set:0}, marks:{sent:0, got:0}, both:[], mixed:[], keptCharts:[], keptMarks:0, skipped:[], future:[], kept:0, removed:0, later:0, limited:0, strays:0, changedMeanwhile:0, archived:0, repaired:0, survived:[], unapplied:0, backup:null});
 export const lastSync = () => { try{ const t = Number(localStorage.getItem(LAST_SYNC)); return t > 0 && t <= Date.now() + 864e5 ? t : 0; }catch(e){ return 0; } };     // a time saved while the clock was ahead counts as never: it must not hide later changes
 
 /* `ui`: {say(text), stopped(), signal, decide(items) -> Promise<Map "kind:id" -> 'delete' | 'keep'>}.
@@ -52,17 +56,22 @@ export async function runSync(ui = {}){
   const say = ui.say || (() => {}), stopped = ui.stopped || (() => false), signal = ui.signal, decide = ui.decide || (async () => new Map());
   const rep = blankReport();
   const check = () => { if(stopped()) throw new Stopped(rep); };
-  /* Everything this run shares between its steps (js/syncplan.js, js/syncapply.js and js/syncmarks.js are handed it): one object per
+  /* Everything this run shares between its steps (js/syncplan.js, js/syncapply.js, js/synckeep.js and js/syncmarks.js are handed it): one object per
      run, so two runs never share state. layout, lib, local and startedAt are set as the run goes; the counters are refusals in a row
      (of PDFs, down and up, of record files, and of pages of marks, counted apart), the bytes read this run (PDFs; record files and
      pages of marks) and the pages of marks read. inkGot: the pages of marks read (or refused) this run, by key and `c`; sent: song id
      -> 'live' | 'deleted' for the song records this run sent; pdfOn: song id -> the hash of its chart this run put (or found) on Drive;
      arrived: the ids of the songs this run's downloads wrote as NEW songs (the only ones keepOldChart may take for an old chart's copy);
-     downNow: the songs written from Drive by the last round of downloads; full: Drive said it is full when something was sent (from then
-     on nothing more is sent; what only comes down still does, records and marks; the run then ends with it). */
+     downNow: the songs written from Drive by the last round of downloads; mayReplace: "id:hash" -> {keeper, bin} of the charts in
+     Drive that may be replaced (js/synckeep.js); badChart: "id:hash" of the charts in Drive a download found damaged; saved: the
+     keys of the pages of marks savePage() wrote on archived copies and syncMarks() has not gone through since; oldPages: "songId:page"
+     -> {c, saved}, savePage()'s answers for the old charts' pages; upPages: the keys of the pages that are in Drive as this tablet has
+     them (an old chart's page goes to the bin only after its archived copy's page is one of them); full: Drive said it
+     is full when something was sent (from then on nothing more is sent; what only comes down still does, records and marks; the
+     run then ends with it). */
   const ctx = {rep, say, check, signal, synced:lastSync(), limit:LIMIT, cap:CAP,
     layout:null, lib:null, local:null, startedAt:0, spent:0, recBytes:0, refusals:0, recRefusals:0, askKeys:new Set(),
-    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), full:null,
+    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Map(), badChart:new Set(), saved:new Set(), oldPages:new Map(), upPages:new Set(), full:null,
     /* Skips of the work itself are keyed by record: a song refused once and then stored by the second pass is no longer skipped. */
     execSkips:new Map(), limitedIds:new Set(), keptIds:new Set(), repaired:new Set(), wrote:new Set()};
   ctx.skip = (kind, rec, why) => ctx.execSkips.set(kind + ':' + (rec && rec.id), {kind, name:nameOf(kind, rec), why});
@@ -98,6 +107,7 @@ export async function runSync(ui = {}){
     rep.unapplied = 0;
     /* 3. look again: what is newer here (and what an answer changed) goes up */
     const s2 = await survey(ctx, undecided);
+    await keepDriveCharts(ctx, s2);
     await runUps(ctx, s2.work); ctx.downNow = new Set(); await runDowns(ctx, s2.work);
     await repairPdfs(ctx, s2);
     await syncMarks(ctx, s2);         // the pages of marks, on current data and the last listing (a song that came down brought its own)
