@@ -52,7 +52,7 @@ async function storedChart(id, h){
 }
 /* Drive's chart `pf`, downloaded with the limits of a download. {bytes} (their SHA-256 is pf.h; a PDF may have junk before its
    header, so nothing else is asked of them here), {garbage:true} (gone, or not the bytes its name says: nothing to keep) or
-   {wait:true} (it is there and could not be had this time). */
+   {wait:true} (it is there and could not be had this time: refused, too big, or it did not arrive whole). */
 async function driveChart(ctx, pf){
   const L = ctx.limit;
   if(pf.size > L.pdf || ctx.spent + pf.size > L.run) return {wait:true};
@@ -66,7 +66,9 @@ async function driveChart(ctx, pf){
   }
   ctx.spent += blob.size; ctx.refusals = 0;
   const bytes = await blob.arrayBuffer();
-  return await sha256(bytes) === pf.h ? {bytes} : {garbage:true};
+  if(await sha256(bytes) === pf.h) return {bytes};
+  /* wrong bytes, and not as many as Drive lists: they did not arrive whole, which is never taken for damage */
+  return pf.size && blob.size !== pf.size ? {wait:true} : {garbage:true};
 }
 /* The song that keeps the chart goes up before the song that replaces it in Drive. */
 function first(s2, id){
@@ -130,24 +132,26 @@ async function saveMarks(ctx, holder, unseen){
   }
   return ops.map(o => o.key);
 }
-/* Page `page` of `song` on Drive (`R`, as listed) was drawn on another chart and is about to go to the bin: its marks this tablet
-   never dealt with go on the song's archived copy of that chart first. True: nothing would be lost (also when this tablet has no
-   such copy: the bin keeps the file, or the file is not a page of marks). False: the file stays and this page waits. The keys
-   written are noted in ctx.saved (js/syncmarks.js: one it has already gone through, or never does, goes at the next sync). */
+/* Page `page` of `song` on Drive (`R`, as listed) was drawn on another chart and this run may put it in the bin: its marks this tablet
+   never dealt with go on the song's archived copy of that chart first. {copy: that copy's id}: nothing would be lost once the copy's
+   page is in Drive ({copy:null} when this tablet has no such copy: the bin keeps the file, or the file is not a page of marks). null:
+   the file stays and this page waits. The keys written are noted in ctx.saved (js/syncmarks.js sends them; one it has already gone
+   through, or never does, goes at the next sync). */
 export async function savePage(ctx, song, page, R){
   const r = await fetchPage(ctx, song.id + ':' + page, R);
-  if(r.bad) return true;
-  if(!r.rec){ skipPage(ctx, song, page, r.skip, true); return false; }
+  if(r.bad) return {copy:null};
+  if(!r.rec){ skipPage(ctx, song, page, r.skip, true); return null; }
   const holder = await holderOf(ctx, song, R.h), list = await unseenOn(holder, song, page, r.rec);
-  if(!list.length) return true;
+  const done = {copy:holder ? holder.id : null};
+  if(!list.length) return done;
   if(!holder){
-    if(!(await holderOf(ctx, song, R.h, () => true))) return true;
-    syncPending(); return false;                     // the copy is one the person is being asked about: not before they answer
+    if(!(await holderOf(ctx, song, R.h, () => true))) return done;
+    syncPending(); return null;                     // the copy is one the person is being asked about: not before they answer
   }
   const keys = await saveMarks(ctx, holder, new Map([[page, list]]));
-  if(!keys){ skipPage(ctx, song, page, 'marks drawn on its old chart could not be saved yet', true); return false; }
-  for(const k of keys) ctx.saved.add(k);
-  return true;
+  if(!keys){ skipPage(ctx, song, page, 'marks drawn on its old chart could not be saved yet', true); return null; }
+  for(const k of keys){ ctx.saved.add(k); ctx.upPages.delete(k); }
+  return done;
 }
 
 /* Saves what Drive alone holds of chart `pf.h` of `song`. False: it could not be, the song waits. Else nothing would be lost by

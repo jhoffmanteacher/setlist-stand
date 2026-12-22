@@ -218,7 +218,7 @@ async function loopUndo(ctx){
 }
 
 /* (e) New version clears the song's marks: every marker is later than the mark it replaces, the page later than before; the
-   archived copy keeps the marks exactly. Then reconcile() itself, read from the page by import. */
+   archived copy keeps the marks, and the erase marker the page had before, exactly. Then reconcile() itself, read from the page by import. */
 async function loopNewVersion(ctx){
   const F = Date.now() + 2 * HOUR;
   const A = pen('sA', .5, F), B = hl('sB', .2, F + 5), N = note('nN', .3, .7, F + 9), M = {id: 'sM', deleted: true, updated: F + 13};
@@ -237,7 +237,7 @@ async function loopNewVersion(ctx){
     for(const x of [A, B, N]) isMarkerOver(after, x, 'New version ' + x.t);
     untouched(before, after, [A.id, B.id, N.id], 'New version'); pageNotLower(after, before, 'New version');
     const kept = ink[copy.id + ':1'];
-    assert(kept && JSON.stringify(kept.strokes) === JSON.stringify([A, B, N]), 'the archived copy does not hold the marks exactly as they were: ' + fmt(kept));
+    assert(kept && JSON.stringify(kept.strokes) === JSON.stringify([A, B, M, N]), 'the archived copy does not hold the marks, and the erase marker of before, exactly as they were: ' + fmt(kept));
     assert(kept.updated >= Math.max(A.updated, B.updated, N.updated), `the copy's page updated ${kept.updated} is older than its newest mark`);
 
     /* reconcile() as js/ink.js (Undo) and New version call it */

@@ -10,12 +10,14 @@
  *   sync keep j     a PDF with junk before its header is a chart like any other: saved, not written over, and received
  *   sync keep k     the saved copy does not go up: the chart it keeps is not replaced until it has
  *   sync keep l     marks drawn on the old chart that reach Drive after the New version end on its archived copy
+ *   sync keep m     marks on the archived copy survive a sync cut off between its pages, or a page of it that cannot be read
+ *   sync keep n     a mark erased before a New version that drops its page stays erased
  */
 import fs from 'node:fs';
 import {assert, sleep, diff, sha256} from './harness.mjs';
 import {openTablet, syncTap, tapSync, finishSync, libraryOf, readDrive} from './sync-two.mjs';
 import {startPair, roles, live, libOnly, saveSong, deleteSongUi, addMark, marksOn, pageErrors, showAll, waitBox, noModal} from './sync-kit.mjs';
-import {newVersionUi, makePdf, readMarks, plantPage, pageOf, eraseIds, liveIds} from './sync-ink-kit.mjs';
+import {newVersionUi, makePdf, readMarks, plantPage, pageOf, eraseIds, liveIds, markerIds} from './sync-ink-kit.mjs';
 import {songAct} from './songrow.mjs';
 
 const THERE = 'changed on both tablets. It plays the newer chart from your other tablet and keeps the newer details from here.';
@@ -376,6 +378,75 @@ const lateMarks = ctx => pair(ctx, async ({A, B, b, fresh}) => {
   driveSound(g, 'the end'); noDeletes(g);
 });
 
+/* m) two tablets in step with marks on two pages; A takes New version. First history: A's sync is cut off exactly between the two
+   pages of the archived copy. Second (another pair): A's sync finishes, and Drive refuses B the copy's second page once. Either way
+   B, which has the old chart, must not take the copy's missing page for an erase. */
+async function cutCopy(ctx){
+  for(const how of ['cut', 'refused']) await pair(ctx, async ({A, B, b, fresh}) => {
+    const g = A.google;
+    await addMark(A, b.id, 1, 'm1'); await addMark(A, b.id, 2, 'm2');
+    await sync(A); await sync(B);
+    const p = await makePdf(2, `keep-m-${how}.pdf`);
+    await newVersionUi(A, b.id, p.file);
+    const copy = oneCopy(await libraryOf(A), b.hash, 'A');
+    if(how === 'cut'){
+      let cut = false;
+      const host = 'https://www.googleapis.com/**';
+      await A.page.route(host, route => {
+        if((route.request().postData() || '').includes(`ink-${copy.id}-2.json`)) cut = true;
+        return cut ? route.abort('internetdisconnected') : route.fallback();
+      });
+      const r = await syncTap(A);
+      assert(cut && r.state !== 'finished', `A's sync was not cut at the copy's second page: ${r.state} ${r.text}`);
+      await A.page.unroute(host);
+      const D = readMarks(g);
+      assert(liveIds(D.pages.get(copy.id + ':1')).includes('m1') && !D.pages.has(copy.id + ':2'), 'the cut is not between the copy\'s two pages: ' + [...D.pages.keys()]);
+      assert([1, 2].every(n => D.h.get(`${b.id}:${n}`) === b.hash && liveIds(D.pages.get(`${b.id}:${n}`)).includes('m' + n)),
+        'a page of the old chart was replaced in Drive before the archived copy held its marks there');
+      await sync(B);
+    }else{
+      await sync(A);
+      const file = readMarks(g).files.get(copy.id + ':2').id;
+      g.failNext(400, {reason: 'badRequest', match: e => e.by === 'B' && e.kind === 'download' && e.path.endsWith('/' + file)});
+      const rb = await sync(B);
+      assert(!g.faults.length, 'B never asked for the copy\'s second page: ' + rb.text);
+      await sync(B);
+    }
+    await sync(A); await sync(B);
+    const C = await fresh(); await sync(C);
+    for(const [t, n] of [[A, 'A'], [B, 'B'], [C, 'a fresh tablet']]){
+      const lib = await libraryOf(t), kept = oneCopy(lib, b.hash, `${how}, ${n}`);
+      for(const i of [1, 2]) assert(where(lib, 'm' + i).join() === `${kept.id}:${i}`, `${how}, ${n}: m${i} is at [${where(lib, 'm' + i)}], not live on page ${i} of the archived copy`);
+    }
+    await upToDate(A); await upToDate(B);
+    driveSound(g, how); noDeletes(g);
+  });
+}
+
+/* n) A erases a mark on page 2 (not synced) and takes a New version of one page: Drive's page 2 still shows the mark live */
+const erasedDropped = ctx => pair(ctx, async ({A, B, b, fresh}) => {
+  const g = A.google;
+  await addMark(A, b.id, 1, 'm1'); await addMark(A, b.id, 2, 'm2');
+  await sync(A); await sync(B);
+  await eraseIds(A, b.id, 2, ['m2']);
+  const erased = await pageOf(A, b.id + ':2');
+  const p = await makePdf(1, 'keep-n.pdf');
+  await newVersionUi(A, b.id, p.file);
+  const copy = oneCopy(await libraryOf(A), b.hash, 'A');
+  assert(JSON.stringify((await pageOf(A, copy.id + ':2') || {}).strokes) === JSON.stringify(erased.strokes), 'the archived copy does not carry the page\'s erase marker: ' + JSON.stringify(await pageOf(A, copy.id + ':2')));
+  await sync(A); await sync(B); await sync(A);
+  const C = await fresh(); await sync(C);
+  for(const [t, n] of [[A, 'A'], [B, 'B'], [C, 'a fresh tablet']]){
+    const lib = await libraryOf(t);
+    assert(!where(lib, 'm2').length, `${n}: the erased mark came back at ${where(lib, 'm2')}`);
+    assert(where(lib, 'm1').join() === copy.id + ':1' && markerIds(lib.ink[copy.id + ':2']).join() === 'm2', `${n}: the copy holds m1 at [${where(lib, 'm1')}], page 2 ${JSON.stringify(lib.ink[copy.id + ':2'])}`);
+  }
+  const D = readMarks(g);
+  assert(markerIds(D.pages.get(copy.id + ':2')).join() === 'm2' && !D.pages.has(b.id + ':2'), 'Drive: ' + JSON.stringify([...D.pages]));
+  await upToDate(A); await upToDate(B);
+  driveSound(g, 'the end'); noDeletes(g);
+});
+
 export const loops = [
   {name: 'sync keep a: a New version synced, then a rename on the other tablet: both play the new chart with the new name, the old chart in Archived once, and it is said; Copy song carries neither chartAt nor copyOf', run: laterEdit},
   {name: 'sync keep b: a New version not synced yet, an edit synced meanwhile: the new chart stays with the newer details, the other tablet\'s old marks go on the old copy', run: earlierChart},
@@ -389,4 +460,6 @@ export const loops = [
   {name: 'sync keep j: a PDF with a newline before its header is saved, not written over, and is received by the other tablet', run: leading},
   {name: 'sync keep k: the saved copy\'s upload is refused once: the song waits with Drive\'s chart as it was, the next sync finishes', run: copyRefused},
   {name: 'sync keep l: marks drawn on the old chart that reach Drive after the New version end on its archived copy, then the files go to the bin', run: lateMarks},
+  {name: 'sync keep m: a sync cut off between the archived copy\'s two pages, or a page of it refused to the other tablet: both marks stay live on the copy on both and on a fresh tablet', run: cutCopy},
+  {name: 'sync keep n: a mark erased before a New version that drops its page stays erased, and the archived copy carries the erase marker', run: erasedDropped},
 ];

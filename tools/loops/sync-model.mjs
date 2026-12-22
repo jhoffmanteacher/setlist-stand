@@ -412,14 +412,14 @@ export function inkCompareDrive(m, pages, driveSongs, hs = null){
   return out;
 }
 /* New version on `name` (CLAUDE.md data model): `id` keeps its id and takes the new chart, its live marks become markers
-   stamped over them, pages past the new end lose their marks; the archived copy `copyId` holds every live mark exactly, and
-   no marker. Checked against what the app stored (inkBefore / inkAfter = the tablet's ink store), then taken. */
+   stamped over them, pages past the new end lose their marks; the archived copy `copyId` holds every live mark and every erase
+   marker the page had before, exactly. Checked against what the app stored (inkBefore / inkAfter = the tablet's ink store), then taken. */
 export function inkNewVersion(m, name, id, copyId, inkBefore, inkAfter, newPages){
   const out = [], keys = Object.keys(inkBefore).filter(k => splitInkKey(k).id === id);
   for(const k of keys){
     const p = splitInkKey(k).p, was = entryMap(inkBefore[k]), lv = [...was.values()].filter(s => !s.deleted);
     const ck = inkKeyOf(copyId, p), copy = inkAfter[ck];
-    if(lv.length || (copy && entryMap(copy).size)) for(const d of inkDiff({strokes: lv}, copy)) out.push(`${name} New version: the archived copy page ${p}: ${d}`);
+    if(was.size || (copy && entryMap(copy).size)) for(const d of inkDiff({strokes: [...was.values()]}, copy)) out.push(`${name} New version: the archived copy page ${p}: ${d}`);
     const now = entryMap(inkAfter[k]);
     if(p > newPages){ if(now.size) out.push(`${name} New version: page ${p} is past the new chart's end and still has marks`); continue; }
     for(const s of lv){ const x = now.get(s.id); if(!x || x.deleted !== true || !(num(x.updated) > num(s.updated))) out.push(`${name} New version: ${s.id} on page ${p} is ${JSON.stringify(x)}, not a marker stamped after ${s.updated}`); }

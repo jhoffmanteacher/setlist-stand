@@ -17,7 +17,8 @@
         is newer there, one song at a time: the PDF's SHA-256 must equal the record's `hash` and it must be a PDF, and it
         is written WITH its record (and Drive's pages of marks for it, merged) in ONE putAll, and only if the local record still
         has the `updated` that was read (ifUpdated);
-     5. the pages of marks of the songs already here, page by page (js/syncmarks.js), then a deleted song's files go to the Drive bin;
+     5. the pages of marks of the songs already here, page by page (js/syncmarks.js: what only an old chart's page holds goes to the
+        archived copy, the archived songs' pages go up, then the others), then a deleted song's files go to the Drive bin;
      6. the report;
      7. after `ss-last-sync` is written, a backup copy of the whole library into Drive's Backups folder if one is due (js/drivebackup.js).
    Every unit is safe to repeat. A run that is stopped, loses the network or the sign-in, or is cut off by a reload leaves the
@@ -63,12 +64,14 @@ export async function runSync(ui = {}){
      arrived: the ids of the songs this run's downloads wrote as NEW songs (the only ones keepOldChart may take for an old chart's copy);
      downNow: the songs written from Drive by the last round of downloads; mayReplace: "id:hash" -> {keeper, bin} of the charts in
      Drive that may be replaced (js/synckeep.js); badChart: "id:hash" of the charts in Drive a download found damaged; saved: the
-     keys of the pages of marks savePage() wrote on archived copies and syncMarks() has not gone through since; full: Drive said it
+     keys of the pages of marks savePage() wrote on archived copies and syncMarks() has not gone through since; oldPages: "songId:page"
+     -> {c, saved}, savePage()'s answers for the old charts' pages; upPages: the keys of the pages that are in Drive as this tablet has
+     them (an old chart's page goes to the bin only after its archived copy's page is one of them); full: Drive said it
      is full when something was sent (from then on nothing more is sent; what only comes down still does, records and marks; the
      run then ends with it). */
   const ctx = {rep, say, check, signal, synced:lastSync(), limit:LIMIT, cap:CAP,
     layout:null, lib:null, local:null, startedAt:0, spent:0, recBytes:0, refusals:0, recRefusals:0, askKeys:new Set(),
-    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Map(), badChart:new Set(), saved:new Set(), full:null,
+    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Map(), badChart:new Set(), saved:new Set(), oldPages:new Map(), upPages:new Set(), full:null,
     /* Skips of the work itself are keyed by record: a song refused once and then stored by the second pass is no longer skipped. */
     execSkips:new Map(), limitedIds:new Set(), keptIds:new Set(), repaired:new Set(), wrote:new Set()};
   ctx.skip = (kind, rec, why) => ctx.execSkips.set(kind + ':' + (rec && rec.id), {kind, name:nameOf(kind, rec), why});

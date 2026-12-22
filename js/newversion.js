@@ -7,7 +7,8 @@
    - its marks start fresh (each becomes a deletion marker through reconcile(); a page the new chart does not have is removed);
    - `old` (the stored bytes of the chart it has now, or null when there are none) becomes a NEW archived song with a fresh id
      (unique(), `taken` is the set of ids in use and grows), in no setlist: the same bytes (hash unchanged), "old YYYY-MM-DD" in its
-     version, the crop and the live marks of every page under its id, and `copyOf`, the id of the song it is the old chart of.
+     version, the crop and the marks of every page under its id (live ones AND the erase markers the page had before this New version,
+     so the copy itself says what was erased and a sync never has to guess: js/syncapply.js), and `copyOf`, the id of the song it is the old chart of.
    opts.check: the song's op and its ink pages' ops carry ifUpdated (the whole write then fails with StaleWrite if any changed since read).
    Resolves to {ops, copy} (copy: the archived song, or null). Nothing is written here. */
 import {get, newSong, sha256, upgradeInk, inkRecord, reconcile, stamp, state, MAX_U} from './store.js';
@@ -23,7 +24,7 @@ export async function newVersionOps(s, buf, {pages:n, hash}, old, taken = allIds
   for(let p = 1; p <= s.pages; p++){
     const raw = await get('ink', id + ':' + p), rec = upgradeInk(raw).record;
     pages.push({p, raw, rec});
-    marks.set(p, rec.strokes.filter(x => !x.deleted));
+    marks.set(p, rec.strokes);              // as stored: live marks and the erase markers of before (the markers made below are not on the copy)
   }
   let copy = null;
   if(old){
@@ -49,9 +50,10 @@ export async function newVersionOps(s, buf, {pages:n, hash}, old, taken = allIds
 
 /* An archived copy of song `s` holding `bytes` (its chart as stored, copied: in Safari a Blob read back from the files store can
    follow the record that replaces it): a NEW song with a fresh id (unique(taken)), in no setlist, `version` as given, the song's
-   crop and collections, and the given live marks of each page (`marks`: Map page -> strokes) under the copy's id, with their ids,
-   points and `updated` unchanged (so a sync can still recognise them). Used by New version (and chart updates) and by a restore
-   (js/restoreplan.js). Resolves nothing and writes nothing: returns {copy, ops}. */
+   crop and collections, and the given marks of each page (`marks`: Map page -> strokes) under the copy's id, with their ids,
+   points and `updated` unchanged (so a sync can still recognise them). Used by New version (and chart updates), which passes live
+   marks and erase markers, and by a restore (js/restoreplan.js), which passes live marks only. Resolves nothing and writes nothing:
+   returns {copy, ops}. */
 export function archivedCopyOps(s, bytes, hash, version, taken, marks){
   const copy = newSong({song:s.song, artist:s.artist, version}, s.pages, hash, s.colls || []);
   copy.id = unique(taken);
@@ -59,7 +61,7 @@ export function archivedCopyOps(s, bytes, hash, version, taken, marks){
   copy.copyOf = s.id;
   if(s.crop !== undefined) copy.crop = JSON.parse(JSON.stringify(s.crop));
   const ops = [{store:'files', key:copy.id, value:new Blob([bytes], {type:'application/pdf'})}, {store:'songs', key:copy.id, value:copy}];
-  for(const [p, list] of marks) if(list.length) ops.push({store:'ink', key:copy.id + ':' + p, value:inkRecord(list)});   // the old chart keeps its marks
+  for(const [p, list] of marks) if(list.length) ops.push({store:'ink', key:copy.id + ':' + p, value:inkRecord(list)});   // the old chart keeps its marks (a page of only erase markers too)
   return {copy, ops};
 }
 

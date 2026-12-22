@@ -123,16 +123,13 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   const ided = list => list.every(x => typeof x.id === 'string' && x.id);       // (what mergePage can merge)
   if(target) for(const pg of pages){              // ...unless it has marks of its own on a page where these marks are, then a copy keeps them apart
     if(!pg.cur.length) continue;
-    /* "of its own": a live mark this song never had. The ids this song's marks had on the page: here, and in Drive's page of the song
-       (the other tablet's New version leaves them there as erase markers and puts them, as strokes, on its archived copy). */
+    /* "of its own": a live mark this song never had. The ids this song's marks had on the page: here, and in Drive's page of the new
+       chart when it is up already (the other tablet's New version leaves them there as erase markers and puts them, as strokes, on
+       its archived copy, whose pages go up first: js/syncmarks.js). */
     const raw = await get('ink', target.id + ':' + pg.p);
     pg.held = upgradeInk(raw).record; pg.heldWas = was(raw);
     if(pg.held.strokes.some(x => !x.deleted && !pg.ids.has(x.id)) || !ided(pg.held.strokes) || !ided(pg.cur)){ target = null; break; }
   }
-  /* Whether the holder's marks are here at all. One found by `copyOf` alone may have come down before its pages went up (or have
-     none): then nothing can be told about erases, so only live marks are put on it. New version clearing the new chart is not one. */
-  let seen = false;
-  if(target) for(const pg of pages) if(pg.p <= target.pages && upgradeInk(await get('ink', target.id + ':' + pg.p)).record.strokes.some(x => pg.ids.has(x.id))) seen = true;
   let made = false, moved = false;
   if(!target){
     const copy = newSong({song:here.song, artist:here.artist, version:replacedVersion(here.version)}, here.pages, oldHash, here.colls || []);
@@ -145,16 +142,17 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   }
   for(const pg of pages){
     const tk = target.id + ':' + pg.p;
-    /* A separate copy keeps this tablet's live marks as they are. Drive's erase markers are NOT applied to it: without the other tablet's
-       copy here, an erase made there cannot be told from New version clearing the new chart, and applying those would lose the marks. */
+    /* A separate copy keeps this tablet's live marks as they are. Drive's erase markers are NOT applied to it: an erase made on the other
+       tablet cannot be told there from New version clearing the new chart, and applying those would lose the marks. */
     if(made){ if(pg.marks.length) ink(tk, inkRecord(pg.marks), null); }                                        // the old chart keeps its marks (a new song: nothing to erase there)...
-    else if(pg.cur.length){                                                                                   // ...merged with the holder's, erase markers too (an erase made here still erases there)
+    else if(pg.cur.length){                                                                                   // ...merged with the holder's
       const json = v => JSON.parse(JSON.stringify(v));                   // (a field holding undefined, which canon refuses, is left out as on Drive)
-      /* a mark the other tablet erased BEFORE its New version is not on its copy, only an erase marker on Drive's page of this song: it
-         stays erased on the copy (a marker for a mark the copy does hold is New version clearing the new chart, not an erase) */
-      const held = new Set(pg.held.strokes.map(x => x.id)), erased = seen ? pg.drive.filter(x => x.deleted && !held.has(x.id)) : [];
-      const ours = mergePage({updated:0, strokes:json(seen ? pg.cur : pg.marks)}, {updated:0, strokes:json(erased)}).record.strokes;
-      const m = mergePage(json(pg.held), {updated:0, strokes:ours});
+      /* Page by page. New version puts a page's marks on its copy, erase markers too, so a holder page that is here has one of this
+         song's ids on it: then this tablet's page goes on with its erase markers (an erase made here still erases there). A page with
+         none of them may just not have arrived yet (the other tablet's sync was cut off, or the page could not be read): nothing can
+         be told from it, so only the live marks go on. Never from what Drive's page of the song has erased: that is New version too. */
+      const arrivedPage = pg.held.strokes.some(x => pg.ids.has(x.id));
+      const m = mergePage(json(pg.held), {updated:0, strokes:json(arrivedPage ? pg.cur : pg.marks)});
       if(m.changed.local){ ink(tk, {...m.record, updated:inkRecord(m.record.strokes, pg.held).updated}, pg.heldWas); moved = true; }
     }
     if(pg.p > rec.pages) ops.push({store:'ink', key:pg.key, delete:true, ...(pg.was === undefined ? {} : {ifUpdated:pg.was})});      // that page no longer exists
@@ -192,7 +190,10 @@ async function download(ctx, a){
         throw err;
       }
       ctx.spent += blob.size; ctx.refusals = 0;
-      const wrong = await sha256(blob) !== h ? 'its PDF in Drive does not match its details' : await isPdf(blob) ? null : 'its PDF in Drive is not a PDF';
+      const right = await sha256(blob) === h;
+      /* cut short on the way (the wrong bytes, and not as many as Drive lists): not damage, so nothing is decided about the file */
+      if(!right && pf.size && blob.size !== pf.size){ skip('song', rec, 'its PDF did not arrive whole, so it is tried again at the next sync'); return; }
+      const wrong = !right ? 'its PDF in Drive does not match its details' : await isPdf(blob) ? null : 'its PDF in Drive is not a PDF';
       if(wrong){
         /* the newer chart of a mix is damaged: the next look leaves it out, so the song is not stuck behind it (js/syncplan.js) */
         if(a.mixed === 'there') ctx.badChart.add(a.id + ':' + pf.h);

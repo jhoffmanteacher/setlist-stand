@@ -118,7 +118,8 @@ function checkNewVersion(before, after, A, file, days, what){
   expectSame(want, Object.fromEntries(Object.keys(want).map(k => [k, o[k]])), P + 'the old copy');
   assert(o.added > 0 && o.updated >= o.added, P + 'the old copy added/updated ' + o.added + '/' + o.updated);
   assert(after.files[O] === a0.hash && before.files[A] === a0.hash, P + `the old copy's stored PDF hash ${after.files[O]}, the old chart's was ${before.files[A]} (record ${a0.hash})`);
-  const oldInk = Object.keys(before.ink).filter(k => k.startsWith(A + ':')).map(k => [O + ':' + k.split(':')[1], before.ink[k].strokes.filter(x => !x.deleted)]).filter(([, v]) => v.length);
+  /* the live old marks, plus the erase markers the page had before (not the ones New version makes): exactly the page as it was */
+  const oldInk = Object.keys(before.ink).filter(k => k.startsWith(A + ':')).map(k => [O + ':' + k.split(':')[1], before.ink[k].strokes]).filter(([, v]) => v.length);
   const gotInk = Object.keys(after.ink).filter(k => k.startsWith(O + ':'));
   assert(gotInk.sort().join() === oldInk.map(([k]) => k).sort().join(), P + `the old copy has ink pages ${gotInk.join(', ') || 'none'}, expected ${oldInk.map(([k]) => k).join(', ')}`);
   for(const [k, v] of oldInk) expectSame(v, after.ink[k].strokes, P + `the old copy's marks on ${k}`);
@@ -359,7 +360,8 @@ export const loops = [
     const s4 = await snapshot(page);
     const O3 = checkNewVersion(s3, s4, A, 'two-page.pdf', [today(), ...days], 'a second New version');
     const nowO3 = {song: s4.songs[O3], file: s4.files[O3], ink: Object.fromEntries(Object.entries(s4.ink).filter(([k]) => k.startsWith(O3 + ':')))};
-    assert(Object.keys(nowO3.ink).length === 0, 'the second old copy has marks, but the chart it kept had only deletion markers');
+    assert(Object.values(nowO3.ink).every(p => p.strokes.every(x => x.deleted === true)), 'the second old copy has live marks, but the chart it kept had only deletion markers: ' + JSON.stringify(nowO3.ink));
+    assert(Object.keys(nowO3.ink).length === Object.keys(s3.ink).filter(k => k.startsWith(A + ':') && s3.ink[k].strokes.length).length, 'the second old copy does not carry the erase markers of every page that had them');
     await page.click('#tLib');
     await songDelete(page, A);
     await page.waitForFunction(id => !document.querySelector(`#libList [data-open="${id}"]`), A, {timeout: 5000});

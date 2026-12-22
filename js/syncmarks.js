@@ -13,10 +13,14 @@
    for a song Drive has deleted, does not have or still names another chart for (a record Drive refused after its PDF went up), and
    never move from one chart to another while a newer chart has not come down yet. Every page file names the chart it was drawn on
    (property `h`, the PDF's SHA-256): a Drive page of another chart is never merged here, not even in the run that puts a new chart
-   up (this tablet's page replaces it when it has one, the old file going to the Drive bin once the marks on it that this tablet never
-   dealt with are on its archived copy of that chart (savePage() in js/synckeep.js); else it is left alone and ignored, not listed). Pages past the song's `pages` are neither written nor sent: a Drive
-   page past the end is listed, except that the tablet that puts a new, shorter chart on Drive removes those pages of the old one
-   (their marks are on its archived copy, saved there first the same way), so they are not listed for ever; a Drive page of a song neither tablet has is listed.
+   up (this tablet's page replaces it when it has one, the old file going to the Drive bin; else it is left alone and ignored, not
+   listed). Pages past the song's `pages` are neither written nor sent: a Drive page past the end is listed, except that the tablet
+   that puts a new, shorter chart on Drive removes those pages of the old one, so they are not listed for ever; a Drive page of a song
+   neither tablet has is listed.
+   AN OLD CHART'S PAGE NEVER LEAVES DRIVE BEFORE ITS MARKS ARE THERE AGAIN, on the archived copy. So syncMarks() goes in this order:
+   first, for every Drive page of another chart that this run would replace or bin, the marks on it that this tablet never dealt
+   with go on that copy (savePage() in js/synckeep.js); then the archived songs' pages go up; then all the others. A file whose
+   copy's page did not go up (refused, too big, Drive full) stays, and its page waits for the next sync (mayBin).
    The pages of a song that COMES DOWN are read before it and written in its own putAll (incomingPages + mergeIncoming, called by
    download() in js/syncapply.js); everything else is syncMarks(), after the uploads: one small putAll per page, with `ifUpdated`.
    Every page from Drive is checked before anything is written (readPage): its size, JSON, nesting, inkProblem (js/backup.js) and
@@ -206,7 +210,7 @@ async function sendPage(ctx, song, page, rec, R, other = false){
   try{
     if(R && (await fileProps(R.fileId, {signal})).c !== R.c){ syncPending(); return false; }       // changed on Drive since it was read: the next sync merges both
     if(R && other){                                                            // never written over: it may be all there is of those marks
-      if(!(await savePage(ctx, song, page, R))) return false;                  // (what of them belongs on an archived copy goes there first)
+      if(!(await mayBin(ctx, song, page, R))) return false;                    // (what of them belongs on an archived copy is in Drive first)
       await trashFile(R.fileId, {signal}); R = null;
     }
     const parent = R ? undefined : await ensureInk(layout, {signal});          // the Marks folder is made at the first page that needs it
@@ -222,6 +226,25 @@ async function sendPage(ctx, song, page, rec, R, other = false){
     throw err;
   }
 }
+/* savePage()'s answer for that file, asked once in a run. */
+async function savedFrom(ctx, song, page, R){
+  const key = song.id + ':' + page, got = ctx.oldPages.get(key);
+  if(got && got.c === R.c) return got.saved;
+  const saved = await savePage(ctx, song, page, R);
+  ctx.oldPages.set(key, {c:R.c, saved});
+  return saved;
+}
+/* May the old chart's file `R` go to the bin now? What this tablet lacked of it is on the archived copy, and that copy's page is in
+   Drive as this tablet has it (ctx.upPages: the archived songs' pages went first). Else it stays, a change to sync. */
+async function mayBin(ctx, song, page, R){
+  const saved = await savedFrom(ctx, song, page, R);
+  if(!saved) return false;
+  const key = saved.copy && saved.copy + ':' + page;
+  if(!key || ctx.upPages.has(key) || !upgradeInk(await get('ink', key)).record.strokes.length) return true;
+  syncPending();
+  return false;
+}
+/* One page of a live or archived song. A page that ends up in Drive as this tablet has it is noted in ctx.upPages. */
 async function onePage(ctx, song, page, raw, R){
   const key = song.id + ':' + page, here = await sendable(key, await stored(key, raw));
   const mine = !!here.rec && here.rec.strokes.length > 0;
@@ -229,7 +252,7 @@ async function onePage(ctx, song, page, raw, R){
   const same = !!R && R.h === lower(song.hash);                             // Drive's page was drawn on this chart (else it is never merged here)
   let remote = null;
   if(same){
-    if(here.c === R.c) return;                                                // the same page on both sides
+    if(here.c === R.c){ ctx.upPages.add(key); return; }                       // the same page on both sides
     const r = await fetchPage(ctx, key, R);
     if(r.skip){ skipPage(ctx, song, page, r.skip, mine); return; }
     remote = r.rec;
@@ -244,15 +267,16 @@ async function onePage(ctx, song, page, raw, R){
     catch(err){ if(err && err.name === 'StaleWrite'){ ctx.rep.changedMeanwhile++; return; } throw err; }      // drawn on in another tab meanwhile: the next sync
   }
   if((m.changed.remote || (R && !same)) && !(await sendPage(ctx, song, page, m.record, R, !same))) return;      // (a page of another chart makes way for this one)
+  ctx.upPages.add(key);
   unskipPage(ctx, song, page);
 }
 /* A Drive page past the song's last page. Never written. Drawn on another chart (its file's `h`), while Drive holds this one (marksSync):
-   the old chart's, whose marks are on its archived copy (savePage() puts any that are not yet there first): binned, also by a later run
-   when the one that put the chart up was cut off.
+   the old chart's, whose marks are on its archived copy (mayBin): binned, also by a later run when the one that put the chart up
+   was cut off.
    Drawn on this very chart: something is wrong, so it is listed. */
 async function pastEnd(ctx, song, page, R){
   if(R.h !== lower(song.hash)){
-    if(!(await savePage(ctx, song, page, R))) return;
+    if(!(await mayBin(ctx, song, page, R))) return;
     try{
       if((await fileProps(R.fileId, {signal:ctx.signal})).c !== R.c){ syncPending(); return; }       // changed on Drive since the listing: the next sync
       await trashFile(R.fileId, {signal:ctx.signal});
@@ -267,10 +291,23 @@ async function pastEnd(ctx, song, page, R){
 export async function syncMarks(ctx, s2){
   const open = unsettled(ctx, s2);
   const songs = ctx.songsNow = new Map((await all('songs')).filter(s => s && typeof s.id === 'string').map(s => [s.id, s]));
-  /* archived songs' pages last: savePage() writes only those, so what it puts there while a song's page is gone through goes up in this run */
-  const kept = k => songs.get(splitKey(k).songId)?.archived === true;
+  /* 1. Drive's pages of an old chart that this run would replace (this tablet has a page for it) or bin (past the new end): what
+        they hold and this tablet never dealt with goes on the archived copy first */
+  for(const key of [...ctx.lib.ink.keys()].sort()){
+    const {songId, page} = splitKey(key), song = songs.get(songId), R = ctx.lib.ink.get(key);
+    if(!ID_RE.test(songId) || !Number.isInteger(page) || page < 1 || !marksSync(ctx, song, open) || R.h === lower(song.hash)) continue;
+    if(page <= song.pages && !upgradeInk(await get('ink', key)).record.strokes.length) continue;
+    ctx.check(); ctx.say('Syncing marks…');
+    await savedFrom(ctx, song, page, R);
+  }
+  /* 2. the archived songs' pages, 3. all the others: so an old chart's page is replaced only with its marks already in Drive again.
+        (An archived song can have had a New version itself: its pages that replace a file go after its group's others.) */
+  const rank = k => {
+    const s = songs.get(splitKey(k).songId), R = ctx.lib.ink.get(k);
+    return (s && s.archived === true ? 0 : 2) + (s && R && R.h !== lower(s.hash) ? 1 : 0);
+  };
   const keys = [...new Set([...(await inkEntries()).map(([k]) => k).filter(k => typeof k === 'string'), ...ctx.lib.ink.keys()])]
-    .sort().sort((x, y) => kept(x) - kept(y));
+    .sort().sort((x, y) => rank(x) - rank(y));
   for(const key of keys){
     const {songId, page} = splitKey(key), song = songs.get(songId), R = ctx.lib.ink.get(key) || null;
     if(!ID_RE.test(songId) || !Number.isInteger(page) || page < 1) continue;

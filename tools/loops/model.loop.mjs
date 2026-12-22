@@ -719,12 +719,12 @@ A.newVersion = {w: 1.5, plan: (M, r) => { const c = libSongs(M); return c.length
     await waitToast(page, /^New version in place\. The old one is in Archived\./);
     days.push(today());
     /* the old chart becomes a NEW archived song: the same PDF (hash), details with the version marked old, the crop, and
-       every live mark under the new id; it is in no setlist */
+       every live mark, and the erase markers the page had before, under the new id; it is in no setlist */
     const known = new Set(M.songs.map(x => x.id));
     const rec = await until(async () => Object.values(await idbAll(page, 'songs')).find(x => !known.has(x.id)), 4000, 'the old copy\'s record');
     const versions = [...new Set(days)].map(d => (song.version ? song.version + ', ' : '') + 'old ' + d);     // a run across midnight may give either date
     const ink = new Map();
-    for(const [pn, items] of song.ink){ const live = items.filter(i => !i.deleted); if(live.length) ink.set(pn, clone(live)); }
+    for(const [pn, items] of song.ink) if(items.length) ink.set(pn, clone(items));     // taken before the song's own marks become markers below
     const old = {label: 'S' + (++M.nSong), n: M.nSong, id: rec.id, song: song.song, artist: song.artist, version: versions.includes(rec.version) ? rec.version : versions[0],
       archived: true, pages: song.pages, hash: song.hash, crop: song.crop === undefined ? undefined : clone(song.crop), ink, colls: [...song.colls], deleted: false,
       copyOf: song.id};     // the old chart names its song
