@@ -2,7 +2,8 @@
    folder, this tablet's records), asks js/syncmerge.js what to do, settles ties, reads and checks Drive's record files
    (fetchRecord) and says which deletions made elsewhere must be asked about. It writes nothing on this tablet or in Drive; doing
    is js/syncapply.js. A song whose chart and details are newer on different sides becomes a download of the two together
-   (mixSong() in js/synckeep.js). Everything a run shares (the report, the listings, the counters) is in the run's `ctx` (see js/sync.js). */
+   (mixSong() in js/synckeep.js), unless this run found that chart's file in Drive damaged (ctx.badChart): then the newer record wins
+   whole. Everything a run shares (the report, the listings, the counters) is in the run's `ctx` (see js/sync.js). */
 import {all, get, upgradeSong, upgradeSet, upgradeInk, stamp, MAX_U} from './store.js';
 import {KINDS, canon, digest, indexOf, plan, breakTie} from './syncmerge.js';
 import {songProblem, setProblem, collProblem} from './backup.js';
@@ -96,7 +97,7 @@ export async function survey(ctx, deferred){
           read = r.rec;
           const there = normalize(a.kind, read);
           const mix = lower(there.hash) === pf.h ? mixSong(here, there, a.op === 'up' ? 'here' : 'there') : null;
-          if(mix){
+          if(mix && !(mix.side === 'there' && ctx.badChart.has(a.id + ':' + pf.h))){
             work.push({op:'down', kind:a.kind, id:a.id, mixed:mix.side, rec:{...mix.rec, updated:stamp({updated:Math.max(here.updated, there.updated)})}});
             continue;
           }

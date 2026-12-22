@@ -14,7 +14,7 @@
      3. deletions made on the other tablet are LISTED and nothing is deleted until the person taps Delete here or Keep;
      4. upload what is newer here (a song's PDF first, so a reader never meets a record without its file; a different chart in
         Drive is saved here as an archived copy before it is replaced), then download what
-        is newer there, one song at a time: the PDF must start with %PDF- and its SHA-256 must equal the record's `hash`, and it
+        is newer there, one song at a time: the PDF's SHA-256 must equal the record's `hash` and it must be a PDF, and it
         is written WITH its record (and Drive's pages of marks for it, merged) in ONE putAll, and only if the local record still
         has the `updated` that was read (ifUpdated);
      5. the pages of marks of the songs already here, page by page (js/syncmarks.js), then a deleted song's files go to the Drive bin;
@@ -61,12 +61,14 @@ export async function runSync(ui = {}){
      pages of marks) and the pages of marks read. inkGot: the pages of marks read (or refused) this run, by key and `c`; sent: song id
      -> 'live' | 'deleted' for the song records this run sent; pdfOn: song id -> the hash of its chart this run put (or found) on Drive;
      arrived: the ids of the songs this run's downloads wrote as NEW songs (the only ones keepOldChart may take for an old chart's copy);
-     downNow: the songs written from Drive by the last round of downloads; mayReplace: "id:hash" of the charts in Drive that may be
-     written over (js/synckeep.js); full: Drive said it is full when something was sent (from then
-     on nothing more is sent; what only comes down still does, records and marks; the run then ends with it). */
+     downNow: the songs written from Drive by the last round of downloads; mayReplace: "id:hash" -> {keeper, bin} of the charts in
+     Drive that may be replaced (js/synckeep.js); badChart: "id:hash" of the charts in Drive a download found damaged; saved: the
+     keys of the pages of marks savePage() wrote on archived copies and syncMarks() has not gone through since; full: Drive said it
+     is full when something was sent (from then on nothing more is sent; what only comes down still does, records and marks; the
+     run then ends with it). */
   const ctx = {rep, say, check, signal, synced:lastSync(), limit:LIMIT, cap:CAP,
     layout:null, lib:null, local:null, startedAt:0, spent:0, recBytes:0, refusals:0, recRefusals:0, askKeys:new Set(),
-    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Set(), full:null,
+    inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Map(), badChart:new Set(), saved:new Set(), full:null,
     /* Skips of the work itself are keyed by record: a song refused once and then stored by the second pass is no longer skipped. */
     execSkips:new Map(), limitedIds:new Set(), keptIds:new Set(), repaired:new Set(), wrote:new Set()};
   ctx.skip = (kind, rec, why) => ctx.execSkips.set(kind + ':' + (rec && rec.id), {kind, name:nameOf(kind, rec), why});

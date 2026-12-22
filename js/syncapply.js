@@ -2,13 +2,15 @@
    newer records and PDFs to Drive (upload), writes Drive's newer ones here (download, keeping a chart it would replace as an
    archived copy: keepOldChart), carries out the person's answers about deletions made elsewhere (deleteHere, keep), puts back
    PDFs missing in Drive (repairPdfs) and moves the PDFs of deleted songs to the Drive bin (sweepPdfs; nothing is deleted for good).
-   A chart in Drive is replaced only once js/synckeep.js has saved what this tablet lacks of it (ctx.mayReplace). A song that comes down brings its
+   A chart in Drive is replaced only once js/synckeep.js has saved what this tablet lacks of it (ctx.mayReplace) and the song that keeps
+   it is on Drive; a file that holds no chart goes to the Drive bin instead. A song that comes down brings its
    pages of marks in the same write (js/syncmarks.js reads and merges them). Everything a run shares (the report, the listings, the
    counters, what was written and sent) is in the run's `ctx` (see js/sync.js). */
 import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending} from './store.js';
 import {unique} from './shareimport.js';
 import {KINDS} from './syncmerge.js';
 import {downloadBlob, putFile, patchFile, trashFile, fileProps, recordFileName, pdfFileName, recordProps, pdfProps, TooBig} from './driveops.js';
+import {pdfPageCount} from './util.js';
 import {DriveError} from './drive.js';
 import {deleteOps} from './deleteops.js';
 import {fetchRecord, normalize, perFile, refusedText, nameOf} from './syncplan.js';
@@ -19,6 +21,11 @@ const STORE = {coll:'colls', song:'songs', set:'sets'};
 const HEX64 = /^[0-9a-f]{64}$/;
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async blob => hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+/* What the app itself accepts as a PDF: the header within the first 1024 bytes (junk may come before it), or pdf.js opens it. */
+async function isPdf(blob){
+  if((await blob.slice(0, 1024).text()).includes('%PDF-')) return true;
+  try{ await pdfPageCount(await blob.arrayBuffer()); return true; }catch(e){ return false; }
+}
 export const WAITS = 'Google Drive has a different chart for it that could not be saved first, so it waits for the next sync';
 export const replacedVersion = v => {
   const d = new Date(), tag = `replaced ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -33,13 +40,17 @@ async function sendPdf(ctx, rec){
   const h = String(rec.hash || '').toLowerCase(), rp = lib.pdfs.get(rec.id), want = pdfFileName(rec.title);
   if(!HEX64.test(h)){ skip('song', rec, 'its PDF has no checksum on this tablet'); return false; }
   if(rp && rp.h === h){ if(rp.name !== want) await patchFile(rp.fileId, {name:want}, {signal}); ctx.pdfOn.set(rec.id, h); return true; }
-  /* Another chart is there. It is written over only when js/synckeep.js found that nothing of it would be lost. */
-  if(rp && !ctx.mayReplace.has(rec.id + ':' + rp.h)){ skip('song', rec, WAITS); syncPending(); return false; }
+  /* Another chart is there. It is replaced only when js/synckeep.js found that nothing of it would be lost, and the song that keeps
+     it here has it on Drive too (put there by this run, or listed so): an upload of that one which did not go leaves this one waiting. */
+  const may = rp && ctx.mayReplace.get(rec.id + ':' + rp.h);
+  if(rp && (!may || (may.keeper && ctx.pdfOn.get(may.keeper) !== rp.h && (lib.pdfs.get(may.keeper) || {}).h !== rp.h))){ skip('song', rec, WAITS); syncPending(); return false; }
   const blob = await get('files', rec.id);
   if(!blob){ skip('song', rec, 'its PDF is missing on this tablet'); return false; }
   if(await sha256(blob) !== h){ skip('song', rec, 'its PDF on this tablet does not match its details'); return false; }
   if(rp && (await fileProps(rp.fileId, {signal})).h !== rp.h){ skip('song', rec, 'its chart in Google Drive changed while syncing: it goes at the next sync'); syncPending(); return false; }
-  await putFile({fileId:rp && rp.fileId, parent:layout.charts, name:want, mime:'application/pdf', appProperties:pdfProps(rec.id, h), bytes:blob}, {signal});
+  let fileId = rp && rp.fileId;
+  if(may && may.bin){ await trashFile(fileId, {signal}); fileId = undefined; }       // never written over. Cut off here: the next run finds no PDF and puts one
+  await putFile({fileId, parent:layout.charts, name:want, mime:'application/pdf', appProperties:pdfProps(rec.id, h), bytes:blob}, {signal});
   ctx.pdfOn.set(rec.id, h);
   return true;
 }
@@ -73,8 +84,9 @@ async function upload(ctx, a){
    new can be that copy (ctx.arrived): songs are matched by id, never by hash, so a song that was here before the run (a Copy song's
    archived original, say) never takes the marks just because it holds the same PDF.
    incoming: Drive's pages of the song (js/syncmarks.js), which name the marks the other tablet moved to its archived copy.
-   With marks to move, a holder must also show it is THIS song's copy: one of its live marks has an id this song's page has here or on
-   Drive (ids are never shared between songs; a Copy song's copy holds the same PDF but other ids). Otherwise a separate copy is made.
+   A holder whose `copyOf` is this song is its copy. Otherwise, with marks to move, it must show it is: one of its live marks has an id
+   this song's page has here or on Drive (ids are never shared between songs; a Copy song's copy holds the same PDF but other ids).
+   Otherwise a separate copy is made.
    Returns {made: a new archived copy, moved: marks were merged into the song that already held the old chart}. */
 async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   const {askKeys} = ctx;
@@ -98,8 +110,8 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
     pages.push({p, key, rec0, cur, marks:cur.filter(x => !x.deleted), was:was(raw), drive, ids:new Set([...cur, ...drive].map(x => x.id))});
   }
   const mine = pages.some(pg => pg.cur.length);
-  let holder = null;
-  for(const x of cands){                          // with no marks to move any of them keeps the old chart; with marks, only this song's copy
+  let holder = cands.find(x => x.copyOf === here.id) || null;        // says whose old chart it is: this song's copy, marks or none
+  if(!holder) for(const x of cands){              // else with no marks to move any of them keeps the old chart; with marks, only this song's copy
     if(!mine){ holder = x; break; }
     for(const pg of pages){
       if(pg.p > x.pages || holder) continue;
@@ -117,6 +129,10 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
     pg.held = upgradeInk(raw).record; pg.heldWas = was(raw);
     if(pg.held.strokes.some(x => !x.deleted && !pg.ids.has(x.id)) || !ided(pg.held.strokes) || !ided(pg.cur)){ target = null; break; }
   }
+  /* Whether the holder's marks are here at all. One found by `copyOf` alone may have come down before its pages went up (or have
+     none): then nothing can be told about erases, so only live marks are put on it. New version clearing the new chart is not one. */
+  let seen = false;
+  if(target) for(const pg of pages) if(pg.p <= target.pages && upgradeInk(await get('ink', target.id + ':' + pg.p)).record.strokes.some(x => pg.ids.has(x.id))) seen = true;
   let made = false, moved = false;
   if(!target){
     const copy = newSong({song:here.song, artist:here.artist, version:replacedVersion(here.version)}, here.pages, oldHash, here.colls || []);
@@ -136,8 +152,8 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
       const json = v => JSON.parse(JSON.stringify(v));                   // (a field holding undefined, which canon refuses, is left out as on Drive)
       /* a mark the other tablet erased BEFORE its New version is not on its copy, only an erase marker on Drive's page of this song: it
          stays erased on the copy (a marker for a mark the copy does hold is New version clearing the new chart, not an erase) */
-      const held = new Set(pg.held.strokes.map(x => x.id)), erased = pg.drive.filter(x => x.deleted && !held.has(x.id));
-      const ours = mergePage({updated:0, strokes:json(pg.cur)}, {updated:0, strokes:json(erased)}).record.strokes;
+      const held = new Set(pg.held.strokes.map(x => x.id)), erased = seen ? pg.drive.filter(x => x.deleted && !held.has(x.id)) : [];
+      const ours = mergePage({updated:0, strokes:json(seen ? pg.cur : pg.marks)}, {updated:0, strokes:json(erased)}).record.strokes;
       const m = mergePage(json(pg.held), {updated:0, strokes:ours});
       if(m.changed.local){ ink(tk, {...m.record, updated:inkRecord(m.record.strokes, pg.held).updated}, pg.heldWas); moved = true; }
     }
@@ -176,8 +192,12 @@ async function download(ctx, a){
         throw err;
       }
       ctx.spent += blob.size; ctx.refusals = 0;
-      if(await blob.slice(0, 5).text() !== '%PDF-'){ skip('song', rec, 'its PDF in Drive is not a PDF'); return; }
-      if(await sha256(blob) !== h){ skip('song', rec, 'its PDF in Drive does not match its details'); return; }
+      const wrong = await sha256(blob) !== h ? 'its PDF in Drive does not match its details' : await isPdf(blob) ? null : 'its PDF in Drive is not a PDF';
+      if(wrong){
+        /* the newer chart of a mix is damaged: the next look leaves it out, so the song is not stuck behind it (js/syncplan.js) */
+        if(a.mixed === 'there') ctx.badChart.add(a.id + ':' + pf.h);
+        skip('song', rec, wrong); return;
+      }
       incoming = await incomingPages(ctx, rec);                                                // Drive's marks for it, read and checked before anything is written
       if(here && !here.deleted) ({made:archivedCopy, moved} = await keepOldChart(ctx, here, rec, ops, incoming));      // this tablet's different chart is kept as an archived copy
       ops.push({store:'files', key:a.id, value:blob});

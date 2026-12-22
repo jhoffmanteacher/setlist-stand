@@ -7,11 +7,15 @@
  *   sync keep f     what cannot be saved first is not replaced: the song waits
  *   sync keep g     records with no `chartAt` behave as before, and still no chart is lost
  *   sync keep h..i  the Drive bin instead of deleting for good; the deletion question
+ *   sync keep j     a PDF with junk before its header is a chart like any other: saved, not written over, and received
+ *   sync keep k     the saved copy does not go up: the chart it keeps is not replaced until it has
+ *   sync keep l     marks drawn on the old chart that reach Drive after the New version end on its archived copy
  */
+import fs from 'node:fs';
 import {assert, sleep, diff, sha256} from './harness.mjs';
 import {openTablet, syncTap, tapSync, finishSync, libraryOf, readDrive} from './sync-two.mjs';
 import {startPair, roles, live, libOnly, saveSong, deleteSongUi, addMark, marksOn, pageErrors, showAll, waitBox, noModal} from './sync-kit.mjs';
-import {newVersionUi, makePdf, readMarks, eraseIds, liveIds} from './sync-ink-kit.mjs';
+import {newVersionUi, makePdf, readMarks, plantPage, pageOf, eraseIds, liveIds} from './sync-ink-kit.mjs';
 import {songAct} from './songrow.mjs';
 
 const THERE = 'changed on both tablets. It plays the newer chart from your other tablet and keeps the newer details from here.';
@@ -269,6 +273,109 @@ const question = ctx => pair(ctx, async ({A, B, a, b}) => {
   assert(r.state === 'finished' && marksOn(await libraryOf(B), a.id, 1).includes('mLate'), 'leaving the question alone must delete nothing');
 });
 
+/* a PDF with a newline before its header, which pdf.js opens and the app takes */
+async function leadPdf(pages, name){
+  const p = await makePdf(pages, name), bytes = Buffer.concat([Buffer.from('\n'), p.bytes]);
+  fs.writeFileSync(p.file, bytes);
+  return {...p, bytes, hash: sha256(bytes)};
+}
+
+/* j) such a chart, only on Drive, is saved before the other tablet's New version replaces it; and the other tablet receives one */
+const leading = ctx => pair(ctx, async ({A, B, a, b, fresh}) => {
+  const lead = await leadPdf(2, 'keep-j-a.pdf'), other = await makePdf(1, 'keep-j-b.pdf'), sent = await leadPdf(1, 'keep-j-c.pdf');
+  await newVersionUi(A, a.id, lead.file); await addMark(A, a.id, 1, 'mA');
+  await sync(A);
+  await sleep(50);
+  await newVersionUi(B, a.id, other.file);
+  const rb = await sync(B);
+  assert(rb.text.includes(KEPT), 'B did not say it kept the chart Drive had: ' + rb.text);
+  const holds = async (t, n) => {
+    const lib = await libraryOf(t), copy = oneCopy(lib, lead.hash, n);
+    assert(lib.files[copy.id] === lead.hash && where(lib, 'mA').join() === copy.id + ':1', `${n}: the chart with the newline, or its mark, is not whole (${where(lib, 'mA')})`);
+    assert(lib.songs[a.id].hash === other.hash && lib.files[a.id] === other.hash, `${n}: the song does not play B's chart`);
+    return copy;
+  };
+  const copy = await holds(B, 'B');
+  assert(readDrive(B.google).pdfs.get(copy.id).hash === lead.hash, 'the chart with the newline is not on a live file in Drive');
+  const C = await fresh(); await sync(C); await holds(C, 'C');
+  await sync(A); await holds(A, 'A');
+  /* the other way in: B renames a song whose new chart, with the newline, is on Drive, and receives it */
+  await newVersionUi(A, b.id, sent.file);
+  await sync(A);
+  await sleep(50);
+  await saveSong(B, b.id, {artist: 'Renamed on B'});
+  const r = await sync(B);
+  assert(r.text.includes(THERE) && !/is not a PDF/.test(r.text), 'B did not receive the chart with the newline: ' + r.text);
+  await sync(A); await sync(B);
+  const LA = await libraryOf(A), LB = await libraryOf(B);
+  for(const [lib, n] of [[LA, 'A'], [LB, 'B']]) assert(lib.songs[b.id].hash === sent.hash && lib.files[b.id] === sent.hash && lib.songs[b.id].artist === 'Renamed on B', `${n}: expected the chart with the newline under B's name`);
+  same(LA, LB, 'after the syncs');
+  await upToDate(A); await upToDate(B);
+  driveSound(A.google, 'the end'); noDeletes(A.google);
+});
+
+/* k) Google refuses the upload of the saved copy's PDF: the chart it keeps stays where it is on Drive */
+const copyRefused = ctx => pair(ctx, async ({A, B, a}) => {
+  const pa = await makePdf(2, 'keep-k-a.pdf'), pb = await makePdf(2, 'keep-k-b.pdf'), g = B.google;
+  await newVersionUi(A, a.id, pa.file); await addMark(A, a.id, 1, 'mA');
+  await sync(A);
+  await sleep(50);
+  await newVersionUi(B, a.id, pb.file);
+  const file = readDrive(g).pdfs.get(a.id).fileId;
+  g.failNext(400, {reason: 'badRequest', match: e => e.by === 'B' && e.kind === 'upload' && e.method === 'POST'});
+  const r1 = await sync(B);
+  const refused = g.requests.filter(e => e.status === 400);
+  assert(refused.length === 1 && /"k":"pdf"/.test(refused[0].body) && !refused[0].body.includes(`"id":"${a.id}"`), 'the request refused was not the upload of the copy\'s PDF');
+  assert(r1.text.includes(WAITS), 'the song was not listed as waiting: ' + r1.text);
+  let D = readDrive(g);
+  assert(!g.files.get(file).trashed && D.pdfs.get(a.id).fileId === file && sha256(g.fileBytes(file)) === pa.hash, 'the chart Drive held was replaced though its copy never went up');
+  assert(D.recs.song.get(a.id).hash === pa.hash, 'the record went up though its PDF did not');
+  assert(/your last sync/.test(await nudge(B)), 'a song that waits is a change still to sync: ' + await nudge(B));
+  await sync(B);
+  D = readDrive(g);
+  const lib = await libraryOf(B), copy = oneCopy(lib, pa.hash, 'B');
+  assert(D.pdfs.get(a.id).hash === pb.hash && D.recs.song.get(a.id).hash === pb.hash && D.pdfs.get(copy.id).hash === pa.hash, 'the next sync did not finish the job');
+  assert(where(lib, 'mA').join() === copy.id + ':1', 'A\'s mark is not on the copy: ' + where(lib, 'mA'));
+  assert(!/your last sync/.test(await nudge(B)), 'nothing is left to sync: ' + await nudge(B));
+  driveSound(g, 'the end');
+});
+
+/* l) B's sync was under way when A's New version went up: its pages of the old chart land on Drive afterwards, one of them past the
+   new chart's end. They are planted as B holds them. */
+const lateMarks = ctx => pair(ctx, async ({A, B, b, fresh}) => {
+  const g = A.google, ids = ['mLate1', 'mLate2'];
+  await addMark(A, b.id, 1, 'm1'); await addMark(A, b.id, 2, 'm2');
+  await sync(A); await sync(B);
+  await addMark(B, b.id, 1, ids[0]); await addMark(B, b.id, 2, ids[1]);
+  const pages = [await pageOf(B, b.id + ':1'), await pageOf(B, b.id + ':2')];
+  const p = await makePdf(1, 'keep-l.pdf');
+  await newVersionUi(A, b.id, p.file);
+  await sync(A);
+  const planted = pages.map((rec, i) => {
+    const now = readMarks(g).files.get(b.id + ':' + (i + 1));
+    if(now) now.trashed = true;
+    return plantPage(g, b.id, i + 1, rec, {props: {h: b.hash}});
+  });
+  const were = planted.map(id => sha256(g.fileBytes(id)));
+  const r = await sync(A);
+  assert(r.text.includes('Saved marks from your other tablet on 2 archived pages.'), 'A did not say it saved the late marks: ' + r.text);
+  const holds = async (t, n) => {
+    const lib = await libraryOf(t), copy = oneCopy(lib, b.hash, n);
+    ids.forEach((id, i) => assert(where(lib, id).join() === `${copy.id}:${i + 1}`, `${n}: ${id} is at ${where(lib, id)}, not on the archived copy`));
+    assert(marksOn(lib, b.id, 1).length === 0, `${n}: the new chart has marks of the old one: ${marksOn(lib, b.id, 1)}`);
+    return copy;
+  };
+  const copy = await holds(A, 'A');
+  const D = readMarks(g);
+  ids.forEach((id, i) => assert(liveIds(D.pages.get(`${copy.id}:${i + 1}`)).includes(id), `${id} did not go up with the copy in the same sync`));
+  assert(planted.every((id, i) => g.files.get(id).trashed && sha256(g.fileBytes(id)) === were[i]), 'the late files should be in the Drive bin as they were');
+  assert(D.h.get(b.id + ':1') === p.hash && !D.pages.get(b.id + ':2'), 'the song\'s own page was not put back, or a page past its end is left');
+  assert(!/your last sync/.test(await nudge(A)), 'nothing is left to sync: ' + await nudge(A));
+  await upToDate(A);
+  const C = await fresh(); await sync(C); await holds(C, 'C');
+  driveSound(g, 'the end'); noDeletes(g);
+});
+
 export const loops = [
   {name: 'sync keep a: a New version synced, then a rename on the other tablet: both play the new chart with the new name, the old chart in Archived once, and it is said; Copy song carries neither chartAt nor copyOf', run: laterEdit},
   {name: 'sync keep b: a New version not synced yet, an edit synced meanwhile: the new chart stays with the newer details, the other tablet\'s old marks go on the old copy', run: earlierChart},
@@ -279,4 +386,7 @@ export const loops = [
   {name: 'sync keep g: with no chartAt the newer record wins whole and the other chart is kept', run: noChartAt},
   {name: 'sync keep h: pages past a shorter chart and a deleted song\'s files go to the Drive bin, nothing is deleted for good', run: bin},
   {name: 'sync keep i: the deletion question warns of newer marks here, and only then', run: question},
+  {name: 'sync keep j: a PDF with a newline before its header is saved, not written over, and is received by the other tablet', run: leading},
+  {name: 'sync keep k: the saved copy\'s upload is refused once: the song waits with Drive\'s chart as it was, the next sync finishes', run: copyRefused},
+  {name: 'sync keep l: marks drawn on the old chart that reach Drive after the New version end on its archived copy, then the files go to the bin', run: lateMarks},
 ];
