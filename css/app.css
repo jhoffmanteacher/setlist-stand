@@ -118,7 +118,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #vMore{display:none}
 @media (max-width:1023.98px){
   #vtop{flex-wrap:nowrap}
-  #vtop #vCrop,#vtop #vAnn,#vtop #v2up,#vtop #vFull{display:none}
+  #vtop #vCrop,#vtop #vAnn,#vtop #v2up,#vtop #vFull,#vtop #vPedal{display:none}
   #vtop #vMore{display:inline-block}
   #vtop .ttl{flex:1 1 0}
 }
@@ -147,6 +147,11 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .sw.wd[data-width=thick] i,#tWidth[data-cur=thick] i{height:7px}
 #tWidth[aria-expanded=true]{background:var(--acc);border-color:var(--acc)}
 .gap{width:10px}
+#vPedal{width:44px;display:grid;place-items:center}
+#vtop #vPedal{padding:0}
+#vPedal svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* the Foot pedal box (js/pedal.js): what a press did, large enough to read from standing */
+.pedalbox #pedalSays{min-height:3em;flex:none;display:flex;align-items:center;justify-content:center;text-align:center;font-size:24px;font-weight:700;border:1px solid var(--line);border-radius:10px;padding:4px 8px}
 #vAwake{position:relative;width:44px;padding:0;display:grid;place-items:center}
 #vAwake svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #vAwake .slash{display:none}

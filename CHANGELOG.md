@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-22: Foot pedal
+- **Turn pages with a Bluetooth foot pedal.** Pair it in the tablet's Bluetooth settings, open a song and press. Arrow keys, Page Up / Page Down and Enter all work.
+- **New Foot pedal button in an open song** (under Tools on a smaller screen). Press a pedal to see what it does. If it does the wrong thing, tap **Set up** and press each pedal once.
+- Each tablet remembers its own pedal.
+
 ## 2026-12-22: Capo/Transpose lets you pick the capo
 - **Capo/Transpose no longer picks a capo for you.** It opens the chart at its own capo, so you can change the key, the capo, or both. Tap **Easiest capo** when you want ChartShark to find the easiest one.
 

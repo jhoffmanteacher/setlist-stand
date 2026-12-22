@@ -171,7 +171,7 @@ export const loops = [
       await openSong(page);
       /* the narrow window keeps Annotate and Crop in the Tools box (the bar has no room for them beside the name) */
       assert(await page.locator('#vMore').isVisible(), 'a tablet in Split View has no Tools button');
-      assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(['#vCrop', '#vAnn', '#v2up', '#vFull']), 'a tablet in Split View lost Annotate or Crop from Tools: ' + JSON.stringify(await toolsItems(page)));
+      assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(['#vCrop', '#vAnn', '#v2up', '#vFull', '#vPedal']), 'a tablet in Split View lost Annotate or Crop from Tools: ' + JSON.stringify(await toolsItems(page)));
       await pickTool(page, '#vAnn');
       await waitFor(async () => page.locator('#tools').isVisible(), 'Annotate did not open its tools in Split View');
       await page.locator('#tDone').click();
@@ -243,16 +243,16 @@ export const loops = [
       for(const id of ['vPrev', 'vNext']) assert(by(id).r - by(id).l >= 43.5, `${id} is only ${by(id).r - by(id).l} px wide at ${w}x${h} (at least 44)`);
       if(wide){
         assert(!by('vMore').shown, 'Tools shows in a window 1024 px wide or more');
-        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull']) assert(by(id).shown, `${id} is missing from the bar at ${w}x${h}`);
+        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull', 'vPedal']) assert(by(id).shown, `${id} is missing from the bar at ${w}x${h}`);
       } else {
         assert(by('vMore').shown && by('vAwake').shown, `Tools or keep-screen-on is missing at ${w}x${h}`);
-        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull']) assert(!by(id).shown, `${id} still sits in the bar at ${w}x${h}`);
+        for(const id of ['vCrop', 'vAnn', 'v2up', 'vFull', 'vPedal']) assert(!by(id).shown, `${id} still sits in the bar at ${w}x${h}`);
         const ttl = await page.evaluate(() => { const b = document.querySelector('#vTitle'); return {text: b.textContent, sw: b.scrollWidth, cw: b.clientWidth}; });
         assert(ttl.text === 'Late Train Home - The Lanterns', `the title reads "${ttl.text}"`);
         if(!phone) assert(ttl.sw <= ttl.cw, `the song's name is cut at ${w}x${h}: "${ttl.text}" needs ${ttl.sw} px, has ${ttl.cw}`);
         else assert(ttl.cw >= 90, `the song's name has only ${ttl.cw} px on a ${w}x${h} phone`);
         /* the box: only what the device offers, each item runs the bar's own button, Escape closes it */
-        assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(phone ? ['#v2up', '#vFull'] : ['#vCrop', '#vAnn', '#v2up', '#vFull']), `Tools offers ${JSON.stringify(await toolsItems(page))} at ${w}x${h}`);
+        assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(phone ? ['#v2up', '#vFull', '#vPedal'] : ['#vCrop', '#vAnn', '#v2up', '#vFull', '#vPedal']), `Tools offers ${JSON.stringify(await toolsItems(page))} at ${w}x${h}`);
         const two = await page.getAttribute('#v2up', 'aria-pressed');
         await pickTool(page, '#v2up');
         await waitFor(async () => await page.getAttribute('#v2up', 'aria-pressed') !== two, 'Two pages in Tools did not switch it');
