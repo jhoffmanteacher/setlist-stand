@@ -5,7 +5,9 @@ import {songMatches, cutName} from './names.js';
 import {stripHtml, fitStrip, STRIP_MIN} from './azstrip.js';
 import {explainError, getProblems, showProblemLog} from './errors.js';
 import {openViewer} from './viewer.js';
-import {shareSongs} from './share.js';
+import {shareSongs, shareSong} from './share.js';
+import {importPackage} from './shareimport.js';
+import {packageInPdf} from './sharepdf.js';
 import {menuBox} from './menubox.js';
 import {openPaste} from './pasteimport.js';
 import {openImportHelp} from './importhelp.js';
@@ -74,6 +76,7 @@ const songItems = s => s.archived
      {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}]
   : [{id: 'edit', label: 'Edit', hint: 'Change the title, artist, version or collections'},
      {id: 'addset', label: 'Add to setlist\u2026', hint: 'Put it at the end of a setlist'},
+     {id: 'share', label: 'Share', hint: 'Send this song to another ChartShark user'},
      {id: 'copy', label: 'Copy', hint: 'A second version of this chart, marked up another way'},
      {id: 'capo', label: 'Capo/Transpose', hint: 'A copy with the chords moved for a capo or a new key; the chart stays as it is'},
      {id: 'newversion', label: 'New version', hint: 'Use a new PDF; the old chart moves to Archived'},
@@ -121,11 +124,16 @@ async function inspect(file){
 
 /* Adding PDFs. First every file's hash is compared with the library (live and archived songs) and with the files
    before it in the same batch; PDFs already there are listed in ONE question (skip them, or add anyway).
-   Each song is then saved with its PDF in one transaction, so a full tablet never leaves half a song behind. */
+   Each song is then saved with its PDF in one transaction, so a full tablet never leaves half a song behind.
+   A PDF that holds a share package (js/sharepdf.js) is never added as a song: after the others it goes to Import a share package. */
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 export async function addFiles(fileList){
-  const fs = [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-  if(!fs.length) return;
+  const fs = [], packages = [];
+  for(const f of [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) (await packageInPdf(f) ? packages : fs).push(f);
+  if(fs.length) await addPdfs(fs);
+  for(const f of packages) await importPackage(f);          // one at a time: each asks its own question
+}
+async function addPdfs(fs){
   toast(`Adding ${plural(fs.length, 'PDF')}…`);
   await ensureHashes().catch(() => {});
   const known = new Set(state.songs.map(s => s.hash).filter(Boolean)), items = [];
@@ -207,6 +215,7 @@ async function runNewVersion(file, id, s){
      a second New version started) in that gap. It closes before any question is asked. */
   const job = busy('New version', 'Reading ' + file.name + '…');
   try{
+    if(await packageInPdf(file)){ toast('That is a share package, not a chart. Use Import a share package. Nothing was changed.'); return; }
     try{ r = await inspect(file); }catch(err){ toast('Could not read ' + file.name); return; }
     if(job.stopped) return;
     await ensureHashes().catch(() => {});
@@ -338,6 +347,7 @@ export async function onClick(b, d){
     await menuBox({title: cut(s.title), items: songItems(s), opener: b, run: act => {
       if(act === 'edit') return editSong(id);
       if(act === 'addset') return addToSetlist(id);
+      if(act === 'share') return shareSong(id);
       if(act === 'copy') return copySong(id);
       if(act === 'capo') return tryCapo(id);
       if(act === 'newversion'){ newVersionOf = id; $('#newVersionFile').click(); return; }    // inside the tap that chose it: a file chooser needs that. Nothing is lost: the confirm after the pick is the check

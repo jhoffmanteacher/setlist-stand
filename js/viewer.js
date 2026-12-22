@@ -205,12 +205,14 @@ function retire(toQi){
 function prepare(qi, which){
   const e = V.queue[qi]; if(qi < 0 || !e || e.type !== 'song' || qi === V.qi) return;
   let ent = V.prep.get(qi);
-  if(!ent){ ent = {id:e.id, p:openDoc(e.id)}; V.prep.set(qi, ent); }   // a PDF that will not open stays a rejection: the turn into it says so
+  if(!ent){ ent = {id:e.id, p:openDoc(e.id), opening:true}; V.prep.set(qi, ent); }   // a PDF that will not open stays a rejection: the turn into it says so
   ent.p.then(doc => {
-    if(!doc || V.prep.get(qi) !== ent) return;           // missing, or taken or closed meanwhile
-    const n = doc.numPages, per = perFor(n), start = which === 'last' ? lastStartFor(n, per) : 1, {W, H} = stageSize(per), song = songById(e.id);
-    for(let i = 0; i < per && start + i <= n; i++) renderPage(start + i, W, H, cropOf(song, start + i), {doc, id:e.id}).catch(() => {});
-  }, () => {});                                          // not opened: nothing to draw; a turn into it will show the error
+    try{
+      if(!doc || V.prep.get(qi) !== ent) return;         // missing, or taken or closed meanwhile
+      const n = doc.numPages, per = perFor(n), start = which === 'last' ? lastStartFor(n, per) : 1, {W, H} = stageSize(per), song = songById(e.id);
+      for(let i = 0; i < per && start + i <= n; i++) renderPage(start + i, W, H, cropOf(song, start + i), {doc, id:e.id}).catch(() => {});
+    } finally { ent.opening = false; }                   // only now: the pages above are in the cache, where readyPaused() sees them
+  }, () => { ent.opening = false; });                    // not opened: nothing to draw; a turn into it will show the error
 }
 /* The music is never under the top bar (Jonathan, 2026-12-04): the stage starts at the bar's bottom edge (--vbar on #viewer,
    read by #stage in css/app.css), whether the bar is showing or tucked away, so the pages keep one size and a kept picture
@@ -327,6 +329,7 @@ function readyPlan(){
   return out;
 }
 const readyPaused = () => !viewer.classList.contains('on') || V.busy || inkBusy() || V.annot || document.hidden || !!document.querySelector('.modal') || !$('#cropper').hidden
+  || [...V.prep.values()].some(e => e.opening)        // a song being readied is still opening: its pages are drawn the moment it is open
   || [...V.cache.keys()].some(k => !V.cache.settled.has(k));        // the viewer's own drawing (the page showing, the spread ahead, a song being readied) goes first: two big scans at once cost memory and slow both
 /* "Ready 7 of 25" in the top bar beside the page line; "All ready" for a few seconds at the end. */
 function readyShow(done, total, state){

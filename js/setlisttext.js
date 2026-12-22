@@ -19,6 +19,7 @@ import {explainError} from './errors.js';
 import {track} from './undo.js';
 import {readSetlistPdf, PDF_LIMITS} from './setlistpdf.js';
 import {importDate, gigLong} from './gigdate.js';
+import {packageInPdf} from './sharepdf.js';
 
 export const LIMITS = {maxBytes:1024 * 1024, maxLines:500, maxLine:200};
 
@@ -131,6 +132,7 @@ export function nameFromFile(name){
 /* ---------- the screen ---------- */
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 const MESSAGES = {
+  package:'That is a share package, not a setlist. Use Import a share package. Nothing was changed.',
   big:'That file is too big for a setlist (more than 1 MB). Nothing was changed.',
   type:'That is not a text file or a PDF. Save the setlist as a .txt file (one song per line) or a PDF. Nothing was changed.',
   'pdf big':'That PDF is too big for a setlist (more than 20 MB). Nothing was changed.',
@@ -208,6 +210,7 @@ export async function importSetlistText(file, show){
 }
 async function run(file, show){
   const fail = key => notice("Can't import that setlist", MESSAGES[key]);
+  if(await packageInPdf(file)) return fail('package');     // its one page is a cover, not a list of songs
   const pdfNamed = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   if(file.size > (pdfNamed ? PDF_MAX : LIMITS.maxBytes)) return fail(pdfNamed ? 'pdf big' : 'big');
   if(file.type && !pdfNamed && file.type !== 'text/plain' && !/\.txt$/i.test(file.name || '')) return fail('type');

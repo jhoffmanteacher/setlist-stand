@@ -1,8 +1,11 @@
-/* The Share screens: pick songs (Library) or use a setlist, make the package, save it, offer the share sheet. */
-import {esc, toast, modal, pick, fileName, saveBlob, canShareFile, shareBlob} from './util.js';
-import {state} from './store.js';
+/* The Share screens: pick songs (Library), one song (its menu) or a setlist, make the package, then send it from the share sheet
+   (the zip inside a one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself) or, where nothing can be shared,
+   save the zip. */
+import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';
+import {state, songById} from './store.js';
 import {explainError} from './errors.js';
 import {makePackage, songIdsOf} from './sharepack.js';
+import {wrapPackage} from './sharepdf.js';
 
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 
@@ -13,6 +16,11 @@ export async function shareSongs(){
   if(ids.length) await sharePackage(ids, null, 'Songs');
 }
 
+/* One song, from its menu in the Library. */
+export async function shareSong(id){
+  const s = songById(id); if(s) await sharePackage([id], null, s.title);
+}
+
 /* Setlist: every song it uses once, with its order and breaks. */
 export async function shareSet(set){
   const ids = songIdsOf(set);
@@ -20,21 +28,61 @@ export async function shareSet(set){
   await sharePackage(ids, set, set.name);
 }
 
+/* A share sheet refuses files over 50 MB in Chrome, and canShare() does not say so. The PDF wrapper is a second copy of the zip plus
+   a page, so above this it is not built and the zip is offered instead (an iPad can send it; where Chrome refuses, the toast says
+   to use Save file). An object so a test can lower it. */
+export const limits = {maxZipShare:45 * 1024 * 1024};
+
+/* What to hand the share sheet: the zip inside a PDF, else the zip, else null. PDF first on every device: Chrome's canShare() never
+   looks at the type, so it says yes to a zip that share() then rejects. The wrapper is only built when a small dummy PDF says a
+   PDF can be shared, so a computer that shares nothing spends no memory on it. */
+async function shareable(r, base, set){
+  if(r.blob.size <= limits.maxZipShare && canShareFile(new Blob(['%PDF-1.7'], {type:'application/pdf'}), base + '.pdf')){
+    try{
+      const blob = await wrapPackage(r.blob, {count:r.count, setName:set ? set.name : ''});
+      if(canShareFile(blob, base + '.pdf')) return {blob, name:base + '.pdf'};
+    }catch(e){}                                          // no room for a second copy: the zip itself is tried
+  }
+  return canShareFile(r.blob, base + '.zip') ? {blob:r.blob, name:base + '.zip'} : null;
+}
+
 async function sharePackage(ids, set, label){
-  const name = fileName(label) + ' - ChartShark share.zip';
+  const base = fileName(label) + ' - ChartShark share';
   let stopped = false;
   const m = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
   m.querySelector('[data-x]').onclick = () => { stopped = true; m.remove(); };
-  let r;
-  try{ r = await makePackage(ids, set, {cancelled:() => stopped}); }
-  catch(err){ m.remove(); if(!stopped) toast(explainError(err, 'Could not make the package. Nothing was changed.')); return; }
+  let r, send = null;
+  try{
+    r = await makePackage(ids, set, {cancelled:() => stopped});
+    if(!stopped && !r.cancelled && r.count) send = await shareable(r, base, set);
+  }catch(err){ m.remove(); if(!stopped) toast(explainError(err, 'Could not make the package. Nothing was changed.')); return; }
   if(stopped || r.cancelled) return;
   m.remove();
   if(!r.count){ toast('None of those songs has a PDF to share'); return; }
-  saveBlob(r.blob, name);
   const left = r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '';
+  if(send){ readyDialog(r.count, left, send); return; }
+  const name = base + '.zip';
+  saveBlob(r.blob, name);
   const done = modal(`<h2>Package saved</h2><p>${esc(plural(r.count, 'song'))} ${r.count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${left}
-    <div class="btns">${canShareFile(r.blob, name) ? '<button data-share>Share…</button>' : ''}<button class="pri" data-x>Done</button></div>`);
+    <div class="btns"><button class="pri" data-x>Done</button></div>`);
   done.querySelector('[data-x]').onclick = () => done.remove();
-  const sh = done.querySelector('[data-share]'); if(sh) sh.onclick = () => shareBlob(r.blob, name);
+}
+
+function readyDialog(count, left, {blob, name}){
+  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, without your pen marks.</p>${left}
+    <div class="btns"><button data-x>Cancel</button><button data-save>Save file</button><button class="pri" data-send>Send…</button></div>`);
+  m.querySelector('[data-x]').onclick = () => m.remove();
+  m.querySelector('[data-save]').onclick = () => { saveBlob(blob, name); m.remove(); toast('Saved ' + name); };
+  let sending = false;                                   // share() throws while a share sheet is already open
+  m.querySelector('[data-send]').onclick = () => {
+    if(sending) return;
+    sending = true;
+    let p;                                               // called in the tap itself, with no wait before it: the browser insists
+    try{ p = navigator.share({files:[new File([blob], name, {type:blob.type})], title:name}); }
+    catch(e){ p = Promise.reject(e); }
+    p.then(() => m.remove(), e => {
+      sending = false;
+      if(m.isConnected && (!e || e.name !== 'AbortError')) toast("Couldn't send it from here. Tap Save file, then attach it to a message.");
+    });
+  };
 }

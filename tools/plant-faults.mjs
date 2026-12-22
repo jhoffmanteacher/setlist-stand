@@ -267,6 +267,8 @@ const FAULTS = [
     loop: 'ready c', why: 'the pass keeps drawing pages while a turn into a song that was not ready is still opening it'},
   {id: 'ready-ignores-own-drawing', file: 'js/viewer.js', find: "\n  || [...V.cache.keys()].some(k => !V.cache.settled.has(k));", replace: ';',
     loop: 'ready f', why: 'the pass draws a big scan at the same time as the viewer draws its own pages: peak canvas memory and slower turns'},
+  {id: 'ready-ignores-opening-song', file: 'js/viewer.js', find: "\n  || [...V.prep.values()].some(e => e.opening)", replace: '',
+    loop: 'ready f', why: 'the pass starts a page while the next song is still opening, and the viewer then draws that song at the same time'},
   {id: 'ready-snap-size-confused', file: 'js/viewer.js', find: 'if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};', replace: 'if(cv) return {cv, cw:cv.width, ch:cv.height, crop};',
     loop: 'ready h', why: 'on a retina tablet a kept page is shown twice as wide as it should be (device pixels taken for CSS pixels)'},
   {id: 'filecheck-no-log-line', file: 'sw.js', find: "c.postMessage({ type: 'ss-bad-file', file: key });", replace: 'void c;',

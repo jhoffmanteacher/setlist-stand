@@ -2,7 +2,7 @@
    `share_target`). The service worker keeps what was shared in its INBOX cache and opens ./?shared=1 (sw.js takeShare);
    this file reads that inbox ONCE, empties it, takes `?shared` off the address and hands each thing to the screen that
    already deals with it:
-   - PDFs: Add PDFs (the same duplicate question and saving);
+   - PDFs: Add PDFs (the same duplicate question and saving); a PDF that holds a share package (js/sharepdf.js): Import a share package;
    - a .zip: Import a share package (its own checks; anything else is refused there in one sentence);
    - a text file (.txt, ChordPro) or shared text: the Paste chords box, filled in, the page's title as the song name;
    - only a web address: the Paste chords box with a note, because ChartShark cannot read a web page by itself.
@@ -14,6 +14,7 @@
 import {toast, modal, esc} from './util.js';
 import {addFiles} from './library.js';
 import {importPackage} from './shareimport.js';
+import {packageInPdf} from './sharepdf.js';
 import {openPaste, MAX_TEXT} from './pasteimport.js';
 import {sharedText, isOnlyAddress} from './chordtext.js';
 
@@ -74,7 +75,12 @@ export async function handleShared(got){
   if(got.left) toast(`${got.left} shared ${got.left == 1 ? 'file was' : 'files were'} too many or too big and ${got.left == 1 ? 'was' : 'were'} left out.`);
   const pdfs = got.files.filter(isPdf), zips = got.files.filter(f => !isPdf(f) && isZip(f)), texts = got.files.filter(f => !isPdf(f) && !isZip(f) && isText(f));
   const other = got.files.length - pdfs.length - zips.length - texts.length;
-  if(pdfs.length){ if(await askAdd(pdfs)) await addFiles(pdfs); return; }
+  if(pdfs.length){
+    const plain = [];
+    for(const f of pdfs){ if(await packageInPdf(f)) await importPackage(f); else plain.push(f); }
+    if(plain.length && await askAdd(plain)) await addFiles(plain);
+    return;
+  }
   if(zips.length){ await importPackage(zips[0]); return; }
   if(texts.length){
     const f = texts[0];

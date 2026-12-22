@@ -32,7 +32,7 @@ in Android's Share list.
   so the box opens empty with a note. Select the chords and share them instead.
 - **A PDF** (from Files, Chrome's Downloads, Gmail, or Drive with **Send a copy**): Share → ChartShark names it and
   adds it when you tap Add. A PDF open in Chrome may share only its address: download it first.
-- **A share package** (`... - ChartShark share.zip`) someone sent you: Share → ChartShark opens Import a share package.
+- **A share package** (`... - ChartShark share.pdf` or `.zip`) someone sent you: Share → ChartShark opens Import a share package.
 
 If ChartShark doesn't show up in the Share list, remove it from the Home Screen and install it again. Android adds it
 to the Share list when the app is installed.

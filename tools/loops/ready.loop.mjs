@@ -29,15 +29,20 @@ const spyScript = () => {
     if(!v || v.noEval || typeof v.getDocument !== 'function'){ lib = v; return; }
     const real = v.getDocument;
     lib = Object.create(v, {getDocument: {value: src => {
-      const t = real.call(v, src);
       let doc0 = null, closed = false;
       const closeOnce = () => { if(doc0 && !closed){ closed = true; window.__pdf.open--; } };        // closed through the document or through the loading task: either counts once
-      const p = t.promise.then(doc => {
+      /* a loop can hold one document back: __slow {bytes: the size of its PDF (the first such open), ms: before it is open, render: before each of its pages is done} */
+      const slow = window.__slow, mine = !!slow && src.data && src.data.length === slow.bytes, hold = mine ? slow.ms : 0, late = mine ? slow.render : 0;
+      if(mine) window.__slow = null;
+      const t = real.call(v, src);
+      if(hold) window.__held = true;
+      const p = t.promise.then(async doc => {
+        if(hold){ await new Promise(r => setTimeout(r, hold)); window.__held = false; }
         const S = window.__pdf; doc0 = doc; S.open++; S.opened++; S.max = Math.max(S.max, S.open);
         const d0 = doc.destroy.bind(doc);
         doc.destroy = (...a) => { closeOnce(); return d0(...a); };
         const g0 = doc.getPage.bind(doc);
-        doc.getPage = async n => { const pg = await g0(n); if(!pg.__spy){ const r0 = pg.render.bind(pg); pg.render = (...a) => { window.__pdf.renders++; return r0(...a); }; pg.__spy = true; } return pg; };
+        doc.getPage = async n => { const pg = await g0(n); if(!pg.__spy){ const r0 = pg.render.bind(pg); pg.render = (...a) => { window.__pdf.renders++; const k = r0(...a); return late ? {promise: k.promise.then(() => new Promise(r => setTimeout(r, late))), cancel: () => k.cancel()} : k; }; pg.__spy = true; } return pg; };
         return doc;
       });
       return new Proxy(t, {get(o, k){
@@ -371,15 +376,23 @@ export const loops = [
   async run(ctx){
     const s = await photoSet(ctx, {big: true, songs: 5}), {page} = s;
     try{
-      await fast(page, {idle: 60, kick: 100, gap: 0});
+      /* gap: a rest after every page, so that pages are still left for the tap below once the 2.5 s look is over */
+      await fast(page, {idle: 60, kick: 100, gap: 300});
+      /* the next song is held back twice, so the pass has every chance to start a page both while it is still opening and while the viewer is
+         still drawing its pages */
+      await page.evaluate(async () => {
+        const st = await import('./js/store.js'), id = st.state.songs.find(x => x.title === 'Photo Two').id;
+        window.__slow = {bytes: (await st.get('files', id)).size, ms: 1200, render: 1000};
+      });
       await play(page);
       /* the viewer's own pages (the one showing, the spread ahead, the next song) are drawn first; the pass waits for them */
       const overlap = await page.evaluate(async () => {
         const {V} = await import('./js/viewer.js'), pre = await import('./js/prerender.js');
-        let hit = 0, looks = 0; const end = Date.now() + 2500;
-        while(Date.now() < end){ looks++; const own = [...V.cache.keys()].some(k => !V.cache.settled.has(k)); if(pre.readyState().drawing && own) hit++; await new Promise(r => setTimeout(r, 8)); }
-        return {hit, looks};
+        let hit = 0, looks = 0, held = 0; const end = Date.now() + 2500;
+        while(Date.now() < end){ looks++; if(window.__held) held++; const own = window.__held || [...V.cache.keys()].some(k => !V.cache.settled.has(k)); if(pre.readyState().drawing && own) hit++; await new Promise(r => setTimeout(r, 8)); }
+        return {hit, looks, held};
       });
+      assert(overlap.held > 0, 'test setup: the next song was not being opened during the look');
       assert(overlap.hit === 0, `the pass was drawing a page while the viewer was drawing its own, ${overlap.hit} times in ${overlap.looks} looks`);
       let cancelled = 0;
       for(let attempt = 0; attempt < 4 && !cancelled; attempt++){
@@ -390,6 +403,7 @@ export const loops = [
       }
       assert(cancelled >= 1, 'a tap while a page was being drawn did not cancel it (pdf.js kept drawing a page nobody is waiting for)');
       await page.evaluate(() => document.querySelector('#viewer').classList.remove('hide'));
+      await fast(page, {kick: 100});      // no rest between pages any more
       await kept(page, 10);
       assert((await state(page)).live === 0, 'a canvas is still held after the pass');
       assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
