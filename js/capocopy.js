@@ -2,7 +2,8 @@
    (js/chartscan.js, shared with Reformat: js/pdftext.js reads a typed chart, the title, the song and artist lines and the page feet are
    left out, the heading's Key and Capo become lines; a picture, a scan, is asked about first and read on this tablet since Jonathan
    2026-12-20, so its chords can be wrong and the box says to check them)
-   and opens the Paste chords box on a COPY of it (js/pasteimport.js, `from`): Easiest capo is pressed at once, a capo can be chosen by hand, Add keeps the result as a new song and Cancel throws it away. The song, its stored PDF and
+   and opens the Paste chords box on a COPY of it (js/pasteimport.js, `from`): it opens at the chart's own capo (Easiest capo is not pressed for him, Jonathan
+   2026-12-22), a capo is chosen by hand or with that button, Add keeps the result as a new song and Cancel throws it away. The song, its stored PDF and
    its marks are only read, never written (the PDF is never changed in this app). Text with no chord lines is said plainly.
    One at a time: a second tap while the
    chart is being read, or the box is open, does nothing. */
