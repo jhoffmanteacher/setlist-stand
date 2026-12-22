@@ -219,7 +219,7 @@ const HASHES = {
   'js/syncui.js': '1c4fb25bcefa863cbb51a1f1cb7ae51c87a92bfc267f173769bdc24b5c213abb',
   'js/undo.js': 'c22c353d8418bd341f4c09313e0f011c76465517abf2b931f73a5ba2ceeaf014',
   'js/util.js': '4957b616be3c67bdd21a809eaa96c9dcff1d71c548f2474195008f77e69001f1',
-  'js/viewer.js': '8d6d91586ff34b163399b95db6170e5f6ab014cdc4201fa1b88f4c08cf9c5453',
+  'js/viewer.js': 'ba463c282e3a120c270889fccfe9b322165f68949a903a72182c64629c45aa45',
   'js/zipread.js': '13807393fbe561e0bf016be89633ecc4719193086d7f6907128d32e60178765d',
   'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
   'manifest.webmanifest': '79ec15330b282c216abfa4faef09f4ebf090a49bfbc5272c21220dfca9dd7b82',
