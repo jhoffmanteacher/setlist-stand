@@ -215,6 +215,7 @@ async function runNewVersion(file, id, s){
      a second New version started) in that gap. It closes before any question is asked. */
   const job = busy('New version', 'Reading ' + file.name + '…');
   try{
+    if(await packageInPdf(file)){ toast('That is a share package, not a chart. Use Import a share package. Nothing was changed.'); return; }
     try{ r = await inspect(file); }catch(err){ toast('Could not read ' + file.name); return; }
     if(job.stopped) return;
     await ensureHashes().catch(() => {});

@@ -40,9 +40,11 @@ async function session(ctx){
   const s = await ctx.session();
   await s.context.addInitScript(() => {
     window.__tx = [];
-    const ab = Blob.prototype.arrayBuffer;
+    const ab = Blob.prototype.arrayBuffer, slice = Blob.prototype.slice;
+    /* a piece of a picked File (New version looks at its start for a share package) is not the stored PDF either */
+    Blob.prototype.slice = function(...a){ const b = slice.apply(this, a); if(this instanceof File) b.picked = true; return b; };
     Blob.prototype.arrayBuffer = function(){
-      if(window.__failRead && !(this instanceof File)){ window.__failRead = false; return Promise.reject(new DOMException('The file could not be read (test)', 'NotReadableError')); }
+      if(window.__failRead && !(this instanceof File) && !this.picked){ window.__failRead = false; return Promise.reject(new DOMException('The file could not be read (test)', 'NotReadableError')); }
       if(window.__slowPick && this instanceof File){ const ms = window.__slowPick; return new Promise(r => setTimeout(r, ms)).then(() => ab.call(this)); }
       return ab.call(this);
     };

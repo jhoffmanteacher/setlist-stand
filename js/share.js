@@ -1,5 +1,6 @@
 /* The Share screens: pick songs (Library), one song (its menu) or a setlist, make the package, then send it from the share sheet
-   (the zip, or where only a PDF can be shared, the zip inside a PDF: js/sharepdf.js) or, where nothing can be shared, save it. */
+   (the zip inside a one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself) or, where nothing can be shared,
+   save the zip. */
 import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';
 import {state, songById} from './store.js';
 import {explainError} from './errors.js';
@@ -27,15 +28,22 @@ export async function shareSet(set){
   await sharePackage(ids, set, set.name);
 }
 
-/* What the share sheet will take: the zip, else the zip inside a PDF, else null. The wrapper is only built when a small dummy PDF
-   says a PDF can be shared, so a computer that shares nothing spends no memory on it. */
+/* A share sheet refuses files over 50 MB in Chrome, and canShare() does not say so. The PDF wrapper is a second copy of the zip plus
+   a page, so above this it is not built and the zip is offered instead (an iPad can send it; where Chrome refuses, the toast says
+   to use Save file). An object so a test can lower it. */
+export const limits = {maxZipShare:45 * 1024 * 1024};
+
+/* What to hand the share sheet: the zip inside a PDF, else the zip, else null. PDF first on every device: Chrome's canShare() never
+   looks at the type, so it says yes to a zip that share() then rejects. The wrapper is only built when a small dummy PDF says a
+   PDF can be shared, so a computer that shares nothing spends no memory on it. */
 async function shareable(r, base, set){
-  if(canShareFile(r.blob, base + '.zip')) return {blob:r.blob, name:base + '.zip'};
-  if(!canShareFile(new Blob(['%PDF-1.7'], {type:'application/pdf'}), base + '.pdf')) return null;
-  try{
-    const blob = await wrapPackage(r.blob, {count:r.count, setName:set ? set.name : ''});
-    return canShareFile(blob, base + '.pdf') ? {blob, name:base + '.pdf'} : null;
-  }catch(e){ return null; }                             // no room for a second copy: the zip is saved as before
+  if(r.blob.size <= limits.maxZipShare && canShareFile(new Blob(['%PDF-1.7'], {type:'application/pdf'}), base + '.pdf')){
+    try{
+      const blob = await wrapPackage(r.blob, {count:r.count, setName:set ? set.name : ''});
+      if(canShareFile(blob, base + '.pdf')) return {blob, name:base + '.pdf'};
+    }catch(e){}                                          // no room for a second copy: the zip itself is tried
+  }
+  return canShareFile(r.blob, base + '.zip') ? {blob:r.blob, name:base + '.zip'} : null;
 }
 
 async function sharePackage(ids, set, label){
@@ -74,7 +82,7 @@ function readyDialog(count, left, {blob, name}){
     catch(e){ p = Promise.reject(e); }
     p.then(() => m.remove(), e => {
       sending = false;
-      if(!e || e.name !== 'AbortError') toast("Couldn't send it from here. Tap Save file, then attach it to a message.");
+      if(m.isConnected && (!e || e.name !== 'AbortError')) toast("Couldn't send it from here. Tap Save file, then attach it to a message.");
     });
   };
 }

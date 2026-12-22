@@ -1,4 +1,4 @@
-/* A share package inside a one-page PDF, for a browser that will share a PDF but not a zip (Chrome on Android). The page only says
+/* A share package inside a one-page PDF, which is what js/share.js sends: Chrome on Android will share a PDF but not a zip. The page only says
    what the file is; the package is the SAME zip js/sharepack.js makes, stored raw (no filter) as a standard PDF embedded file whose
    stream dictionary carries /ChartSharkPackage 1, so the receiver can cut it out without reading the whole file.
    packageInPdf() only finds those bytes: everything about them is still checked by readPackage() (js/shareimport.js). */
@@ -37,14 +37,18 @@ export async function wrapPackage(zipBlob, {count, setName = ''}){
   return new Blob([await doc.save({useObjectStreams:false})], {type:'application/pdf'});
 }
 
-/* The package inside a wrapped PDF (a slice of `file`, not read), or null for any other file. The file is from somebody else. */
+/* The package inside a wrapped PDF (a slice of `file`, not read), or null for any other file. The file is from somebody else.
+   A read that FAILS after the mark was seen gives back `file` itself: it says it is a package, so it must never be added as a song
+   (the cover page), and readPackage() refuses it plainly. */
 export async function packageInPdf(file){
+  let marked = false;
   try{
     const text = new TextDecoder('latin1').decode(await file.slice(0, HEAD).arrayBuffer());      // one character for each byte
     const pdf = text.indexOf('%PDF-');
     if(text.startsWith('PK') || pdf < 0 || pdf > 1024) return null;      // a zip can hold a stored PDF near its start
     const mark = /\/ChartSharkPackage 1(?![\d.])/.exec(text);
     if(!mark) return null;
+    marked = true;
     const open = text.lastIndexOf('<<', mark.index), close = text.indexOf('>>', mark.index);
     if(open < 0 || close < 0 || close - open > 500) return null;
     const dict = text.slice(open, close + 2);
@@ -57,5 +61,5 @@ export async function packageInPdf(file){
     if(sig[0] !== 0x50 || sig[1] !== 0x4b || sig[2] !== 3 || sig[3] !== 4) return null;
     if(!/^\s{0,2}endstream/.test(await file.slice(end, end + 12).text())) return null;
     return file.slice(start, end, 'application/zip');
-  }catch(e){ return null; }
+  }catch(e){ return marked ? file : null; }
 }

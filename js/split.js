@@ -9,6 +9,7 @@ import {joinColls} from './collections.js';
 import {readBookmarks, draftRows, sortRows, newRow, endOf, clampPage} from './songlist.js';
 import {makeSongPdf, usesLayerRules, budgetFor} from './songpdf.js';
 import {clearUndo} from './undo.js';
+import {packageInPdf} from './sharepdf.js';
 
 const THUMB_PX = 320, THUMB_Q = .72;      // page pictures: width in pixels, JPEG quality (about 20 KB each)
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
@@ -21,6 +22,7 @@ function notice(title, text){
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 const WHY = {
+  package:'That is a share package, not a chart. Use Import a share package. Nothing was changed.',
   password:"This PDF needs a password to open, so it can't be cut into songs.",
   protected:"This PDF is protected (whoever made it set restrictions), so it can't be cut into songs. You can still add the whole book with Add PDFs.",
   cut:"This PDF opens, but it is built in a way that can't be cut into songs here. You can still add the whole book with Add PDFs.",
@@ -49,6 +51,7 @@ async function samePages(doc, lib, job){
 }
 /* {doc (pdf.js, for the pictures and bookmarks), lib (pdf-lib, for cutting), n, rows}, or {why}, or null when stopped. */
 async function openBook(file, job){
+  if(await packageInPdf(file)) return {why:'package'};          // its one page is a cover, not a song
   const buf = await file.arrayBuffer();
   if(job.stopped) return null;
   let doc, lib;

@@ -1,13 +1,17 @@
 /*
  * Sharing to another ChartShark user in fewer steps (js/share.js, js/sharepdf.js). Android's Chrome shares a PDF but not a zip, so the
  * package goes inside a one-page PDF. The share sheet is the one thing stubbed (headless browsers have none): navigator.canShare
- * accepts only PDFs ('pdf', Android) or everything ('all', iPad) and navigator.share keeps the File it was given.
+ * says yes to any file, as Chrome's does (it never looks at the type); navigator.share keeps the File it was given, and on Android
+ * ('pdf') rejects one that is not a PDF or is over 50 MB, while the iPad ('all') takes anything.
  *
  * share 7   song menu -> Share -> Send: the PDF is one page, and a fresh library that imports it gets the same song, crop and bytes, no marks
  * share 8   a setlist sent that way and picked with Add PDFs keeps its order and breaks, and the cover page never becomes a song
  * share 9   the same PDF shared TO ChartShark asks the package question, and an ordinary PDF beside it is still asked about after
- * share 10  the dialog: the zip on an iPad, no download on its own, a closed sheet, a failed send, Save file, double taps, no share sheet
- * share 11  hostile wrappers are refused or treated as an ordinary PDF, and change nothing
+ * share 10  the dialog: the PDF on Android and iPad, no download on its own, a closed sheet, a failed send (quiet once the dialog
+ *           is closed), Save file, double taps, no share sheet
+ * share 11  hostile wrappers are refused or treated as an ordinary PDF, and change nothing; a read that fails after the mark
+ * share 12  a package over the limit is offered as the zip and the wrapper is never built
+ * share 13  New version and Split a songbook refuse a package PDF and change nothing
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,9 +23,12 @@ import {songAct} from './songrow.mjs';
 const STUB = mode => {
   window.__shared = []; window.__share = 'ok';
   const def = (k, v) => Object.defineProperty(navigator, k, {value: v, configurable: true});
-  def('canShare', d => { const f = d && d.files && d.files[0]; return !!f && (mode === 'all' || f.type === 'application/pdf'); });
+  def('canShare', d => !!(d && d.files && d.files[0]));
   def('share', d => {
-    window.__shared.push(d.files[0]);
+    const f = d.files[0];
+    window.__shared.push(f);
+    if(mode === 'pdf' && (f.type !== 'application/pdf' || !/\.pdf$/i.test(f.name) || f.size > 50 * 1024 * 1024)) return Promise.reject(new DOMException('refused', 'NotAllowedError'));
+    if(window.__share === 'later') return new Promise((ok, no) => { window.__reject = () => no(new DOMException('late', 'NotAllowedError')); });
     if(window.__share === 'abort') return Promise.reject(new DOMException('closed', 'AbortError'));
     if(window.__share === 'fail') return Promise.reject(new DOMException('too big', 'NotAllowedError'));
     if(window.__share === 'hang') return new Promise(() => {});
@@ -175,7 +182,7 @@ async function loopDialog(ctx){
   const save = async (page, button) => { const [dl] = await Promise.all([page.waitForEvent('download'), button.click()]); const f = path.join(TMP, `${Date.now()}-${dl.suggestedFilename()}`); await dl.saveAs(f); return {name: dl.suggestedFilename(), bytes: fs.readFileSync(f)}; };
   for(const mode of ['all', 'pdf']){
     await fromLibrary(ctx, mode, async ({page}, {songs}) => {
-      const got = downloads(page), one = songs.find(x => x.song === 'Fixture Alpha'), ext = mode === 'all' ? '.zip' : '.pdf';
+      const got = downloads(page), one = songs.find(x => x.song === 'Fixture Alpha');
       await songAct(page, 'share', one.id);
       const d = await ready(page);
       await sleep(400);
@@ -193,8 +200,7 @@ async function loopDialog(ctx){
       await d.locator('[data-send]').click(); await d.locator('[data-send]').click(); await sleep(200);
       assert(await page.evaluate(() => window.__shared.length) === 1, mode + ': two share calls from two taps');
       const sent = await sentFile(page);
-      assert(sent.name.endsWith(ext) && sent.mimeType === (mode === 'all' ? 'application/zip' : 'application/pdf'), `${mode}: sent ${sent.name} ${sent.mimeType}`);
-      if(mode === 'all') assert((await JSZip.loadAsync(sent.buffer)).file('share.json'), 'the zip is not a package');
+      assert(sent.name.endsWith('.pdf') && sent.mimeType === 'application/pdf', `${mode}: sent ${sent.name} ${sent.mimeType}`);
       const file = await save(page, d.locator('[data-save]'));
       assert(file.name === sent.name && file.bytes.equals(sent.buffer), mode + ': Save file saved something else: ' + file.name);
       await noModal(page);
@@ -203,6 +209,14 @@ async function loopDialog(ctx){
       await songAct(page, 'share', one.id);
       await (await ready(page)).locator('[data-x]').click(); await noModal(page);
       assert(got.length === 1 && await page.evaluate(() => window.__shared.length) === 0, mode + ': Cancel sent or saved');
+      /* a send that fails after the dialog was closed says nothing */
+      await page.evaluate(() => { window.__share = 'later'; });
+      await songAct(page, 'share', one.id);
+      const late = await ready(page);
+      await late.locator('[data-send]').click(); await late.locator('[data-x]').click(); await noModal(page);
+      await page.evaluate(() => { document.querySelector('#toast').textContent = ''; window.__reject(); });
+      await sleep(300);
+      assert(!(await page.locator('#toast').textContent()), mode + ': a toast after the dialog was closed');
     });
   }
   /* no share sheet: saved at once, as before */
@@ -276,14 +290,73 @@ async function loopHostile(ctx){
     await page.setInputFiles('#file', {name: 'Plain One.pdf', mimeType: 'application/pdf', buffer: CASES[1][1]});
     await until(async () => (await songsOf(page)).length === 1, 'a broken wrapper was not added as an ordinary PDF');
     assert((await songsOf(page))[0].hash === sha256(CASES[1][1]), 'its bytes changed');
+    /* a read that fails after the mark was seen: still a package (the file itself), so the cover page is never added */
+    const after = normalise(await snapshot(page));
+    await page.evaluate(() => {
+      window.__read = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = function(){ return this.size === 4 ? Promise.reject(new DOMException('gone', 'NotReadableError')) : window.__read.call(this); };
+    });
+    assert(await found(good) === good.length, 'a failed read after the mark did not give back the file');
+    await page.setInputFiles('#file', {name: 'x.pdf', mimeType: 'application/pdf', buffer: good});
+    await dialog(page, "Can't import that package").waitFor({timeout: 30000});
+    await page.click('.modal [data-x]'); await noModal(page);
+    await page.evaluate(() => { Blob.prototype.arrayBuffer = window.__read; });
+    assert(!diff(after, normalise(await snapshot(page))).length, 'a failed read added the cover page');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
+}
+
+/* ---------- share 12: over the limit ---------- */
+async function loopBig(ctx){
+  for(const mode of ['all', 'pdf']){
+    await fromLibrary(ctx, mode, async ({page}, {songs}) => {
+      const one = songs.find(x => x.song === 'Fixture Alpha');
+      await page.evaluate(async () => {
+        (await import('./js/share.js')).limits.maxZipShare = 100;
+        window.__built = 0;
+        const make = PDFLib.PDFDocument.create.bind(PDFLib.PDFDocument);
+        PDFLib.PDFDocument.create = (...a) => { window.__built++; return make(...a); };
+      });
+      await songAct(page, 'share', one.id);
+      const d = await ready(page);
+      await d.locator('[data-send]').click();
+      if(mode === 'all') await noModal(page);
+      else await page.waitForFunction(() => /Tap Save file/.test(document.querySelector('#toast').textContent), null, {timeout: 5000});
+      const sent = await sentFile(page);
+      assert(sent.name.endsWith('.zip') && sent.mimeType === 'application/zip', `${mode}: sent ${sent.name} ${sent.mimeType}`);
+      assert((await JSZip.loadAsync(sent.buffer)).file('share.json'), 'the zip is not a package');
+      assert(await page.evaluate(() => window.__built) === 0, mode + ': the wrapper was built over the limit');
+      return {};
+    });
+  }
+}
+
+/* ---------- share 13: New version and Split ---------- */
+async function loopNotAChart(ctx){
+  const a = await sendSet(ctx);
+  await fromLibrary(ctx, 'pdf', async ({page}, {songs}) => {
+    const one = songs.find(x => x.song === 'Fixture Alpha'), before = normalise(await snapshot(page));
+    const says = () => page.waitForFunction(() => /share package, not a chart\. Use Import a share package\. Nothing was changed\./.test(document.querySelector('#toast').textContent), null, {timeout: 10000});
+    await songAct(page, 'newversion', one.id);
+    await page.setInputFiles('#newVersionFile', a.sent);
+    await says(); await noModal(page);
+    assert(!diff(before, normalise(await snapshot(page))).length, 'New version changed the library');
+    await page.setInputFiles('#splitFile', a.sent);
+    const d = dialog(page, "Can't split this PDF"); await d.waitFor({timeout: 30000});
+    assert(/share package, not a chart\. Use Import a share package/.test(await d.textContent()), await d.textContent());
+    await page.click('.modal [data-x]'); await noModal(page);
+    assert(await page.locator('#splitter').isHidden(), 'the splitter opened');
+    assert(!diff(before, normalise(await snapshot(page))).length, 'Split changed the library');
+    return {};
+  });
 }
 
 export const loops = [
   {name: 'share 7: song menu Share sends a one-page PDF; another library imports it with the same details, crop and bytes and no marks', run: loopSong},
   {name: 'share 8: a setlist package inside a PDF picked with Add PDFs keeps its order and breaks, and the cover page is never a song', run: loopAddFiles},
   {name: 'share 9: a package PDF shared to ChartShark asks the package question, then asks about the ordinary PDF beside it', run: loopShareTarget},
-  {name: 'share 10: Ready to send: the zip or the PDF, no download on its own, closed sheet, failed send, Save file, one sheet, and no share sheet as before', run: loopDialog},
-  {name: 'share 11: a broken or hostile wrapper PDF is refused or treated as an ordinary PDF and changes nothing', run: loopHostile},
+  {name: 'share 10: Ready to send: the PDF on Android and iPad, no download on its own, closed sheet, failed send (quiet once closed), Save file, one sheet, and no share sheet as before', run: loopDialog},
+  {name: 'share 11: a broken or hostile wrapper PDF is refused or treated as an ordinary PDF and changes nothing; a failed read after the mark adds no song', run: loopHostile},
+  {name: 'share 12: a package over the share limit is offered as the zip and the PDF wrapper is never built', run: loopBig},
+  {name: 'share 13: New version and Split a songbook refuse a package PDF and change nothing', run: loopNotAChart},
 ];

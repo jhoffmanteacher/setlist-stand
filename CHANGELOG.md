@@ -2,10 +2,10 @@
 
 ## 2026-12-22: Sending charts is easier
 - **Share is now in each song's ⋯ menu**, so you can send one song without ticking a list.
-- **Android can send straight from ChartShark.** After Share, tap **Send…** and pick Gmail, Messages, Drive or another app. Before, the file was only saved to Downloads. An iPad has the same Send… button.
-- **On Android the file is a PDF.** Chrome won't send the .zip kind. The other person brings it in with Import, then Import a share package. Add PDFs works too, and so does Share to ChartShark on Android.
-- **Save file** keeps a copy on the tablet instead. A computer that can't send still saves the file, as before.
-- The other person needs this version of ChartShark to open the PDF kind. A very big setlist may be too big to send this way: use Save file.
+- **Send straight from ChartShark.** After Share, tap **Send…** and pick Gmail, Messages, Drive or another app. This is meant to work on Android too, where Chrome refuses to send the old .zip kind of file.
+- **The file is now a PDF** with your charts packed inside. The other person brings it in with Import, then Import a share package. Add PDFs works too, and so does Share to ChartShark on Android. Old .zip packages still import.
+- **Save file** keeps a copy on the tablet instead. A computer that can't send still saves the .zip, as before.
+- The other person needs this version of ChartShark to open the PDF kind. A setlist over about 45 MB still goes as a .zip, which Android won't send: use Save file there.
 
 ## 2026-12-22: Foot pedal
 - **Turn pages with a Bluetooth foot pedal.** Pair it in the tablet's Bluetooth settings, open a song and press. Arrow keys, Page Up / Page Down and Enter all work.
