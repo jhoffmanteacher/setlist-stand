@@ -7,7 +7,7 @@
      are saved here, as an archived copy or into the copy this tablet already has of it (`copyOf`). Drive's erase markers are never
      applied to that copy (one can be New version clearing the page). What cannot be saved first is not overwritten: the song
      waits. Only when nothing would be lost is (song id, that chart) put in ctx.mayReplace, which sendPdf() requires: with the
-     song that keeps the chart here (`keeper`, which must be on Drive before the chart is replaced), and `bin` for a file that
+     song that keeps the chart here (`keeper`, whose PDF and record must be on Drive before the chart is replaced), and `bin` for a file that
      holds no chart (damaged, or gone): that one goes to the Drive bin and is never written over.
    - savePage() (asked by js/syncmarks.js): the same for one page of marks drawn on an old chart, before its file goes to the bin. */
 import {all, get, putAll, upgradeInk, newSong, sha256, syncPending, ID_RE, MAX_U} from './store.js';
@@ -132,6 +132,13 @@ async function saveMarks(ctx, holder, unseen){
   }
   return ops.map(o => o.key);
 }
+/* Whether Drive has chart `h` under another song (its PDF, and a record that is no deletion marker) of which this tablet has nothing,
+   not even a marker: that can be the old chart's copy, not come down yet. A deleted copy's record is a marker (its PDF goes to the
+   bin), and a PDF with no record is a stray: neither is waited for. */
+async function notDownYet(ctx, song, h){
+  const here = new Set((await all('songs')).map(x => x.id));
+  return [...ctx.lib.pdfs].some(([id, pf]) => { const r = ctx.lib.records.song.get(id); return pf.h === h && id !== song.id && !here.has(id) && !!r && !r.d; });
+}
 /* Page `page` of `song` on Drive (`R`, as listed) was drawn on another chart and this run may put it in the bin: its marks this tablet
    never dealt with go on the song's archived copy of that chart first. {copy: that copy's id}: nothing would be lost once the copy's
    page is in Drive ({copy:null} when this tablet has no such copy: the bin keeps the file, or the file is not a page of marks). null:
@@ -145,8 +152,8 @@ export async function savePage(ctx, song, page, R){
   const done = {copy:holder ? holder.id : null};
   if(!list.length) return done;
   if(!holder){
-    if(!(await holderOf(ctx, song, R.h, () => true))) return done;
-    syncPending(); return null;                     // the copy is one the person is being asked about: not before they answer
+    if(!(await holderOf(ctx, song, R.h, () => true)) && !(await notDownYet(ctx, song, R.h))) return done;
+    syncPending(); return null;                     // the copy is one the person is being asked about (not before they answer), or is still to come down
   }
   const keys = await saveMarks(ctx, holder, new Map([[page, list]]));
   if(!keys){ skipPage(ctx, song, page, 'marks drawn on its old chart could not be saved yet', true); return null; }

@@ -3,7 +3,7 @@
    archived copy: keepOldChart), carries out the person's answers about deletions made elsewhere (deleteHere, keep), puts back
    PDFs missing in Drive (repairPdfs) and moves the PDFs of deleted songs to the Drive bin (sweepPdfs; nothing is deleted for good).
    A chart in Drive is replaced only once js/synckeep.js has saved what this tablet lacks of it (ctx.mayReplace) and the song that keeps
-   it is on Drive; a file that holds no chart goes to the Drive bin instead. A song that comes down brings its
+   it is on Drive, PDF and record; a file that holds no chart goes to the Drive bin instead. A song that comes down brings its
    pages of marks in the same write (js/syncmarks.js reads and merges them). Everything a run shares (the report, the listings, the
    counters, what was written and sent) is in the run's `ctx` (see js/sync.js). */
 import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending} from './store.js';
@@ -34,6 +34,12 @@ export const replacedVersion = v => {
 };
 
 /* ---------- up: this tablet's version goes to Drive ---------- */
+/* Whether song `id` is on Drive with chart `h`: its PDF (put there by this run, or listed so) and its record (sent live by this run, or
+   listed and no deletion marker). */
+function onDrive(ctx, id, h){
+  const r = ctx.lib.records.song.get(id);
+  return (ctx.pdfOn.get(id) === h || (ctx.lib.pdfs.get(id) || {}).h === h) && (ctx.sent.get(id) === 'live' || (!!r && !r.d));
+}
 /* A song's PDF is on Drive before the record that names it. false: the song is skipped. ctx.pdfOn: the songs whose chart is on Drive now. */
 async function sendPdf(ctx, rec){
   const {lib, layout, signal, skip} = ctx;
@@ -41,9 +47,10 @@ async function sendPdf(ctx, rec){
   if(!HEX64.test(h)){ skip('song', rec, 'its PDF has no checksum on this tablet'); return false; }
   if(rp && rp.h === h){ if(rp.name !== want) await patchFile(rp.fileId, {name:want}, {signal}); ctx.pdfOn.set(rec.id, h); return true; }
   /* Another chart is there. It is replaced only when js/synckeep.js found that nothing of it would be lost, and the song that keeps
-     it here has it on Drive too (put there by this run, or listed so): an upload of that one which did not go leaves this one waiting. */
+     it here is on Drive too, PDF and record (a tablet that only has Drive must be able to get it): an upload of that one which did not
+     go, either half, leaves this one waiting. */
   const may = rp && ctx.mayReplace.get(rec.id + ':' + rp.h);
-  if(rp && (!may || (may.keeper && ctx.pdfOn.get(may.keeper) !== rp.h && (lib.pdfs.get(may.keeper) || {}).h !== rp.h))){ skip('song', rec, WAITS); syncPending(); return false; }
+  if(rp && (!may || (may.keeper && !onDrive(ctx, may.keeper, rp.h)))){ skip('song', rec, WAITS); syncPending(); return false; }
   const blob = await get('files', rec.id);
   if(!blob){ skip('song', rec, 'its PDF is missing on this tablet'); return false; }
   if(await sha256(blob) !== h){ skip('song', rec, 'its PDF on this tablet does not match its details'); return false; }
