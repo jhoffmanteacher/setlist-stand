@@ -20,7 +20,7 @@ export function menuBox({title, items, opener, run, side = false}){
       /* a tap on the dark area: press and release both outside the panel, so a scroll that ends out there closes nothing */
       let outside = false;
       m.addEventListener('pointerdown', e => { outside = e.target === m; });
-      m.addEventListener('click', e => { if(e.target === m && outside) m.querySelector('[data-x]').click(); });
+      m.addEventListener('click', e => { if(e.target === m && outside) m.querySelector('[data-x]').onclick(); });      // onclick(), not click(): the close must happen inside the person's own tap, so the second tap of a double tap is kept off the page (armGuard in js/util.js)
     }
     m.querySelector('[data-x]').onclick = () => { m.remove(); if(opener && opener.isConnected) opener.focus(); res(null); };
     for(const b of m.querySelectorAll('[data-item]')) b.onclick = () => {

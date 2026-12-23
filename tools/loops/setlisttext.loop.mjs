@@ -1,5 +1,5 @@
 /*
- * Text setlist loops: Setlists -> Import from a file (text files and setlist PDFs).
+ * Text setlist loops: Menu -> Import -> Setlist from a file (text files and setlist PDFs).
  *
  * What is closed here: text files are written in Node, each with a setlist written down BY HAND beside it (song titles
  * and break names, in order: an independent expectation, not computed by the app's matcher). They go in through the real
