@@ -31,7 +31,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, diff, sha256, PDFDocument, backupNow, restoreZip, idbAll, normalise, snapshot, openSetMenu} from './harness.mjs';
+import {FIX, assert, sleep, diff, sha256, PDFDocument, backupNow, restoreZip, idbAll, normalise, snapshot, openSetMenu, openAppMenu} from './harness.mjs';
 import {buildLibrary, NOTE} from './share-lib.mjs';
 import {openTablet, makeFromBackup, syncTap, tapSync, finishSync, libraryOf, readDrive, reportCounts, clockOf, setClock, takeWrites, halfSongs} from './sync-two.mjs';
 import {marksCounts} from './sync-ink-kit.mjs';
@@ -124,7 +124,7 @@ async function renameSetUi(t, setId, name){
 async function renameCollUi(t, cid, name){
   const {page} = t;
   await page.click('#tLib');
-  await page.click('[data-collmanage]');
+  await openAppMenu(page, 'colls');
   await page.click(`.collmgr [data-mren="${cid}"]`);
   await page.locator('.collname input').fill(name);
   await page.click('.collname [data-ok]');

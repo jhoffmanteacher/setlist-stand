@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, assert, sleep, sha256, snapshot, diff, restoreZip, JSZip, WEBKIT} from './harness.mjs';
+import {FIX, TMP, assert, sleep, sha256, snapshot, diff, restoreZip, JSZip, WEBKIT, openAppMenu, openImport, menuSettled} from './harness.mjs';
 import {openTablet, syncTap, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
 import {openOn, closeViewer, uiLine, pageOf, entriesOf, PEN} from './sync-ink-kit.mjs';
 
@@ -120,6 +120,7 @@ async function dialogScreen(page, rec, def){
   const tag = def.name;
   try{
     await def.open(page);
+    await menuSettled(page);
     await sleep(150);
     let g = await dialogGeo(page);
     if(!rec.ok(`${tag}: a dialog opened`, !!g, 'no .modal on the screen')) return;
@@ -180,17 +181,19 @@ const SCREENS = [
     last: 'fieldset.checks input[type=checkbox]', lastOk: async (p, was) => (await topModal(p).locator('fieldset.checks input').last().isChecked()) !== was, lastWhy: 'the last collection box did not change'},
   {name: 'Add to setlist', open: async p => { await toLib(p); await p.locator('#libList [data-songmenu="ph-long"]').tap(); await p.locator('[data-item="addset"]').tap(); await p.locator('.modal.addtoset').waitFor(); },
     last: '[data-addset]', lastAct: 'none', lastOk: async () => true},
-  {name: 'Import menu', open: async p => { await toLib(p); await p.locator('[data-importmenu]').tap(); await p.locator('.modal.menubox').waitFor(); },
-    last: '[data-item="paste"]', lastOk: async p => !!(await p.locator('.modal.pastebox').count()), lastWhy: 'Paste chords did not open'},
-  {name: 'Paste chords', open: async p => { await toLib(p); await menuItem(p, '[data-importmenu]', 'paste', '.modal.pastebox'); },
-    last: '[data-size]', lastAct: 'none', lastOk: async () => true},
-  {name: 'From a website or another app', open: async p => { await toLib(p); await menuItem(p, '[data-importmenu]', 'web', '.modal.importhelp'); },
-    last: 'details.howto summary', lastAct: 'none', lastOk: async () => true},
-  {name: 'Share songs', open: async p => { await toLib(p); await p.locator('#view [data-sharelib]').tap(); await p.locator('.modal .pick').waitFor(); },
-    last: '.pick label', lastOk: async p => (await topModal(p).locator('.pick input').last().isChecked()), lastWhy: 'the last song did not get ticked'},
-  {name: 'Back up / Sync menu', open: async p => { await toLib(p); await p.locator('[data-backupmenu]').tap(); await p.locator('.modal.menubox').waitFor(); },
+  {name: 'the menu', open: async p => { await toLib(p); await openAppMenu(p, null, {tap: true}); },
+    last: '[data-item="pedal"]', lastOk: async p => !!(await p.locator('.modal.pedalbox').count()), lastWhy: 'Foot pedal did not open'},
+  {name: 'the menu from Setlists', open: async p => { await toSets(p); await openAppMenu(p, null, {tap: true}); },
     last: '[data-item="drive"]', lastOk: async p => !!(await p.locator('.modal.drivebox').count()), lastWhy: 'Google Drive settings did not open'},
-  {name: 'Google Drive box', open: async p => { await toLib(p); await menuItem(p, '[data-backupmenu]', 'drive', '.modal.drivebox'); },
+  {name: 'Import menu', open: async p => { await toLib(p); await openAppMenu(p, 'import', {tap: true}); await p.locator('.modal.menubox:not(.side)').waitFor(); },
+    last: '[data-item="paste"]', lastOk: async p => !!(await p.locator('.modal.pastebox').count()), lastWhy: 'Paste chords did not open'},
+  {name: 'Paste chords', open: async p => { await toLib(p); await openImport(p, 'paste', {tap: true}); await p.locator('.modal.pastebox').waitFor(); },
+    last: '[data-size]', lastAct: 'none', lastOk: async () => true},
+  {name: 'From a website or another app', open: async p => { await toLib(p); await openImport(p, 'web', {tap: true}); await p.locator('.modal.importhelp').waitFor(); },
+    last: 'details.howto summary', lastAct: 'none', lastOk: async () => true},
+  {name: 'Share songs', open: async p => { await toLib(p); await openAppMenu(p, 'share', {tap: true}); await p.locator('.modal .pick').waitFor(); },
+    last: '.pick label', lastOk: async p => (await topModal(p).locator('.pick input').last().isChecked()), lastWhy: 'the last song did not get ticked'},
+  {name: 'Google Drive box', open: async p => { await toLib(p); await openAppMenu(p, 'drive', {tap: true}); await p.locator('.modal.drivebox').waitFor(); },
     last: '#driveCtl button, #driveCtl p', lastAct: 'none', lastOk: async () => true},
   {name: 'Restore this backup? question', open: async p => { await toLib(p); await p.setInputFiles('#restoreFile', await backupFile()); await p.locator('.modal.restoreask').waitFor({timeout: 120000}); },
     last: null},
@@ -210,13 +213,13 @@ const SCREENS = [
     last: '.pick label', lastOk: async p => /Add 1/.test(await topModal(p).locator('.btns .pri').innerText()), lastWhy: 'the last song did not get number 1 (the button does not read "Add 1")'},
   {name: 'Download PDF', open: async p => { await openSet(p, 'phs1'); await menuItem(p, '[data-setmenu]', 'print'); await p.locator('#pInk').waitFor(); },
     last: '#pInk', lastOk: async p => !(await p.locator('#pInk').isChecked()), lastWhy: 'the annotations box did not untick'},
-  {name: 'Collections manager', open: async p => { await toLib(p); await p.locator('[data-collmanage]').tap(); await p.locator('.modal .mgr .mrow').first().waitFor(); },
+  {name: 'Collections manager', open: async p => { await toLib(p); await openAppMenu(p, 'colls', {tap: true}); await p.locator('.modal .mgr .mrow').first().waitFor(); },
     last: '.mrow [data-mdel]', lastOk: async p => /Tap again to delete/.test(await topModal(p).locator('.mrow [data-mdel]').last().innerText()), lastWhy: 'Delete did not ask for its second tap'},
-  {name: 'New collection name', open: async p => { await toLib(p); await p.locator('[data-collmanage]').tap(); await p.locator('[data-newcoll]').tap(); await p.locator('.modal input[type=text]').waitFor(); },
+  {name: 'New collection name', open: async p => { await toLib(p); await openAppMenu(p, 'colls', {tap: true}); await p.locator('[data-newcoll]').tap(); await p.locator('.modal input[type=text]').waitFor(); },
     last: 'input[type=text]', lastAct: 'fill', fill: 'A new band', lastOk: async p => (await topModal(p).locator('input[type=text]').inputValue()) === 'A new band', lastWhy: 'the name did not take'},
   {name: 'text import review', open: async p => {
       await toSets(p);
-      const [fc] = await Promise.all([p.waitForEvent('filechooser', {timeout: 5000}), p.locator('[data-importtext]').tap()]);
+      const [fc] = await Promise.all([p.waitForEvent('filechooser', {timeout: 5000}), openImport(p, 'setlist', {tap: true})]);
       await fc.setFiles({name: 'Phone import.txt', mimeType: 'text/plain', buffer: textFile()});
       await p.locator('.modal.textimport').waitFor({timeout: 10000}); },
     last: 'ol.tlines li', lastOk: async () => true},
@@ -307,8 +310,8 @@ async function runSize(ctx, [W, H], out){
     }
     const rm = await page.evaluate(() => [...document.querySelectorAll('#libList .rowmore')].every(b => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
     rec.ok('Library: every row\'s ⋯ button is inside the screen', rm, 'a ⋯ button is off the screen');
-    const bars = await page.evaluate(() => [...document.querySelectorAll('.top h1, .tabs button, #q, [data-add], [data-importmenu], [data-sharelib], [data-backupmenu], .nudge button')].filter(e => e.getBoundingClientRect().width).every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
-    rec.ok('Library: the header, search, menu buttons and reminder buttons are inside the screen', bars, 'one of them is off the screen');
+    const bars = await page.evaluate(() => [...document.querySelectorAll('#menuBtn, .top h1, .tabs button, #q, [data-add], .nudge button')].filter(e => e.getBoundingClientRect().width).every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.left >= -0.5; }));
+    rec.ok('Library: the header, search, the menu button and reminder buttons are inside the screen', bars, 'one of them is off the screen');
     const minLetter = {v: 99};
     info.strip = await stripChecks(page, rec, minLetter);
     info.minLetter = minLetter.v === 99 ? null : Math.round(minLetter.v * 10) / 10;
@@ -392,6 +395,13 @@ const safeArea = {
         const seen = await page.evaluate(() => { const e = document.createElement('div'); e.style.cssText = 'position:fixed;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left)'; document.body.append(e); const c = getComputedStyle(e); const r = [c.paddingTop, c.paddingLeft]; e.remove(); return r; });
         const tag = `${W}x${H} (${what})`;
         if(!rec.ok(`${tag}: the browser applies the insets`, seen[0] === i.top + 'px' && seen[1] === i.left + 'px', `env() reads ${seen.join(', ')}, wanted top ${i.top} left ${i.left}`)) continue;
+        await openAppMenu(page, null, {tap: true});
+        const parts = await page.evaluate(() => { const m = document.querySelector('.modal.side'), box = m.querySelector('.box'); box.scrollTop = 0;
+          const r = e => { const b = e.getBoundingClientRect(); return {l: b.left, t: b.top, r: b.right, b: b.bottom}; };
+          return {title: r(m.querySelector('h2')), titleText: (() => { const g = document.createRange(); g.selectNodeContents(m.querySelector('h2')); return r(g); })(), item: r(m.querySelector('[data-item]')), close: r(m.querySelector('[data-x]'))}; });
+        rec.ok(`${tag}: the menu's title, first item and Close are inside the safe area`, parts.titleText.t >= i.top - 0.5 && parts.titleText.l >= i.left - 0.5 && parts.item.l >= i.left - 0.5 && parts.close.l >= i.left - 0.5 && parts.close.b <= H - i.bottom + 0.5,
+          `title ${fmt(parts.titleText)}, item ${fmt(parts.item)}, Close ${fmt(parts.close)}`);
+        await closeAll(page);
         for(const def of safeScreens){
           try{
             await def.open(page); await sleep(200);

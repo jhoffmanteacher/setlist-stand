@@ -5,22 +5,19 @@ import {songMatches, cutName} from './names.js';
 import {stripHtml, fitStrip, STRIP_MIN} from './azstrip.js';
 import {explainError, getProblems, showProblemLog} from './errors.js';
 import {openViewer} from './viewer.js';
-import {shareSongs, shareSong} from './share.js';
+import {shareSong} from './share.js';
 import {importPackage} from './shareimport.js';
 import {packageInPdf} from './sharepdf.js';
 import {menuBox} from './menubox.js';
-import {openPaste} from './pasteimport.js';
-import {openImportHelp} from './importhelp.js';
 import {newVersionOps} from './newversion.js';
 import {deleteOps} from './deleteops.js';
-import {renderDrive, driveSetUp, syncNow, openDriveBox} from './syncui.js';
-import {backupNow} from './backup.js';
+import {renderDrive} from './syncui.js';
 import {copySong} from './copysong.js';
 import {tryCapo} from './capocopy.js';
 import {reformatSong} from './reformat.js';
 import {renderNudge} from './nudge.js';
 import {commit, once} from './saving.js';
-import {showPicked, pickerHtml, collBtnHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
+import {showPicked, pickerHtml, shownColl, joinColls, inShown, collOptions, applyTicks} from './collections.js';
 import {askDelete, addToSetlist} from './songsets.js';
 import {tonightHtml} from './gigui.js';
 import {readyLineHtml} from './readycheck.js';
@@ -30,31 +27,8 @@ import {SORTS, libSort, setLibSort, songOrder, addedLabel} from './libsort.js';
 let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
 
-/* One button for each menu, inside the search row (Jonathan, 2026-12-21: the controls took half the screen before the first song). A wide
-   window draws them in the row beside Add PDFs (css: #libMenus is display:contents there); a phone puts them on a line of their own.
-   A new menu is one more button here and one more case in onClick(). */
-function menusRowHtml(){
-  return '<div id="libMenus"><button data-importmenu>Import</button><button data-sharelib aria-label="Share songs">Share</button><button data-backupmenu>Back up / Sync</button></div>';
-}
-/* Import (Jonathan, 2026-11-28: every way in, in one menu). Share songs is its own button beside it. */
-const IMPORT_ITEMS = [
-  {id: 'files', label: 'PDFs from Files', hint: 'Pick PDF charts on this tablet (the same as Add PDFs)'},
-  {id: 'paste', label: 'Paste chords', hint: 'Make a clean chart from chords copied off a web page'},
-  {id: 'web', label: 'From a website or another app', hint: 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'},
-  {id: 'split', label: 'Split a songbook', hint: 'Cut one big PDF into separate songs'},
-  {id: 'import', label: 'Import a share package', hint: 'Add songs from a file someone sent you'},
-  {id: 'chartupdate', label: 'Import chart updates', hint: 'Replace charts with cleaned-up versions from one file'},
-];
-/* Back up / Sync (Jonathan, 2026-11-22: these were at the bottom of the Library). The Sync hint depends on whether Drive has been used here. */
-const backupItems = () => [
-  {id: 'backup', label: 'Back up everything', hint: 'Save one file with every PDF, setlist and note'},
-  {id: 'restore', label: 'Restore from backup', hint: 'Bring your library back from a backup file'},
-  {id: 'sync', label: 'Sync with Google Drive', hint: driveSetUp() ? 'Keep your tablets the same' : 'Connect Google Drive first'},
-  {id: 'drive', label: 'Google Drive settings', hint: 'Connect or disconnect'},
-];
-
 export function renderLibrary(v){
-  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar libtop"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button>${menusRowHtml()}${collBtnHtml()}</div>${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
+  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar libtop"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
     <label class="sw-row"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
     <p class="hint" id="libBackupHint">A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
     <div id="libDriveLine"></div>
@@ -314,29 +288,6 @@ async function deleteSong(id){
 /* Returns true when the click was for the library. */
 export async function onClick(b, d){
   if('add' in d){ $('#file').click(); return true; }
-  if('importmenu' in d){
-    b.focus();                                                  // Safari does not focus a button that was tapped: the box and the dialogs after it give focus back to it
-    await menuBox({title: 'Import', items: IMPORT_ITEMS, opener: b, run: name => {
-      if(name === 'files') $('#file').click();                  // runs inside the tap that chose it: a file chooser needs that
-      else if(name === 'split') $('#splitFile').click();
-      else if(name === 'import') $('#shareFile').click();
-      else if(name === 'chartupdate') $('#chartUpdateFile').click();
-      else if(name === 'paste') return openPaste();
-      else if(name === 'web') return openImportHelp();
-    }});
-    return true;
-  }
-  if('sharelib' in d){ b.focus(); await shareSongs(); return true; }
-  if('backupmenu' in d){
-    b.focus();
-    await menuBox({title: 'Back up / Sync', items: backupItems(), opener: b, run: name => {
-      if(name === 'restore') $('#restoreFile').click();         // inside the tap that chose it: a file chooser needs that
-      else if(name === 'backup') return backupNow(b);           // the same backup as the reminder's Back up now; this button says "Working…" meanwhile
-      else if(name === 'sync') return syncNow();                // what the old Sync button did: sync, or the sign-in dialog first
-      else openDriveBox();
-    }});
-    return true;
-  }
   if('az' in d) return true;                                     // the A to Z strip does its own jumping (js/azstrip.js)
   if('persist' in d){ await askPersist(b); return true; }
   if('problems' in d){ showProblemLog(); return true; }

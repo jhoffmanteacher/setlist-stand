@@ -1,18 +1,27 @@
-/* One box for every menu on the Library (Import, and the ones after it): a heading, big buttons each with a
-   one-line hint under the label, and Cancel. This file only draws the box and says which item was tapped; what an item
-   does is up to the caller.
-   menuBox({title, items:[{id, label, hint, disabled?}], opener, run}) resolves with the chosen id, or null when the box
-   was cancelled (Cancel or Escape; focus goes back to `opener`). `run(id)` is called in the very tap that chose the
+/* One box for every menu (the app's menu, Import, a song's, a setlist's): a heading, big buttons each with a one-line hint under
+   the label, and Cancel. This file only draws the box and says which item was tapped; what an item does is up to the caller.
+   menuBox({title, items:[{id, label, hint, disabled?, group?}], opener, run, side?}) resolves with the chosen id, or null when the
+   box was cancelled (Cancel or Escape; focus goes back to `opener`). `run(id)` is called in the very tap that chose the
    item, after the box has closed, so the browser still treats a file chooser opened from it as the person's own tap;
-   the promise then waits for whatever run() returns. */
+   the promise then waits for whatever run() returns.
+   `side:true` draws it as a panel on the left edge (the app's menu, js/appmenu.js): its button says Close and a tap on the dark
+   area beside it closes it too. An item's `group` puts that heading above the first item of each run of the same group. */
 import {modal, esc} from './util.js';
 
-export function menuBox({title, items, opener, run}){
+export function menuBox({title, items, opener, run, side = false}){
   return new Promise(res => {
-    const m = modal(`<h2>${esc(title)}</h2><div class="menulist">${items.map(i =>
+    const m = modal(`<h2>${esc(title)}</h2><div class="menulist">${items.map((i, n) =>
+      (i.group && (!n || items[n - 1].group !== i.group) ? `<h3 class="menugroup">${esc(i.group)}</h3>` : '') +
       `<button class="menuitem" data-item="${esc(i.id)}"${i.disabled ? ' disabled' : ''}><b>${esc(i.label)}</b><span>${esc(i.hint)}</span></button>`).join('')}</div>
-      <div class="btns"><button data-x>Cancel</button></div>`);
+      <div class="btns"><button data-x>${side ? 'Close' : 'Cancel'}</button></div>`);
     m.classList.add('menubox');
+    if(side){
+      m.classList.add('side');
+      /* a tap on the dark area: press and release both outside the panel, so a scroll that ends out there closes nothing */
+      let outside = false;
+      m.addEventListener('pointerdown', e => { outside = e.target === m; });
+      m.addEventListener('click', e => { if(e.target === m && outside) m.querySelector('[data-x]').click(); });
+    }
     m.querySelector('[data-x]').onclick = () => { m.remove(); if(opener && opener.isConnected) opener.focus(); res(null); };
     for(const b of m.querySelectorAll('[data-item]')) b.onclick = () => {
       const id = b.dataset.item;

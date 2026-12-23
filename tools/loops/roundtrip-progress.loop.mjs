@@ -125,7 +125,7 @@ async function loopBackupProgress(ctx){
     const A = await snapshot(page);
     assert(/^\d+$/.test(await page.evaluate(() => localStorage.getItem('ss-last-backup')) || ''), 'a restore does not count as a backup (the restored library would be reported as changed)');
     await page.evaluate(() => localStorage.removeItem('ss-last-backup'));        // from here: no backup was ever made, to prove a stopped backup sets nothing
-    await page.click('#tLib'); await page.waitForSelector('#view [data-backupmenu]');
+    await page.click('#tLib'); await page.waitForSelector('#view [data-add]');
     let downloads = 0; page.on('download', () => { downloads++; });
 
     /* Stop pressed when "Packing song 5 of N" shows: nothing is downloaded, the time is not set */

@@ -36,7 +36,7 @@ async function open(ctx, {fixtures = false} = {}){
   return {s, page: s.page, google, base: ctx.base};
 }
 const ls = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
-/* The Drive buttons sit in the Google Drive box (Back up / Sync -> Google Drive settings), which stays open under the dialogs its
+/* The Drive buttons sit in the Google Drive box (Menu -> Google Drive settings), which stays open under the dialogs its
    buttons open: a dialog is the TOP one, and "no dialog" means none besides that box. */
 const dialogText = async page => (await page.locator('.modal [role=dialog]').last().textContent()).replace(/\s+/g, ' ').trim();
 const noModal = page => page.waitForFunction(() => !document.querySelector('.modal:not(.drivebox)'), null, {timeout: 8000});

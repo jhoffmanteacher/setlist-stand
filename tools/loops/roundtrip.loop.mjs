@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, snapshot, diff, restoreZip, backupNow, wipe, JSZip, PDFDocument, openSetMenu, answerRestore, WEBKIT, annotSettled} from './harness.mjs';
+import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, snapshot, diff, restoreZip, backupNow, wipe, JSZip, PDFDocument, openSetMenu, answerRestore, WEBKIT, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setDelete} from './setrow.mjs';
 
@@ -126,7 +126,7 @@ const collRecs = async page => Object.values(await idbAll(page, 'colls'));
 const noModal = page => page.waitForFunction(() => !document.querySelector('.modal'), null, {timeout: 5000});
 async function openManager(page){
   await toLibrary(page);
-  await page.click('#view [data-collmanage]');
+  await openAppMenu(page, 'colls');
   await page.locator('.collmgr').waitFor();
 }
 async function closeManager(page){ await page.click('.collmgr [data-x]'); await noModal(page); }

@@ -1,4 +1,4 @@
-/* Read a setlist out of a typed PDF (Setlists -> Import from a file; Jonathan, 2026-12-12), for js/setlisttext.js to match,
+/* Read a setlist out of a typed PDF (Menu -> Import -> Setlist from a file; Jonathan, 2026-12-12), for js/setlisttext.js to match,
    review and save exactly as it does a text file. Only the PDF's text is read (pdf.js getTextContent): nothing is drawn, nothing
    is stored, and the PDF is not kept. A scan or a photo has no text, and is refused in one sentence.
 

@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sha256, snapshot, normalise, diff, download, idbAll, openSetMenu} from './harness.mjs';
+import {FIX, assert, sha256, snapshot, normalise, diff, download, idbAll, openSetMenu, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {importFixtures, buildLibrary, closeDone, readPackage, songsOf} from './share-lib.mjs';
 
@@ -81,9 +81,11 @@ async function loopUpgrade(ctx){
     assert(await page.locator('#libList [data-open]').count() === 1, 'the library lists ' + await page.locator('#libList [data-open]').count() + ' songs after the upgrade');
     await page.check('#showArch');
     assert(await page.locator('#libList [data-open]').count() === 2, 'Show archived does not list the archived song after the upgrade');
-    /* with no collections the picker has no row of its own (Jonathan, 2026-12-21): the lone Collections button sits in the search row */
-    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 1 && /^Collections$/.test(await page.locator('[data-collmanage]').textContent()), 'with no collections the picker is not just the Collections button');
-    assert(await page.evaluate(() => document.querySelector('[data-collmanage]').parentElement === document.querySelector('[data-add]').parentElement), 'the Collections button is not in the search row');
+    /* with no collections there is no picker row at all, and no Collections button on the screen: it is in the menu (Jonathan, 2026-12-23) */
+    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 0, 'with no collections the Library still shows a picker or a Collections button');
+    const m = await openAppMenu(page);
+    assert(await m.box.locator('[data-item="colls"] b').textContent() === 'Collections' && await m.box.locator('[data-item="colls"] span').textContent() === 'Make, rename or delete a collection', 'the menu lacks Collections');
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.modal'));
     await page.click('#tSets');
     await page.locator('#view [data-set]', {hasText: 'Old Gig'}).click();
     assert(await page.locator('#items > li.row').count() === 3, 'the old setlist does not show its three rows');
@@ -225,7 +227,7 @@ async function loopMemoryAndStaleDefault(ctx){
     assert(/blocked on-device storage/.test(await page.locator('#warn').innerText()), 'the blocked-storage warning is missing');
     await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
     await page.waitForSelector('#libList [data-open]', {timeout: 15000});
-    await page.click('#view [data-collmanage]');
+    await openAppMenu(page, 'colls');
     await page.click('.collmgr [data-newcoll]');
     await page.locator('.collname input').fill('Memory Band');
     await page.click('.collname [data-ok]');

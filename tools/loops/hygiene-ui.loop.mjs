@@ -4,7 +4,7 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, download, backupNow, wipe, restoreZip, PDFDocument, openShareMenu, openBackupMenu, driveBox, WEBKIT, openSetMenu, annotSettled} from './harness.mjs';
+import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, download, backupNow, wipe, restoreZip, PDFDocument, openShareMenu, openBackupMenu, openAppMenu, openImport, menuSettled, driveBox, WEBKIT, openSetMenu, annotSettled} from './harness.mjs';
 import {installFakeGoogle} from './fake-google.mjs';
 import {setAct, setDelete, answerSetDelete} from './setrow.mjs';
 
@@ -207,6 +207,12 @@ async function viaKeys(page, more, item){
   await page.locator('.modal.menubox').waitFor();
   await page.focus(`.modal.menubox [data-item="${item}"]`); await page.keyboard.press('Enter');
 }
+/* Menu -> Import -> one item, by keyboard. */
+async function importKeys(page, item){
+  await viaKeys(page, '#menuBtn', 'import');
+  await page.locator('.modal.menubox:not(.side)').waitFor();
+  await page.focus(`.modal.menubox [data-item="${item}"]`); await page.keyboard.press('Enter');
+}
 async function escapeBack(page, opener, what){
   await page.keyboard.press('Escape');
   await noModal(page).catch(() => { throw new Error(`${what}: Escape did not close the dialog`); });
@@ -240,8 +246,8 @@ async function dialogLoop(ctx){
     await escapeBack(page, cp, 'Copy dialog');
 
     /* Collections: the manager, the name dialog on top of it, then the Edit dialog's tick boxes */
-    const mg = '#view [data-collmanage]';
-    await page.focus(mg); await page.keyboard.press('Enter');
+    const menu = '#menuBtn';
+    await viaKeys(page, menu, 'colls');
     await page.locator('.collmgr').waitFor();
     await checkDialog(page, 'Collections manager');
     await page.click('.collmgr [data-newcoll]');
@@ -260,7 +266,7 @@ async function dialogLoop(ctx){
     assert(await page.locator('.collmgr .mname', {hasText: 'Hygiene Band'}).count() === 1, 'one tap on Delete deleted the collection');
     await page.keyboard.press('Escape');                                    // Escape on the manager (Done)
     await noModal(page).catch(() => { throw new Error('Escape did not close the Collections manager'); });
-    assert(await page.evaluate(() => document.activeElement === document.querySelector('[data-collmanage]')), 'focus did not return to the Collections button');
+    assert(await page.evaluate(() => document.activeElement === document.querySelector('#menuBtn')), 'focus did not return to the menu button');
     await viaKeys(page, ed, 'edit');
     await page.locator('.modal fieldset.checks').waitFor();
     await checkDialog(page, 'Edit dialog with Collections tick boxes');
@@ -270,10 +276,9 @@ async function dialogLoop(ctx){
     const aSong = await page.locator('#libList [data-open] .t').first().evaluate(l => l.firstChild.textContent);
     await page.click('#tSets');
 
-    /* Setlists -> Import from a text file: the review box traps focus, Escape writes nothing, focus goes back to the button */
-    const it = '#view [data-importtext]', setsBefore = await page.locator('#view [data-set]').count();
-    await page.focus(it);
-    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+    /* Menu -> Import -> Setlist from a file, from the Setlists tab: the review box traps focus, Escape writes nothing, focus goes back to the menu button */
+    const it = menu, setsBefore = await page.locator('#view [data-set]').count();
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), importKeys(page, 'setlist')]);
     await fc.setFiles({name: 'Hygiene text.txt', mimeType: 'text/plain', buffer: Buffer.from(`${aSong}\nBreak\nNo such song at all\n`)});
     await page.locator('.modal.textimport').waitFor();
     await checkDialog(page, 'Text setlist review box');
@@ -317,8 +322,8 @@ async function dialogLoop(ctx){
     await page.click('#tLib');
 
     /* library Share songs (checklist), then the package-saved dialog */
-    const sh = '#view [data-sharelib]';                                      // the Library's Share songs button; the dialogs it opens give focus back to it
-    const openShareSongs = async () => { await page.focus(sh); await page.keyboard.press('Enter'); };
+    const sh = menu;                                                          // Menu -> Share songs; the dialogs it opens give focus back to the menu button
+    const openShareSongs = () => viaKeys(page, sh, 'share');
     await openShareSongs();
     await page.locator('.modal .pick').waitFor();
     await checkDialog(page, 'Share songs dialog');
@@ -505,9 +510,8 @@ async function downloadDialogLoop(ctx){
 
     /* Download all on the list */
     await page.click('#view [data-allsets]');
-    const da = '#view [data-dlall]';
-    await page.waitForSelector(da + ':not([disabled])');
-    await page.focus(da); await page.keyboard.press('Enter');
+    const da = '#menuBtn';
+    await viaKeys(page, da, 'dlall');
     await page.locator('.modal h2', {hasText: 'Download all setlists'}).waitFor({timeout: 5000}).catch(() => { throw new Error('the Download all dialog did not open'); });
     assert(!(await page.locator('.modal #dInk').count()), 'the Download all dialog still has an annotations tick box');
     const btns = (await page.locator('.modal .btns button').allTextContents()).join('|');
@@ -528,7 +532,7 @@ async function downloadDialogLoop(ctx){
         res();
       };
     }));
-    await page.focus(da); await page.keyboard.press('Enter');
+    await viaKeys(page, da, 'dlall');
     await page.locator('.modal [data-ok]').waitFor();
     await page.focus('.modal [data-ok]'); await page.keyboard.press('Enter');
     await page.locator('.modal h2', {hasText: 'Downloading setlists'}).waitFor({timeout: 5000}).catch(() => { throw new Error('the busy box did not open'); });
@@ -630,12 +634,13 @@ async function reorderLoop(ctx){
 /* Any menu box: the heading and the items with their one-line hints are exactly `want`, the tap targets are big, the box
    fits the screen, focus is inside and Tab / Shift+Tab never leave it, Escape and Cancel close it and put the focus back
    on the button that opened it. `sel` finds the menu button, `buttonText` is its text. */
-async function checkMenuBox(page, sel, buttonText, title, want, at){
+async function checkMenuBox(page, sel, buttonText, title, want, at, {open = null, cancel = 'Cancel', minItem = 44} = {}){
   const btn = page.locator(sel);
   const back = async how => assert(await btn.evaluate(b => b === document.activeElement), `${at}: ${how} did not give the focus back to ${buttonText}`);
-  for(const how of ['Escape', 'Cancel']){
-    await btn.focus(); await page.keyboard.press('Enter');
+  for(const how of ['Escape', cancel]){
+    if(open) await open(); else { await btn.focus(); await page.keyboard.press('Enter'); }
     await page.locator('.modal.menubox').waitFor();
+    await menuSettled(page);
     if(how === 'Escape'){
       await checkDialog(page, `${at} ${buttonText} box`);
       const d = await page.evaluate(() => {
@@ -647,15 +652,76 @@ async function checkMenuBox(page, sel, buttonText, title, want, at){
       });
       assert(d.title === title, `${at}: the box is titled ${d.title}`);
       assert(JSON.stringify(d.items.map(({id, label, hint}) => [id, label, hint])) === JSON.stringify(want), `${at}: the items are ${JSON.stringify(d.items)}`);
-      assert(d.buttons.length === want.length + 1 && d.buttons[want.length] === 'Cancel', `${at}: the box holds ${JSON.stringify(d.buttons)}`);
-      assert(d.items.every(x => x.h >= 44) && d.cancelH >= 44, `${at}: a tap target is under 44 px: ${JSON.stringify(d.items.map(x => x.h))} ${d.cancelH}`);
+      assert(d.buttons.length === want.length + 1 && d.buttons[want.length] === cancel, `${at}: the box holds ${JSON.stringify(d.buttons)}`);
+      assert(d.items.every(x => x.h >= minItem) && d.cancelH >= 44, `${at}: a tap target is under ${minItem} px: ${JSON.stringify(d.items.map(x => x.h))} ${d.cancelH}`);
       assert(d.fits, `${at}: the box does not fit the screen`);
       await escapeBack(page, sel, `${at} ${buttonText} box`);
     }else{
       await page.click('.modal.menubox [data-x]'); await noModal(page);
-      await back('Cancel');
+      await back(cancel);
     }
   }
+}
+const IMPORT_BOX = [
+  ['files', 'PDFs from Files', 'Pick PDF charts on this tablet (the same as Add PDFs)'],
+  ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
+  ['web', 'From a website or another app', 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'],
+  ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
+  ['import', 'Import a share package', 'Add songs from a file someone sent you'],
+  ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file'],
+  ['setlist', 'Setlist from a file', 'Make a setlist from a text file or PDF list']];
+/* The app's menu, item by item, in order (Jonathan, 2026-12-23). */
+const APP_ITEMS = (hintSync, coll = '') => [
+  ['import', 'Import', 'PDFs, pasted chords, a songbook, a share package, a setlist'],
+  ['share', 'Share songs', 'Send charts to another ChartShark user'],
+  ['sync', 'Sync with Google Drive', hintSync],
+  ['backup', 'Back up everything', 'Save one file with every PDF, setlist and note'],
+  ['restore', 'Restore from backup', 'Bring your library back from a backup file'],
+  ['drive', 'Google Drive settings', 'Connect or disconnect'],
+  ['colls', 'Collections', 'Make, rename or delete a collection'],
+  ['dlall', 'Download all setlists', coll ? `Every setlist in ${coll} as a PDF, in one file` : 'Every setlist as a PDF, in one file'],
+  ['pedal', 'Foot pedal', 'Test or set up a Bluetooth page-turn pedal']];
+const MENU = '#menuBtn';
+const checkAppMenu = (page, want, at) => checkMenuBox(page, MENU, 'Menu', 'Menu', want, at, {cancel: 'Close', minItem: 52});
+const onMenuButton = page => page.evaluate(() => document.activeElement === document.querySelector('#menuBtn'));
+/* The panel: on the left edge, the full height, its groups named, everything reachable; a tap beside it closes it. */
+async function checkPanel(page, at){
+  await openAppMenu(page);
+  const d = await page.evaluate(() => {
+    const m = document.querySelector('.modal.side'), box = m.querySelector('[role=dialog]'), r = box.getBoundingClientRect(), x = m.querySelector('[data-x]');
+    const heads = [...m.querySelectorAll('.menulist > *')].map(e => e.matches('h3') ? '# ' + e.textContent : e.dataset.item);
+    box.scrollTop = box.scrollHeight;
+    const hit = e => { const b = e.getBoundingClientRect(), c = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); return !!c && (c === e || e.contains(c)); };
+    const last = [...m.querySelectorAll('[data-item]')].pop();
+    const res = {heads, l: r.left, t: r.top, w: r.width, h: r.height, W: innerWidth, H: innerHeight, close: hit(x), title: hit(m.querySelector('h2')),
+      lastClear: last.getBoundingClientRect().bottom <= x.closest('.btns').getBoundingClientRect().top + 0.5, over: document.documentElement.scrollWidth - innerWidth, boxOver: box.scrollWidth - box.clientWidth};
+    box.scrollTop = 0;
+    return res;
+  });
+  assert(JSON.stringify(d.heads) === JSON.stringify(['# Songs', 'import', 'share', '# Back up and sync', 'sync', 'backup', 'restore', 'drive', '# Setlists and more', 'colls', 'dlall', 'pedal']), `${at}: the menu reads ${JSON.stringify(d.heads)}`);
+  assert(Math.abs(d.l) < 1 && Math.abs(d.t) < 1 && Math.abs(d.h - d.H) < 1 && Math.abs(d.w - Math.min(360, 0.88 * d.W)) < 1.5, `${at}: the panel is not on the left edge, full height: ${JSON.stringify(d)}`);
+  assert(d.close && d.title && d.lastClear && d.over <= 0 && d.boxOver <= 0, `${at}: scrolled to the end, something is covered or too wide: ${JSON.stringify(d)}`);
+  /* a press that starts inside and ends outside closes nothing */
+  const bx = await page.locator('.modal.side [role=dialog]').boundingBox();
+  await page.mouse.move(bx.width / 2, 30); await page.mouse.down(); await page.mouse.move(d.W - 5, 30); await page.mouse.up();
+  assert(await page.locator('.modal.side').count() === 1, `${at}: a drag from the panel to the dark area closed the menu`);
+  await page.mouse.click(d.W - 5, d.H / 2);
+  await noModal(page).catch(() => { throw new Error(`${at}: a tap beside the menu did not close it`); });
+  assert(await onMenuButton(page), `${at}: a tap beside the menu did not give the focus back to the menu button`);
+  assert(await page.evaluate(() => !document.querySelector('.app').inert), `${at}: the page is still inert`);
+}
+/* The header: the menu button first, top left, a finger's size, on both tabs; nothing is wider than the window. */
+async function checkHeader(page, at, oneLine){
+  const h = await page.evaluate(() => {
+    const top = document.querySelector('header.top'), b = document.querySelector('#menuBtn'), r = e => e.getBoundingClientRect();
+    const m = r(b), t = r(top.querySelector('h1')), tabs = r(top.querySelector('.tabs'));
+    return {first: top.firstElementChild === b, label: b.getAttribute('aria-label'), popup: b.getAttribute('aria-haspopup'), w: m.width, h: m.height, leftOfTitle: m.right <= t.left + 0.5 && m.left >= 0,
+      sameLine: Math.abs((m.top + m.bottom) / 2 - (t.top + t.bottom) / 2) < 6, tabsSame: tabs.top < m.bottom && tabs.bottom > m.top,
+      inside: [b, top.querySelector('h1'), ...top.querySelectorAll('.tabs button')].every(e => r(e).left >= -0.5 && r(e).right <= innerWidth + 0.5), over: document.documentElement.scrollWidth - innerWidth};
+  });
+  assert(h.first && h.label === 'Menu' && h.popup === 'dialog' && h.w >= 44 && h.h >= 44 && h.leftOfTitle && h.sameLine, `${at}: the menu button: ${JSON.stringify(h)}`);
+  assert(h.inside && h.over <= 0, `${at}: the header is wider than the window: ${JSON.stringify(h)}`);
+  if(oneLine) assert(h.tabsSame, `${at}: the tabs are not on the title's line: ${JSON.stringify(h)}`);
 }
 async function shareMenuLoop(ctx){
   for(const [w, h] of [[1280, 800], [800, 1280]]){
@@ -666,55 +732,98 @@ async function shareMenuLoop(ctx){
       await s.goto();
       await importFixtures(page);
 
-      /* the top (Jonathan, 2026-12-21): ONE row holds the search box, Add PDFs, Import, Share, Back up / Sync and, with no collections, the
-         Collections button, so the first song starts in the top half of the screen; the three old buttons are gone */
-      for(const gone of ['[data-split]', '[data-sharesongs]', '[data-shareimport]']) assert(await page.locator('#view ' + gone).count() === 0, `${at}: the Library still has ${gone}`);
-      const row1 = (await page.locator('#view .bar').first().locator('button').allTextContents()).map(t => /^Undo\b/.test(t) ? 'Undo' : t);     // "Undo: <what>" when there is something to undo
-      assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs', 'Import', 'Share', 'Back up / Sync', 'Collections']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
+      /* the top (Jonathan, 2026-12-23): the menu holds everything; the Library's row is the search box and Add PDFs */
+      for(const gone of ['#libMenus', '[data-split]', '[data-sharesongs]', '[data-shareimport]', '[data-importmenu]', '[data-sharelib]', '[data-backupmenu]', '[data-collmanage]'])
+        assert(await page.locator(gone).count() === 0, `${at}: the Library still has ${gone}`);
+      const row1 = (await page.locator('#view .bar').first().locator('button').allTextContents()).map(t => /^Undo\b/.test(t) ? 'Undo' : t);
+      assert(JSON.stringify(row1) === JSON.stringify(['Add PDFs']), `${at}: row 1 holds ${JSON.stringify(row1)}`);
       assert(await page.locator('#status [data-undo]').count() === 1, `${at}: the header's status row has no Undo button`);     // Undo lives in the header's slim row (2026-12-03)
-      const row2 = await page.locator('#view #libMenus button').allTextContents();
-      assert(row2[0] === 'Import' && row2[1] === 'Share' && row2.length === 3 && await page.locator('#view [data-importmenu]').count() === 1, `${at}: #libMenus holds ${JSON.stringify(row2)}`);
-      assert(await page.evaluate(() => document.querySelector('#libMenus').parentElement === document.querySelector('#view .bar')), `${at}: the menu buttons are not in the search row`);
+      await checkHeader(page, `${at} Library`, true);
       const top = await page.evaluate(() => {
         const bar = document.querySelector('#view .bar'), y = e => Math.round(e.getBoundingClientRect().top), first = document.querySelector('#libList .row');
         return {tops: [...bar.querySelectorAll('input, button')].map(y), first: first && y(first), h: innerHeight, over: document.documentElement.scrollWidth - innerWidth};
       });
-      if(w === 1280){
-        assert(new Set(top.tops).size === 1, `${at}: the search row is not one line: ${JSON.stringify(top.tops)}`);
-        assert(top.first !== null && top.first < top.h / 2, `${at}: the first song starts ${top.first} px down, not in the top half (${top.h / 2})`);
-      }
+      assert(new Set(top.tops).size === 1, `${at}: the search row is not one line: ${JSON.stringify(top.tops)}`);
+      if(w === 1280) assert(top.first !== null && top.first < top.h / 2, `${at}: the first song starts ${top.first} px down, not in the top half (${top.h / 2})`);
       assert(top.over <= 0, `${at}: the Library is ${top.over} px wider than the window`);
 
-      await checkMenuBox(page, '#view [data-importmenu]', 'Import', 'Import', [
-        ['files', 'PDFs from Files', 'Pick PDF charts on this tablet (the same as Add PDFs)'],
-        ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
-        ['web', 'From a website or another app', 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'],
-        ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
-        ['import', 'Import a share package', 'Add songs from a file someone sent you'],
-        ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file']], at);
-      assert(await page.locator('#splitter:not([hidden])').count() === 0 && await page.locator('.modal').count() === 0, `${at}: Cancel started something`);
+      const viaImport = async () => { await page.focus(MENU); await page.keyboard.press('Enter'); await page.locator('.modal.side').waitFor(); await page.focus('.modal.side [data-item="import"]'); await page.keyboard.press('Enter'); await page.locator('.modal.menubox:not(.side)').waitFor(); };
+      /* both tabs: the same menu, the same Import box */
+      for(const tab of ['#tLib', '#tSets']){
+        await page.click(tab);
+        const on = `${at} ${tab === '#tLib' ? 'Library' : 'Setlists'}`;
+        await checkHeader(page, on, true);
+        await checkAppMenu(page, APP_ITEMS('Connect Google Drive first'), on);
+        await checkPanel(page, on);
+        await checkMenuBox(page, MENU, 'Menu', 'Import', IMPORT_BOX, on, {open: viaImport});
+        assert(await page.locator('#splitter:not([hidden])').count() === 0 && await page.locator('.modal').count() === 0, `${on}: Cancel started something`);
+      }
+      assert(JSON.stringify((await page.locator('#view .bar button').allTextContents())) === JSON.stringify(['New setlist']), `${at}: the Setlists list's row holds ${JSON.stringify(await page.locator('#view .bar button').allTextContents())}`);
+      for(const gone of ['[data-importtext]', '[data-dlall]']) assert(await page.locator(gone).count() === 0, `${at}: the Setlists list still has ${gone}`);
 
-      /* each item starts its own action, and the box is gone */
-      for(const [item, id] of [['files', 'file'], ['split', 'splitFile'], ['import', 'shareFile'], ['chartupdate', 'chartUpdateFile']]){
-        const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openShareMenu(page, item)]).catch(e => { throw new Error(`${at}: the ${item} item opened no file chooser: ${e.message.split('\n')[0]}`); });
-        assert(await fc.element().evaluate(e => e.id) === id, `${at}: ${item} opened the wrong file chooser`);
-        await noModal(page);
-        await sleep(600);       // headless Chromium drops the next mouse press that comes within about half a second of an unanswered file chooser, when the next button is near the item just tapped (the Import button is, now that it sits in the search row)
+      /* each item starts its own action, and the box is gone: from the Setlists tab and from the Library */
+      for(const tab of ['#tSets', '#tLib']){
+        await page.click(tab);
+        for(const [item, id] of [['files', 'file'], ['split', 'splitFile'], ['import', 'shareFile'], ['chartupdate', 'chartUpdateFile'], ['setlist', 'setTextFile']]){
+          const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openImport(page, item)]).catch(e => { throw new Error(`${at} ${tab}: the ${item} item opened no file chooser: ${e.message.split('\n')[0]}`); });
+          assert(await fc.element().evaluate(e => e.id) === id, `${at} ${tab}: ${item} opened the wrong file chooser`);
+          await noModal(page);
+          await sleep(600);       // headless Chromium drops the next mouse press that comes within about half a second of an unanswered file chooser
+        }
       }
       await openShareMenu(page, 'paste');
       await page.locator('.modal.pastebox').waitFor();
       assert(await page.locator('.modal.menubox').count() === 0, `${at}: the Import box is still open behind Paste chords`);
-      await escapeBack(page, '#view [data-importmenu]', `${at} Paste chords from the box`);
+      await escapeBack(page, MENU, `${at} Paste chords from the box`);
       await openShareMenu(page, 'web');
       await page.locator('.modal.importhelp').waitFor();
       const help = await page.locator('.modal.importhelp').innerText();
       for(const t of ['Android', 'iPad: chords', 'iPad: PDFs', 'Chords to ChartShark', 'PDF to ChartShark', 'ChartShark Inbox']) assert(help.includes(t), `${at}: the help box lacks "${t}"`);
       await checkDialog(page, `${at} From a website`);
-      await escapeBack(page, '#view [data-importmenu]', `${at} From a website from the box`);
-      await page.click('#view [data-sharelib]');
+      await escapeBack(page, MENU, `${at} From a website from the box`);
+      await openShareMenu(page, 'share');
       await page.locator('.modal .pick').waitFor();
       assert((await page.locator('.modal [role=dialog] h2').first().textContent()).startsWith('Share songs'), `${at}: Share songs did not open its list`);
-      await escapeBack(page, '#view [data-sharelib]', `${at} Share songs`);
+      await escapeBack(page, MENU, `${at} Share songs`);
+      await openAppMenu(page, 'pedal');
+      await page.locator('.modal.pedalbox').waitFor();
+      await checkDialog(page, `${at} Foot pedal`);
+      await page.click('.modal.pedalbox [data-x]'); await noModal(page);
+      assert(await onMenuButton(page), `${at}: Done on Foot pedal did not give the focus back to the menu button`);
+
+      /* Download all: greyed with no songs in any setlist; its hint names the collection that is shown */
+      assert((await openAppMenu(page)).box && await page.locator('.modal.side [data-item="dlall"]').isDisabled(), `${at}: Download all is on with no setlist`);
+      await page.keyboard.press('Escape'); await noModal(page);
+      await page.evaluate(async () => { const st = await import('./js/store.js'), t = Date.now(), song = st.state.songs[0].id;
+        await st.putAll([{store: 'colls', key: 'cm', value: {id: 'cm', name: 'Menu Band', created: t, updated: t}},
+          {store: 'sets', key: 'sm', value: {id: 'sm', name: 'Outside', items: [{type: 'song', id: song}], colls: [], created: t, updated: t}}]);
+        await st.load(); });
+      await page.click('#tSets');
+      await checkAppMenu(page, APP_ITEMS('Connect Google Drive first'), `${at} with a setlist`);
+      await openAppMenu(page);
+      assert(await page.locator('.modal.side [data-item="dlall"]').isEnabled(), `${at}: Download all is off with a setlist that has a song`);
+      await page.keyboard.press('Escape'); await noModal(page);
+      await page.click('.collbar [data-collpick="cm"]');
+      await checkAppMenu(page, APP_ITEMS('Connect Google Drive first', 'Menu Band'), `${at} a collection shown`);
+      await openAppMenu(page);
+      assert(await page.locator('.modal.side [data-item="dlall"]').isDisabled(), `${at}: Download all is on although the shown collection has no setlist`);
+      await page.keyboard.press('Escape'); await noModal(page);
+    } finally { await s.close(); }
+  }
+  /* small windows: the header fits, the panel fits and scrolls */
+  for(const [w, h] of [[280, 620], [317, 640], [360, 640], [390, 844], [412, 915], [800, 360]]){
+    const s = await ctx.session({viewport: {width: w, height: h}});
+    const at = `${w}x${h}`;
+    try{
+      const {page} = s;
+      await s.goto();
+      await importFixtures(page);
+      for(const tab of ['#tLib', '#tSets']){
+        await page.click(tab);
+        await checkHeader(page, `${at} ${tab}`, w >= 360);
+        await checkPanel(page, `${at} ${tab}`);
+      }
+      await checkAppMenu(page, APP_ITEMS('Connect Google Drive first'), at);
     } finally { await s.close(); }
   }
 }
@@ -772,7 +881,7 @@ async function setMenuLoop(ctx){
       await s.goto();
       await importFixtures(page);
       /* a collection, so the Collections item is there */
-      await page.click('[data-collmanage]'); await page.locator('.collmgr').waitFor();
+      await openAppMenu(page, 'colls'); await page.locator('.collmgr').waitFor();
       await page.click('.collmgr [data-newcoll]'); await page.locator('.collname input').fill('Menu Band'); await page.keyboard.press('Enter');
       await page.locator('.collmgr .mname', {hasText: 'Menu Band'}).waitFor(); await page.keyboard.press('Escape'); await noModal(page);
 
@@ -879,25 +988,19 @@ async function driveBoxIs(page, at, what, status, buttons, warn = false){
   assert(d.fits, `${at} ${what}: the box does not fit the screen`);
   return d;
 }
-const BACKUP_ITEMS = hintSync => [
-  ['backup', 'Back up everything', 'Save one file with every PDF, setlist and note'],
-  ['restore', 'Restore from backup', 'Bring your library back from a backup file'],
-  ['sync', 'Sync with Google Drive', hintSync],
-  ['drive', 'Google Drive settings', 'Connect or disconnect']];
 async function backupMenuLoop(ctx){
   for(const [w, h] of [[1280, 800], [800, 1280]]){
     /* Playwright's WebKit cannot intercept a request made by a page a service worker controls (see sync.loop.mjs): off there */
     const s = await ctx.session({viewport: {width: w, height: h}, serviceWorkers: WEBKIT ? 'block' : 'allow'});
-    const at = `${w}x${h}`, opener = '#view [data-backupmenu]';
+    const at = `${w}x${h}`, opener = MENU;
     try{
       const {page} = s;
       const google = await installFakeGoogle(s.context, {appBase: ctx.base});
       await s.goto();
       await importFixtures(page);
 
-      /* row 2 holds both menu buttons; the old bottom buttons and the old Drive control are gone */
-      const row2 = await page.locator('#view #libMenus button').allTextContents();
-      assert(JSON.stringify(row2) === JSON.stringify(['Import', 'Share', 'Back up / Sync']), `${at}: row 2 holds ${JSON.stringify(row2)}`);
+      /* the old menu buttons, the old bottom buttons and the old Drive control are gone */
+      assert(await page.locator('#libMenus, [data-backupmenu], [data-importmenu], [data-sharelib]').count() === 0, `${at}: an old menu button is still on the screen`);
       for(const gone of ['[data-backup]', '[data-restore]', '#libDrive', '[data-driveconnect]', '[data-drivedisconnect]', '[data-syncnow]'])
         assert(await page.evaluate(sel => [...document.querySelectorAll('#view ' + sel)].filter(e => !e.closest('#libNudge')).length, gone) === 0, `${at}: the Library still has ${gone}`);
       /* the bottom: Show archived, the backup hint, ONE read-only Drive line, then the status lines; nothing else */
@@ -913,14 +1016,14 @@ async function backupMenuLoop(ctx){
       assert(/one \.zip file with every PDF, setlist and annotation.*Google Drive.*another tablet/.test(bottom.hint || ''), `${at}: the backup hint is "${bottom.hint}"`);
 
       /* the box itself: exact items and hints, focus, Escape and Cancel; Drive not used here yet */
-      await checkMenuBox(page, opener, 'Back up / Sync', 'Back up / Sync', BACKUP_ITEMS('Connect Google Drive first'), at);
+      await checkAppMenu(page, APP_ITEMS('Connect Google Drive first'), at);
       assert(await page.locator('.modal').count() === 0, `${at}: Cancel started something`);
 
       /* each item starts its own action, and the box is gone */
       const dl = await download(page, () => openBackupMenu(page, 'backup'));
       assert(/^ChartShark-backup-\d{4}-\d\d-\d\d-\d{4}\.zip$/.test(dl.name) && (await JSZip.loadAsync(await fsp.readFile(dl.file))).file('library.json'), `${at}: Back up everything gave ${dl.name}`);
       await noModal(page);
-      assert(await page.locator(opener).textContent() === 'Back up / Sync' && await page.locator(opener).isEnabled(), `${at}: the Back up / Sync button was not given back after the backup`);
+      assert(await page.locator('#menuBtn svg').count() === 1 && await page.locator(opener).isEnabled() && await onMenuButton(page), `${at}: after the backup the menu button lost its three lines or the focus`);
       const [fc] = await Promise.all([page.waitForEvent('filechooser', {timeout: 8000}), openBackupMenu(page, 'restore')]);
       assert(await fc.element().evaluate(e => e.id) === 'restoreFile', `${at}: Restore from backup opened the wrong file chooser`);
       await noModal(page);
@@ -934,13 +1037,13 @@ async function backupMenuLoop(ctx){
       /* Google Drive settings: the box, not connected */
       await openBackupMenu(page, 'drive');
       await page.locator('.modal.drivebox').waitFor({timeout: 8000});
-      assert(await page.locator('.modal').count() === 1, `${at}: the Back up / Sync box is still open behind the Google Drive box`);
+      assert(await page.locator('.modal').count() === 1, `${at}: the menu is still open behind the Google Drive box`);
       await driveBoxIs(page, at, 'not connected', new RegExp('^' + NOT_SET_UP.replace(/\./g, '\\.') + '$'), [['syncnow', 'Sync'], ['driveconnect', 'Connect Google Drive']]);
       await checkDialog(page, `${at} Google Drive box`);
       await escapeBack(page, opener, `${at} Google Drive box (Escape)`);
       await driveBox(page);
       await page.click('.modal.drivebox > [role=dialog] > .btns [data-x]'); await noModal(page);
-      assert(await page.evaluate(sel => document.activeElement === document.querySelector(sel), opener), `${at}: Close on the Google Drive box did not give the focus back to Back up / Sync`);
+      assert(await page.evaluate(sel => document.activeElement === document.querySelector(sel), opener), `${at}: Close on the Google Drive box did not give the focus back to the menu button`);
 
       /* connected: Connect in the box goes to Google and comes back */
       Object.assign(google.auth, {mode: 'ok', expiresIn: 3599});
@@ -950,7 +1053,7 @@ async function backupMenuLoop(ctx){
       await waitFor(() => page.evaluate(() => document.readyState === 'complete' && /Connected to Google Drive as teacher@example\.com until/.test(document.querySelector('#libDriveLine')?.textContent || '')).catch(() => false), `${at}: not connected after the sign-in`, 20000);
       await sleep(300);
       if(await page.locator('.modal').count()) throw new Error(`${at}: a box after signing in: ` + await page.locator('.modal').last().textContent());
-      await checkMenuBox(page, opener, 'Back up / Sync', 'Back up / Sync', BACKUP_ITEMS('Keep your tablets the same'), `${at} connected`);
+      await checkAppMenu(page, APP_ITEMS('Keep your tablets the same'), `${at} connected`);
       await driveBox(page);
       await driveBoxIs(page, at, 'connected', /^Connected to Google Drive as teacher@example\.com until .+\. Not synced on this tablet yet\.$/, [['syncnow', 'Sync'], ['drivedisconnect', 'Disconnect']]);
       /* Google takes the token back during a Sync (the first Sync on this tablet starts with its note: Continue): the report comes over the
@@ -995,8 +1098,8 @@ export const loops = [
   {name: 'hygiene: dialogs trap focus, Escape cancels, focus returns, page behind is inert', run: dialogLoop},
   {name: 'hygiene: gig-date dialogs (New setlist with a date, Gig date, the fill-in) trap focus; Escape and Cancel change nothing; Enter in the name saves', run: gigDialogLoop},
   {name: 'hygiene: download dialogs (Download <name>, Download all, its busy box) trap focus; Escape cancels or stops and downloads nothing', run: downloadDialogLoop},
-  {name: 'hygiene-ui share menu: the Library bar has Import and Share songs buttons; the Import box lists six items, traps focus, closes on Escape and Cancel, and each item starts its action (also on a portrait tablet)', run: shareMenuLoop},
+  {name: 'hygiene-ui share menu: the menu button top left on both tabs holds everything (exact items and hints), is a panel that fits and scrolls down to 280 wide, closes on Escape, Close and a tap beside it, gives the focus back, and each Import item starts its action', run: shareMenuLoop},
   {name: 'hygiene-ui setlist menu: an open setlist shows Play setlist, Add songs, Add break and More; the box lists Gig date, Download PDF, Share, Duplicate, Rename and Collections with hints, greys Download PDF and Share when empty, traps focus, gives focus back on Escape, Cancel and after Rename or Duplicate, and each item starts its action (also on a portrait tablet)', run: setMenuLoop},
-  {name: 'hygiene-ui backup menu: the Library bar has a Back up / Sync button and its bottom only a read-only Drive line; the box lists four items, traps focus, closes on Escape and Cancel, each item starts its action, and the Google Drive box shows not connected, connected and sign-in ended and stays right while open (also on a portrait tablet)', run: backupMenuLoop},
+  {name: 'hygiene-ui backup menu: the Library has no menu buttons and only a read-only Drive line at the bottom; Back up everything, Restore, Sync and Google Drive settings in the menu do their own work and give the focus back', run: backupMenuLoop},
   {name: 'hygiene: setlist rows reorder with arrow keys; tablet CSS (overscroll, touch-action, safe areas)', run: reorderLoop},
 ];

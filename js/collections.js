@@ -59,16 +59,12 @@ export function applyTicks(rec, ticked){
 }
 
 /* ---------- the picker under the Library / Setlists tabs ---------- */
-const manage = '<button data-collmanage>Collections</button>';
-/* With no collections the picker has no row of its own (Jonathan, 2026-12-21): the lone Collections button goes into the row of the
-   screen's other buttons (the Library's search row, the Setlists list's New setlist row). With collections it is part of the chips row. */
-export const collBtnHtml = () => state.colls.length ? '' : manage;
 export function pickerHtml(){
   if(!state.colls.length) return '';
   const def = getDefault(), cur = shownColl();
   const one = (id, label, on) => `<button data-collpick="${esc(id)}" aria-pressed="${on}">${label}</button>`;
-  /* .collchips only matters on a narrow window (CSS): there the chips scroll sideways and the Collections button stays on screen beside them. */
-  return `<div class="collbar" role="group" aria-label="Collection"><div class="collchips">${one('all', 'All', !cur)}${state.colls.map(c => one(c.id, esc(c.name) + (c.id === def ? ' (default)' : ''), !!cur && cur.id === c.id)).join('')}</div>${manage}</div>`;
+  /* .collchips only matters on a narrow window (CSS): there the chips scroll sideways. Making and renaming collections is Menu -> Collections (js/appmenu.js). */
+  return `<div class="collbar" role="group" aria-label="Collection"><div class="collchips">${one('all', 'All', !cur)}${state.colls.map(c => one(c.id, esc(c.name) + (c.id === def ? ' (default)' : ''), !!cur && cur.id === c.id)).join('')}</div></div>`;
 }
 
 /* The picker scrolls sideways on a narrow window: the collection shown is brought into view (the page itself is never scrolled). */
@@ -162,9 +158,8 @@ export function openManager(){
     else if(!m.contains(document.activeElement)) (m.querySelector('[data-newcoll]') || m).focus();
   };
   draw();
-  /* Closing (Done or Escape) puts focus back on the Collections button: the screen behind was redrawn while the dialog was open, so the
-     button that opened it is no longer in the page. */
-  m.querySelector('[data-x]').onclick = () => { m.remove(); const b = document.querySelector('[data-collmanage]'); if(b) b.focus(); };
+  /* Done or Escape: modal() gives the focus back to the menu button that opened it (js/appmenu.js), which is never redrawn. */
+  m.querySelector('[data-x]').onclick = () => m.remove();
   m.addEventListener('click', async e => {
     const b = e.target.closest('button'); if(!b || working || !m.contains(b)) return;
     const d = b.dataset;
@@ -192,7 +187,6 @@ export async function onClick(b, d){
     if(again) again.focus();
     return true;
   }
-  if('collmanage' in d){ openManager(); return true; }
   if(d.addcollsongs){ await addSongsTo(d.addcollsongs); return true; }
   return false;
 }

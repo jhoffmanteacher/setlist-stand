@@ -52,8 +52,8 @@ export async function makeBackup(job){
    works at any point and saves nothing (and leaves "last backup" as it was). */
 export async function backupNow(b){
   if(!state.songs.length && !state.sets.length){ toast('Nothing to back up yet'); return; }
-  const label = b.textContent;
-  b.disabled = true; b.textContent = 'Working…';
+  const label = b && b.textContent;                     // no button when it is started from the menu (the box below says what is happening)
+  if(b){ b.disabled = true; b.textContent = 'Working…'; }
   const job = busy('Backing up', 'Getting ready…');      // before the first await
   let saved = false;
   try{
@@ -68,7 +68,7 @@ export async function backupNow(b){
     }
   }
   catch(err){ job.close(); toast(explainError(err, 'Backup failed. Nothing was lost.')); }
-  b.disabled = false; b.textContent = label;
+  if(b){ b.disabled = false; b.textContent = label; }
   if(saved) hooks.render();         // the backup reminder on the Library changes
 }
 
