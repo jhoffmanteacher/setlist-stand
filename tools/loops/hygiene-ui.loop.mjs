@@ -710,14 +710,20 @@ async function checkPanel(page, at){
   assert(await onMenuButton(page), `${at}: a tap beside the menu did not give the focus back to the menu button`);
   assert(await page.evaluate(() => !document.querySelector('.app').inert), `${at}: the page is still inert`);
   /* a double tap beside it closes it, and its second tap reaches nothing on the page underneath */
-  await sleep(500);
-  await openAppMenu(page);
-  await page.evaluate(() => { window.__under = 0; window.__count = e => { if(!e.target.closest('.modal')) window.__under++; }; document.addEventListener('click', window.__count, true); });
-  await page.mouse.click(d.W - 5, d.H / 2); await sleep(100); await page.mouse.click(d.W - 5, d.H / 2);
-  await noModal(page);
-  const under = await page.evaluate(() => { document.removeEventListener('click', window.__count, true); return window.__under; });
+  let gap = Infinity, under = 0;
+  for(let n = 0; n < 5 && gap > 300; n++){                  // the guard lasts 400 ms: a pair a busy computer made slower than that is not a double tap, so it is made again
+    await sleep(1000);
+    await openAppMenu(page);
+    await page.evaluate(() => { window.__under = 0; window.__downs = []; window.__count = e => { if(e.type === 'pointerdown') window.__downs.push(performance.now()); else if(!e.target.closest('.modal')) window.__under++; };
+      for(const t of ['pointerdown', 'click']) window.addEventListener(t, window.__count, true); });
+    await page.mouse.click(d.W - 5, d.H / 2); await page.mouse.click(d.W - 5, d.H / 2);
+    await noModal(page);
+    ({gap, under} = await page.evaluate(() => { for(const t of ['pointerdown', 'click']) window.removeEventListener(t, window.__count, true);
+      return {gap: window.__downs.length > 1 ? window.__downs[1] - window.__downs[0] : 0, under: window.__under}; }));
+  }
+  assert(gap <= 300, `${at}: this computer is too slow for a double tap (${Math.round(gap)} ms between the taps)`);
   assert(under === 0, `${at}: the second tap of a double tap beside the menu landed on the page`);
-  await sleep(500);
+  await sleep(1000);       // js/util.js swallows a tap at that same spot for 800 ms after the second one (eatUntil): the next check taps there
 }
 /* The header: the menu button first, top left, a finger's size, on both tabs; nothing is wider than the window. */
 async function checkHeader(page, at, oneLine){
