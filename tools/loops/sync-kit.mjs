@@ -13,7 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, diff, sha256, idbAll} from './harness.mjs';
+import {FIX, assert, sleep, diff, sha256, idbAll, openAppMenu} from './harness.mjs';
 import {buildLibrary} from './share-lib.mjs';
 import {openTablet, makeFromBackup, syncTap, libraryOf, readDrive} from './sync-two.mjs';
 import {canonHash, titleOf} from './sync-model.mjs';
@@ -115,7 +115,7 @@ export async function deleteCollUi(t, cid){
   const {page} = t;
   await until(t, 'colls', cid, async () => {
     await page.click('#tLib');
-    await page.click('[data-collmanage]');
+    await openAppMenu(page, 'colls');
     const b = page.locator(`.collmgr [data-mdel="${cid}"]`);
     await b.click(); await b.click();
   });

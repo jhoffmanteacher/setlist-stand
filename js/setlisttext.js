@@ -1,4 +1,4 @@
-/* Import a setlist from a text file (Setlists -> Import from a file; Jonathan, 2026-11-21): one song per line, read,
+/* Import a setlist from a text file (Menu -> Import -> Setlist from a file; Jonathan, 2026-11-21): one song per line, read,
    matched against the Library, shown in ONE review box, then written as ONE new setlist in ONE putAll(). Nothing but that
    setlist is ever written: no song, PDF, mark or other setlist is touched. A line that matched nothing becomes a PLACEHOLDER in
    its place (Jonathan, 2026-12-12): a break item marked `placeholder:true` that carries the line as its name, never a song; the
@@ -256,5 +256,5 @@ async function run(file, show){
   toast(`Added the setlist ${setName}: ${plural(songsIn, 'song')}` + (phIn ? `, ${plural(phIn, 'placeholder')}` : '') + (out ? `, ${plural(out, 'line')} left out.` : '.'));
 }
 
-/* The button on the Setlists list opens the file chooser (in the tap itself). */
+/* Menu -> Import -> Setlist from a file (js/appmenu.js) opens the file chooser (in the tap itself). */
 export const chooseTextFile = () => $('#setTextFile').click();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23: One menu, top left
+- **There is now a menu button (☰, three lines) at the top left**, on the Library and on Setlists. Much less sits in the way of your songs.
+- **In it:** Import, Share songs, Sync with Google Drive, Back up everything, Restore from backup, Google Drive settings, Collections, Download all setlists and Foot pedal.
+- **Importing a setlist from a file moved too:** Menu → Import → Setlist from a file. It works from either screen and shows you the new setlist.
+- The Library's top row is now just Search and Add PDFs. Setlists has New setlist.
+- Close the menu with Close, or tap beside it.
+
 ## 2026-12-22: Sending charts is easier
 - **Share is now in each song's ⋯ menu**, so you can send one song without ticking a list.
 - **Send straight from ChartShark.** After Share, tap **Send…** and pick Gmail, Messages, Drive or another app. This is meant to work on Android too, where Chrome refuses to send the old .zip kind of file.

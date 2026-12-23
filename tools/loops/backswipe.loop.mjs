@@ -13,7 +13,7 @@
  * where the API exists).
  */
 import path from 'node:path';
-import {FIX, assert, sleep} from './harness.mjs';
+import {FIX, assert, sleep, openAppMenu} from './harness.mjs';
 
 const SONGS = ['one-page.pdf', 'two-page.pdf', 'three-page.pdf'];
 
@@ -102,8 +102,7 @@ async function libraryLoop(ctx){
     const {page} = s;
     /* the other screens of the app: the Setlists tab, a menu box: no entry, no handling */
     await page.click('#tSets'); await page.click('#tLib');
-    await page.locator('#view').getByRole('button', {name: 'Import', exact: true}).click();
-    await page.locator('.modal.menubox').waitFor();
+    await openAppMenu(page);
     await page.click('.modal.menubox [data-x]');
     let st = await state(page);
     assert(st.len === 2 && st.mark === null, 'the Library screens added a history entry: ' + show(st));

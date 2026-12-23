@@ -43,7 +43,7 @@ What each tablet does:
   part is done by `js/boot.js`: if the broken update stopped it too, the tab does not reload; reload the page
   once by hand and it is the plain online app). A song that was open comes back on the same page.
 - Nothing the musician saved is touched: songs, PDFs, setlists, markings and notes stay on the tablet.
-- While it is armed, Share → ChartShark on Android does not work (it shows an error page from GitHub). Copy and Import → Paste chords, and Add PDFs, still work.
+- While it is armed, Share → ChartShark on Android does not work (it shows an error page from GitHub). Copy and Menu (☰, top left) → Import → Paste chords, and Add PDFs, still work.
 - While it is armed the app needs the internet. It will NOT open offline. Do not go to a gig without Wi-Fi
   or data while it is armed: fix the real problem first and go back (below).
 
@@ -58,16 +58,18 @@ Proof that this works: `node tools/loops.mjs --only "kill switch"` (arms it on a
 above, goes back, then starts with no network).
 
 ## (c) GitHub Pages is down, or the repo is gone
+The menu is the three lines (☰) at the top left. A tablet still running a version from before 2026-12-23 has these
+choices under a "Back up / Sync" button on the Library instead.
 - The installed app keeps working offline on every tablet. Do not clear the browser's data or uninstall it.
-- Make a backup now on each tablet: Library → "Back up / Sync" → "Back up everything" (save the zip somewhere safe, e.g. Drive).
+- Make a backup now on each tablet: Menu (☰, top left) → "Back up everything" (save the zip somewhere safe, e.g. Drive).
 - The app is plain files with relative paths: any static web host can serve a copy of the repo files
   (`index.html`, `sw.js`, `manifest.webmanifest`, `css/`, `js/`, `vendor/`, `icons/`) from any folder on a DIFFERENT
   host. Not a second folder on jhoffmanteacher.github.io: every site on that address shares the browser's storage, so
   two copies there would share one library and one offline copy.
-  A new address is a new app on the tablet: install it there and use Library → "Back up / Sync" → "Restore from backup".
+  A new address is a new app on the tablet: install it there and use Menu (☰, top left) → "Restore from backup".
 
 ## (d) A tablet lost its data
-- Library → "Back up / Sync" → "Restore from backup", pick the latest backup zip. It is all or nothing: a damaged zip changes nothing.
+- Menu (☰, top left) → "Restore from backup", pick the latest backup zip. It is all or nothing: a damaged zip changes nothing.
 - If you use Sync, Google Drive also holds weekly copies: Drive → "ChartShark" (or "Setlist Stand", its name before 2026-11-25) → "Backups". Download the newest zip to the tablet first (the Drive picker inside Restore has failed before), then Restore from backup and pick it from Downloads.
 - Without a backup nothing can be recovered: the songs lived only on that tablet. That is why the Library
   nags about backups; back up after every change to the library.
@@ -81,9 +83,9 @@ a still newer update is installed elsewhere: reload it before changing anything.
 
 ## (f) Sync did something wrong
 Sync copies a change on one tablet to the other, so a mistake can be copied too (a song deleted by accident, a library restored from an old backup).
-1. On the tablet that still has the good library: Library → "Back up / Sync" → "Back up everything". Keep that file safe.
-2. Stop it spreading: on both tablets, Library → "Back up / Sync" → "Google Drive settings" → "Disconnect". Nothing is sent to Google after that, and nothing on the tablet changes.
-3. To start clean: in Google Drive on a computer, delete the folder "ChartShark" (or "Setlist Stand", its name before 2026-11-25) (this loses nothing on the tablets: every tablet keeps its own copy). On BOTH tablets restore the same good backup (Library → "Back up / Sync" → "Restore from backup"), then on one tablet connect and tap Sync, then on the other.
+1. On the tablet that still has the good library: Menu (☰, top left) → "Back up everything". Keep that file safe.
+2. Stop it spreading: on both tablets, Menu (☰, top left) → "Google Drive settings" → "Disconnect". Nothing is sent to Google after that, and nothing on the tablet changes.
+3. To start clean: in Google Drive on a computer, delete the folder "ChartShark" (or "Setlist Stand", its name before 2026-11-25) (this loses nothing on the tablets: every tablet keeps its own copy). On BOTH tablets restore the same good backup (Menu (☰, top left) → "Restore from backup"), then on one tablet connect and tap Sync, then on the other.
 4. Restoring an OLDER backup while Sync is still connected does not hold: the next Sync brings back whatever the other tablet changed since, because the newer change wins. Disconnect first (step 2).
 5. Keep the clock of both tablets on "automatic": the newer change wins, and the tablet's clock says which is newer.
 6. One song was deleted by mistake and the sync carried it to Drive (since 2026-12-22): its PDF is in Google Drive's bin for about 30 days. In Drive on a computer: Bin (or Trash) → find the PDF by the song's name → Restore, download it, then add it in ChartShark with Add PDFs. Its pen marks are not in that PDF; a backup from before the deletion has both.

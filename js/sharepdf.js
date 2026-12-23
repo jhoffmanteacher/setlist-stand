@@ -31,7 +31,8 @@ export async function wrapPackage(zipBlob, {count, setName = ''}){
   if(setName) line('Setlist: ' + setName, {size:18, font:bold});
   line(plural(count, 'song'), {size:18, gap:28});
   line('This file holds charts for the ChartShark app.');
-  line('In ChartShark tap Import, then Import a share package, and pick this file.');
+  line('In ChartShark open the menu (top left), Import, Import a share package.');
+  line('Then pick this file.');
   line('On Android you can also Share this file to ChartShark.', {gap:28});
   line('If ChartShark adds this page as a song, update the app and import again.', {size:12});
   return new Blob([await doc.save({useObjectStreams:false})], {type:'application/pdf'});

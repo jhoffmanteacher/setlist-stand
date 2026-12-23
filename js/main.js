@@ -4,6 +4,7 @@ import {openStore, load, ensureHashes, initChanged, songById} from './store.js';
 import {renderLibrary, onClick as libraryClick, addFiles, newVersion} from './library.js';
 import {renderSetlists, onClick as setlistClick, closeSet, showSet, initSetlists} from './setlists.js';
 import {importSetlistText} from './setlisttext.js';
+import {openAppMenu} from './appmenu.js';
 import {backupNow, restoreFrom} from './backup.js';
 import {initViewer, openViewer, resumeState} from './viewer.js';
 import {dropLeftover, sync as syncHistory} from './backnav.js';
@@ -66,6 +67,7 @@ function render(){
 }
 hooks.render = render;
 
+$('#menuBtn').onclick = e => { if(!ready) return; const b = e.currentTarget; b.focus(); openAppMenu(b); };       // focus first: Safari does not focus a tapped button, and every box from the menu gives focus back to it
 $('#tLib').onclick = () => { tab = 'lib'; render(); };
 $('#tSets').onclick = () => { tab = 'sets'; closeSet(); render(); };
 $('#file').onchange = async e => { if(!ready){ e.target.value = ''; return; } const fs = [...e.target.files]; e.target.value = ''; await addFiles(fs); };
@@ -73,7 +75,7 @@ $('#newVersionFile').onchange = async e => { if(!ready){ e.target.value = ''; re
 $('#splitFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await startSplit(f); };
 $('#shareFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await importPackage(f); };
 $('#chartUpdateFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await importChartUpdates(f); };
-$('#setTextFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await importSetlistText(f, showSet); };
+$('#setTextFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await importSetlistText(f, id => { tab = 'sets'; showSet(id); }); };       // from the menu on the Library too: show the new setlist (called only when one was made)
 $('#restoreFile').onchange = async e => { if(!ready){ e.target.value = ''; return; } const f = e.target.files[0]; e.target.value = ''; await restoreFrom(f, render, {drive:driveSetUp()}); };
 
 async function onTap(e){
@@ -81,7 +83,7 @@ async function onTap(e){
   const d = b.dataset;
   if(!ready) return;
   if('undo' in d) return undo();                     // the Undo button in the header's status row (js/undo.js, js/nudge.js)
-  if('backupnow' in d) return backupNow(b);          // the reminder's Back up now (the Library's Back up / Sync menu is js/library.js)
+  if('backupnow' in d) return backupNow(b);          // the reminder's Back up now (the menu's is js/appmenu.js)
   if(await driveClick(b, d)) return;
   if(await collClick(b, d)) return;
   if(await libraryClick(b, d)) return;

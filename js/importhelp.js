@@ -1,4 +1,4 @@
-/* Import -> From a website or another app: how to get chords and PDFs from a browser into ChartShark, on Android and on
+/* Menu -> Import -> From a website or another app: how to get chords and PDFs from a browser into ChartShark, on Android and on
    iPad, with the two iPad Shortcuts' setup steps and a Copy button for the chords Shortcut's script. Words only: nothing
    here reads or fetches anything. docs/SHARE-AND-PASTE.md says the same for reading outside the app (the pastechords loop
    checks that its script is CHORDS_SCRIPT, character for character).
@@ -29,28 +29,28 @@ const html = () => `<h2>From a website or another app</h2>
 <li>No ChartShark in the Share list? Install it from Chrome's menu (<b>Add to Home screen</b>), or remove it and install it again.</li>
 </ul></details>
 <details class="howto" open><summary>iPad: chords</summary>
-<p>Easiest: select the chords, <b>Copy</b>, then here: Import → <b>Paste chords</b> → <b>Paste</b>.</p>
+<p>Easiest: select the chords, <b>Copy</b>, then here: Menu (☰, top left) → <b>Import</b> → <b>Paste chords</b> → <b>Paste</b>.</p>
 <p>Or set up the <b>Chords to ChartShark</b> Shortcut once, so Share in Safari copies the chords and the song's name for you:</p>
 <ol>
 <li>Settings → Apps → Shortcuts → Advanced: turn on <b>Allow Running Scripts</b> (iPadOS 16 and 17: Settings → Shortcuts → Advanced).</li>
 <li>Shortcuts app → <b>+</b>. Name it <b>Chords to ChartShark</b>. In its details (ⓘ) turn on <b>Show in Share Sheet</b>. Then tap the top line (<b>Receive … from Share Sheet</b>) and tick only <b>Safari web pages</b>.</li>
 <li>Add <b>Run JavaScript on Web Page</b>. Delete the example code and paste the script (tap Copy script below).</li>
-<li>Add <b>Copy to Clipboard</b>, then <b>Show Notification</b>: <i>Chords copied. In ChartShark: Import, Paste chords, Paste.</i></li>
+<li>Add <b>Copy to Clipboard</b>, then <b>Show Notification</b>: <i>Chords copied. In ChartShark: Menu, Import, Paste chords, Paste.</i></li>
 </ol>
 <pre class="howtoscript">${esc(CHORDS_SCRIPT)}</pre>
 <div class="howtobtns"><button type="button" data-copyscript>Copy script</button></div>
-<p class="hint">To use it: Safari → Share → <b>Chords to ChartShark</b> (the first time, tap <b>Allow</b>), then open ChartShark → Import → Paste chords → Paste. A Shortcut can't open ChartShark for you (it would open Safari's own copy, which has no library).</p>
+<p class="hint">To use it: Safari → Share → <b>Chords to ChartShark</b> (the first time, tap <b>Allow</b>), then open ChartShark → Menu (☰, top left) → Import → Paste chords → Paste. A Shortcut can't open ChartShark for you (it would open Safari's own copy, which has no library).</p>
 </details>
 <details class="howto" open><summary>iPad: PDFs</summary>
-<p>Without setup: Share → <b>Save to Files</b>, then here: Import → <b>PDFs from Files</b>.</p>
+<p>Without setup: Share → <b>Save to Files</b>, then here: Menu (☰, top left) → <b>Import</b> → <b>PDFs from Files</b>.</p>
 <p>Or set up the <b>PDF to ChartShark</b> Shortcut once, so every PDF goes to one folder in one tap:</p>
 <ol>
 <li>Files app → iCloud Drive (or On My iPad): make a folder named <b>${INBOX_FOLDER}</b>.</li>
 <li>Shortcuts app → <b>+</b>. Name it <b>PDF to ChartShark</b>. In its details (ⓘ) turn on <b>Show in Share Sheet</b>. Then tap the top line (<b>Receive … from Share Sheet</b>) and tick only <b>PDFs</b> and <b>Files</b>.</li>
 <li>Add <b>Save File</b>. Turn <b>Ask Where to Save</b> off and pick the <b>${INBOX_FOLDER}</b> folder.</li>
-<li>Add <b>Show Notification</b>: <i>Saved. In ChartShark: Import, PDFs from Files.</i></li>
+<li>Add <b>Show Notification</b>: <i>Saved. In ChartShark: Menu, Import, PDFs from Files.</i></li>
 </ol>
-<p class="hint">To use it: open the PDF in Safari (or Mail, or Files) → Share → <b>PDF to ChartShark</b>. Then ChartShark → Import → <b>PDFs from Files</b> → ${INBOX_FOLDER}, and pick them (Select lets you take several). ChartShark can't empty the folder: delete the PDFs there in Files once they are added (if you pick one again, ChartShark asks before adding it twice).</p>
+<p class="hint">To use it: open the PDF in Safari (or Mail, or Files) → Share → <b>PDF to ChartShark</b>. Then ChartShark → Menu (☰, top left) → Import → <b>PDFs from Files</b> → ${INBOX_FOLDER}, and pick them (Select lets you take several). ChartShark can't empty the folder: delete the PDFs there in Files once they are added (if you pick one again, ChartShark asks before adding it twice).</p>
 <p class="hint">Google Drive can't be the drop-off: ChartShark's Drive permission only lets it see the files it saved there itself.</p>
 </details>
 <div class="btns"><button type="button" class="pri" data-x>Done</button></div>`;

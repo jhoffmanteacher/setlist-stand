@@ -10,7 +10,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {FIX, TMP, ROOT, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, download, openShareMenu, answerRestore, closeRestored} from './harness.mjs';
+import {FIX, TMP, ROOT, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, download, openShareMenu, answerRestore, closeRestored, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {readPackage} from './share-lib.mjs';
 
@@ -278,7 +278,7 @@ print(json.dumps(out))`;
     await page.waitForSelector('.collbar [data-collpick]');
     assert(await page.locator('#view img, #view [onerror]').count() === 0, 'a crafted collection name became markup');
     /* ...and in the manager, the Edit dialog's tick boxes and the "Add songs to" list */
-    await page.click('#view [data-collmanage]');
+    await openAppMenu(page, 'colls');
     await page.locator('.collmgr .mname').first().waitFor();
     assert(await page.locator('.collmgr img, .collmgr [onerror]').count() === 0 && (await page.locator('.collmgr .mname', {hasText: '<img'}).count()) === 1, 'a crafted collection name is not shown as plain text in the manager');
     await page.click('.collmgr [data-x]');
@@ -287,7 +287,7 @@ print(json.dumps(out))`;
     assert(await page.locator('.modal img, .modal [onerror]').count() === 0 && await page.locator('.modal fieldset.checks label', {hasText: '<img'}).count() === 1, 'a crafted collection name is not shown as plain text in Edit');
     await page.click('.modal [data-x]');
     const labels = await page.locator('.collbar button').evaluateAll(l => l.map(b => b.textContent));
-    assert(JSON.stringify(labels) === JSON.stringify(['All', NAME, 'Local band', 'Collections']), 'picker buttons: ' + JSON.stringify(labels));
+    assert(JSON.stringify(labels) === JSON.stringify(['All', NAME, 'Local band']), 'picker buttons: ' + JSON.stringify(labels));
     /* choosing it lists only the songs in it; the unknown id "ghost" counts for nothing, and the setlist (in "ghost" only) is not in it */
     await page.click('.collbar [data-collpick="c1"]');
     assert(JSON.stringify(await page.locator('#libList [data-open]').evaluateAll(l => l.map(b => b.getAttribute('data-open')))) === '["s1"]', 'the collection shows the wrong songs');
@@ -299,7 +299,7 @@ print(json.dumps(out))`;
     /* a library whose only collection ids are unknown shows no picker but the Collections button, and nothing is hidden */
     await inStore(page, async S => { await S.putAll([{store: 'colls', key: 'c1', value: {id: 'c1', deleted: true, updated: 99}}, {store: 'colls', key: 'local', value: {id: 'local', deleted: true, updated: 99}}]); });
     await s.goto();
-    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 1 && await page.locator('#libList [data-open]').count() === 3, 'with no live collection the library shows the picker or hides songs');     // only the lone Collections button, in the search row (Jonathan, 2026-12-21)
+    assert(await page.locator('.collbar').count() === 0 && await page.locator('[data-collmanage]').count() === 0 && JSON.stringify(await page.locator('#view .bar').first().locator('button').allTextContents()) === JSON.stringify(['Add PDFs']) && await page.locator('#libList [data-open]').count() === 3, 'with no live collection the library shows the picker or hides songs');     // the search row holds Add PDFs alone; Collections is in the menu (Jonathan, 2026-12-23)
     noErrors(s);
   } finally { await s.close(); }
 }},

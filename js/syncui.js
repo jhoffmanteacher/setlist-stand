@@ -1,4 +1,4 @@
-/* The Google Drive control (Jonathan, 2026-11-22: it lives in the Library's Back up / Sync menu): "Google Drive settings" opens
+/* The Google Drive control (Jonathan, 2026-11-22: it lives in the menu, top left, js/appmenu.js): "Google Drive settings" opens
    the Google Drive box (Sync, Connect, "Connected to Google Drive as ... until ...", Disconnect, "Last synced"), and the bottom of the
    Library keeps one read-only line with the same status sentence. Also what the app says when it comes back from Google.
    Everything here happens only when a button is tapped (or when the page returns from a sign-in the person started, to carry
@@ -30,12 +30,12 @@ function notice(title, text){
   return m;
 }
 /* A dialog gives focus back to the button that opened it; when the Google Drive box was redrawn meanwhile that button is gone,
-   so put focus on the box's first button (or, with the box closed, on the Library's Back up / Sync button) instead of leaving
+   so put focus on the box's first button (or, with the box closed, on the menu button) instead of leaving
    it on the page. */
 function refocus(){
   const a = document.activeElement;
   if(a && a !== document.body && a.isConnected) return;
-  const b = $('#driveCtl button') || $('#libMenus [data-backupmenu]'); if(b) b.focus();
+  const b = $('#driveCtl button') || $('#menuBtn'); if(b) b.focus();
 }
 
 /* The state in words, and the buttons that go with it. The status sentence is drawn twice: alone (no buttons) in the read-only
@@ -66,8 +66,8 @@ export function renderDrive(){
   else if(box.dataset.line !== line) old.outerHTML = line;
   box.dataset.line = line;
 }
-/* True when Drive has been used on this tablet: signed in now (or earlier in this visit), or synced here before. The Back up /
-   Sync menu's "Sync with Google Drive" says "Connect Google Drive first" otherwise. */
+/* True when Drive has been used on this tablet: signed in now (or earlier in this visit), or synced here before. The menu's
+   "Sync with Google Drive" says "Connect Google Drive first" otherwise. */
 export function driveSetUp(){
   return signInState().state !== 'none' || lastSync() > 0;
 }
@@ -177,7 +177,7 @@ export async function syncNow(){
   try{ await load(); }catch(e){}
   hooks.render(); renderDrive();
   const m = reportDialog(rep, state, failure), ok = m.querySelector('[data-ok]'), closeIt = ok.onclick;
-  ok.onclick = () => { closeIt(); refocus(); };            // the Sync button that opened it was redrawn meanwhile: focus goes to the Google Drive box, or the Back up / Sync button
+  ok.onclick = () => { closeIt(); refocus(); };            // the Sync button that opened it was redrawn meanwhile: focus goes to the Google Drive box, or the menu button
 }
 
 function disconnectDialog(){

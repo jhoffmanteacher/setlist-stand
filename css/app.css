@@ -34,6 +34,8 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .app{max-width:960px;margin:0 auto;padding:0 max(4vw,16px) 80px}
 .top{display:flex;align-items:center;gap:8px 12px;padding:14px 0 8px;flex-wrap:wrap}
 .top h1{font-size:40px;margin-right:auto}
+/* The menu button, the three lines at the top left (js/appmenu.js) */
+#menuBtn{flex:none;width:44px;min-height:44px;padding:0;border:0;background:transparent;display:grid;place-items:center;margin-left:-8px}
 .tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
 .tabs button{border:0;background:transparent}
 .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
@@ -168,12 +170,9 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 /* Collections: the picker under the tabs, the manager dialog and the tick boxes in Edit */
 .collbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}
 .collchips{display:contents}
-/* The Library's top is ONE row on a wide window (Jonathan, 2026-12-21): search, Add PDFs, Import / Share / Back up and Sync, and the lone
-   Collections button when there are no collections. #libMenus stays in the page as the wrapper the tests find, but takes no box of its
-   own here, so its buttons wrap with the others. The phone layer (below) gives it a line of its own. */
+/* The Library's top is ONE row: search and Add PDFs (everything else is in the menu, Jonathan 2026-12-23) */
 .libtop{margin-bottom:10px}
-.libtop input{flex:1 1 150px}                  /* room for every button beside it down to an 800 px window */
-#libMenus{display:contents}
+.libtop input{flex:1 1 150px}
 .collbar button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .collmgr .box{width:min(640px,100%)}
 .mgr{display:flex;flex-direction:column;gap:10px;overflow:auto}
@@ -327,8 +326,23 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
 .menulist{display:flex;flex-direction:column;gap:10px}
 .menuitem{white-space:normal;display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:64px;padding:10px 16px;text-align:left}
 .menuitem b{font-size:20px}
-.menuitem span{font-size:16px;color:var(--mute);font-weight:400}
+.menuitem span{font-size:16px;color:var(--mute);font-weight:400;max-width:100%;overflow-wrap:anywhere}
 .menuitem:disabled{opacity:.4}
+.menugroup{margin:10px 4px 0;font:700 14px/1.3 Barlow,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.menugroup:first-child{margin-top:0}
+/* The app's menu (js/appmenu.js): a panel on the left edge, the full height, its title and Close staying put while the items scroll */
+.modal.side{display:flex;justify-content:flex-start;align-items:stretch;padding:0}
+.modal.side .box{width:min(360px,88vw);max-width:none;max-height:none;border-radius:0 14px 14px 0;gap:6px;
+  padding:0 12px 0 max(12px,env(safe-area-inset-left));animation:sidein .18s ease-out}
+.modal.side .box>h2{top:0;margin:0;padding:calc(12px + env(safe-area-inset-top)) 4px 6px}
+.modal.side .box>.btns:last-child{bottom:0;margin:auto 0 0;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
+.modal.side .btns button{flex:1}
+.modal.side .menulist{flex:none;gap:6px}
+.modal.side .menuitem{min-height:52px;padding:6px 12px;gap:0;border:0;background:var(--bg);line-height:1.3}
+.modal.side .menuitem b{font-size:18px}
+.modal.side .menuitem span{font-size:14px}
+@keyframes sidein{from{transform:translateX(-100%)}to{transform:none}}
+@media(prefers-reduced-motion:reduce){.modal.side .box{animation:none}}
 .syncdel{list-style:none;margin:0;padding:0;max-height:45vh;overflow:auto;overflow-wrap:anywhere}
 
 /* songbook splitter: the list of songs on the left, the book's pages on the right (stacked in portrait) */
@@ -416,18 +430,14 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   .top h1{font-size:28px;white-space:nowrap}
   .tabs button{padding:0 12px}
   .bar{margin:6px 0 10px;gap:8px}
-  .bar input{flex:1 1 60px}         /* room for "Undo: …" beside Add PDFs at 360 px */
+  .bar input{flex:1 1 60px}         /* room for Add PDFs beside it at 280 px */
   .collbar{flex-wrap:nowrap;margin:2px 0 6px}
-  .collbar>button{flex:none}                                    /* the Collections button stays on screen */
   .collchips{display:flex;gap:8px;flex:1 1 auto;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px;
     -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}   /* the fade says it scrolls */
   .collchips::-webkit-scrollbar{display:none}
   .collchips button{flex:none}
   .nudge span{flex-basis:100%}
-  #libMenus{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:8px}      /* its own line: search and Add PDFs above, Import / Share / Back up below */
-  #libMenus button{flex:1 1 auto;padding:0 10px}
   .libtop{margin-bottom:6px}
-  .libtop>[data-collmanage]{flex:1 1 100%}                         /* the lone Collections button: a full line, not a stray one */
   button.undobtn{max-width:min(200px, 50vw);padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}
@@ -447,13 +457,16 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   .menuitem b{font-size:24px}
   .menuitem span{font-size:19px}
   .tag{font-size:15px}
+  .modal.side .menuitem b{font-size:21px}
+  .modal.side .menuitem span{font-size:17px}
+  .menugroup{font-size:16px}
   .jump .jbrk{font-size:18px}
   .jump .jnow{font-size:16px}
   .az button{font-size:16px}
   .rclist .row .s{font-size:19px}
   #toast{font-size:19px}
   .box h2{font-size:32px}
-  .tabs,.collbar,.tonight,#libMenus,.bar input{font-size:18px}
+  .tabs,.collbar,.tonight,.bar input{font-size:18px}
   .readyline,.libcount{font-size:16px}      /* the header keeps its height: the first song row stays on screen (phone 1) */
   .libsort{font-size:16px}
   .libhead{margin-bottom:2px}
@@ -505,3 +518,9 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
 .howto li{margin:4px 0}
 .howtoscript{margin:4px 0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;-webkit-user-select:text;user-select:text}
 .howtobtns{display:flex;justify-content:flex-start}
+/* A narrow window (a phone, Split View): the menu button, the name and the tabs stay on one line down to 360 px; under that the tabs wrap below. */
+@media(max-width:420px){
+  .top{gap:6px}
+  .top h1{font-size:24px}
+  .app .top .tabs button{padding:0 8px;font-size:17px}
+}

@@ -1,4 +1,4 @@
-/* The Share screens: pick songs (Library), one song (its menu) or a setlist, make the package, then send it from the share sheet
+/* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, make the package, then send it from the share sheet
    (the zip inside a one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself) or, where nothing can be shared,
    save the zip. */
 import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';

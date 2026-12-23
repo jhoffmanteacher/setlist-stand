@@ -21,7 +21,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, snapshot, diff, openMenu} from './harness.mjs';
+import {FIX, assert, sleep, snapshot, diff, openAppMenu} from './harness.mjs';
 import {makeSiteCopy, removeCopy, missing404, goOffline, cacheName, precachePaths, navCounter, swState, cacheKeys, waitInstalled, askUpdate, until} from './site-copy.mjs';
 
 const subText = page => page.locator('#vSub').textContent();
@@ -599,7 +599,7 @@ export const loops = [
       await returning(s, nav);
       await addSong(page);
       /* a dialog is open when the update is found */
-      await openMenu(page, 'Back up / Sync');
+      await openAppMenu(page);
       ctx.server.root = v2;
       nav.reset();
       await updateUntil(page, () => bannerOffered(page), '#update was not offered');
@@ -613,7 +613,7 @@ export const loops = [
       await until(async () => !(await dialog()), 'the dialog did not close on Escape', 5000);
       await until(() => bannerShown(page), 'the update banner did not show once the dialog closed', 5000).catch(e => c.check(false, e.message));
       /* the banner is up and a dialog opens over it */
-      await openMenu(page, 'Back up / Sync');
+      await openAppMenu(page);
       await sleep(300);
       c.check(!(await bannerShown(page)), 'the update banner stays on top of a dialog opened after it');
       await page.keyboard.press('Escape');

@@ -17,7 +17,7 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, assert, idbAll, snapshot, diff, openSetMenu} from './harness.mjs';
+import {FIX, TMP, JSZip, assert, idbAll, snapshot, diff, openSetMenu, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setDelete} from './setrow.mjs';
 
@@ -73,7 +73,7 @@ async function loopStamps(ctx){
       await page.click('#tSets');
     }
     await page.click('#tLib');
-    await page.click('#view [data-collmanage]');
+    await openAppMenu(page, 'colls');
     for(const name of ['Keep Band', 'Gone Band']){
       await page.click('.collmgr [data-newcoll]');
       await page.locator('.collname input').fill(name);
@@ -165,7 +165,7 @@ async function loopStamps(ctx){
     });
     const old = Object.values(await idbAll(page, 'songs')).find(x => !known.has(x.id));
     assert(old && old.updated >= tNv - 1000 && old.updated <= Date.now() + 1000, `New version: the old chart's new song has updated ${old && old.updated}, not about now`);
-    const mgr = async () => { await page.click('#tLib'); await page.click('#view [data-collmanage]'); await page.locator('.collmgr').waitFor({timeout: 5000}); };
+    const mgr = async () => { await page.click('#tLib'); await openAppMenu(page, 'colls'); await page.locator('.collmgr').waitFor({timeout: 5000}); };
     await edit('rename a collection', [['colls', K1.id]], async () => {
       await mgr(); await page.click(`.collmgr [data-mren="${K1.id}"]`);
       await page.locator('.collname input').fill('Kept Band');

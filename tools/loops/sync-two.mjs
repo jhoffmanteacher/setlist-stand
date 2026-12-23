@@ -152,7 +152,7 @@ const settled = async (page, ms = 20000) => {
 };
 const stamp = (t, what) => `${t.name}: ${what}`;
 
-/* Signs in from Connect Google Drive in the Google Drive box (Back up / Sync -> Google Drive settings; Sync signs in by itself,
+/* Signs in from Connect Google Drive in the Google Drive box (Menu -> Google Drive settings; Sync signs in by itself,
    this is for loops that want to be signed in first). */
 export async function signIn(t){
   const {page, google} = t;
@@ -168,7 +168,7 @@ export async function signIn(t){
   if(d) throw new Error(stamp(t, `a box after signing in: ${d.title}: ${d.text.slice(0, 200)}`));
 }
 
-/* Taps Sync (Back up / Sync -> Sync with Google Drive) and gets through the first-time note and the sign-in. Returns the first sync box ({title, text}). */
+/* Taps Sync (Menu -> Sync with Google Drive) and gets through the first-time note and the sign-in. Returns the first sync box ({title, text}). */
 export async function tapSync(t, {timeout = 40000} = {}){
   const {page, google} = t;
   Object.assign(google.auth, {mode: 'ok', expiresIn: 3599});

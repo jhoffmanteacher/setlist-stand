@@ -47,7 +47,7 @@
 */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, sha256, idbAll, snapshot, diff, restoreZip, backupNow, wipe, sleep, openSetMenu, annotSettled} from './harness.mjs';
+import {FIX, sha256, idbAll, snapshot, diff, restoreZip, backupNow, wipe, sleep, openSetMenu, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setAct, answerSetDelete} from './setrow.mjs';
 
@@ -378,14 +378,13 @@ function checkSet(M, set, got){
 }
 
 /* ---------- IndexedDB vs model ---------- */
-/* The picker under the tabs: nothing but a "Collections" button until a collection exists; then All, each collection A to Z (the
-   default marked), and the button. */
-/* With no collections the lone Collections button is in the Library's search row or the Setlists list's button row, not in a picker row (2026-12-21). */
-const readPicker = page => page.evaluate(() => [...document.querySelectorAll('#view .collbar button, #view .bar > [data-collmanage]')].map(b => ({t: b.textContent, on: b.getAttribute('aria-pressed')})));
+/* The picker under the tabs: nothing until a collection exists; then All and each collection A to Z (the default marked). Collections
+   themselves are made and renamed from the menu (2026-12-23). */
+const readPicker = page => page.evaluate(() => [...document.querySelectorAll('#view .collbar button')].map(b => ({t: b.textContent, on: b.getAttribute('aria-pressed')})));
 function checkPicker(M, got){
   const live = liveColls(M).sort(byCollName);
-  const want = live.length ? [{t: 'All', on: String(!M.shown)}, ...live.map(c => ({t: c.name + (M.def === c.label ? ' (default)' : ''), on: String(M.shown === c.label)})), {t: 'Collections', on: null}]
-    : [{t: 'Collections', on: null}];
+  const want = live.length ? [{t: 'All', on: String(!M.shown)}, ...live.map(c => ({t: c.name + (M.def === c.label ? ' (default)' : ''), on: String(M.shown === c.label)}))]
+    : [];
   return JSON.stringify(got) === JSON.stringify(want) ? [] : [`collection picker:\n      shown    ${fmt(got)}\n      expected ${fmt(want)}`];
 }
 const keysAre = (o, ks) => JSON.stringify(Object.keys(o).sort()) === JSON.stringify(ks.slice().sort());
@@ -999,7 +998,7 @@ A.deleteSet = {w: 0.8, plan: (M, r) => { const st = setPick(M, r, () => true); r
 const mgrRows = page => page.evaluate(() => [...document.querySelectorAll('.collmgr .mrow')].map(r => ({id: r.querySelector('[data-mren]').dataset.mren, name: r.querySelector('.mname').textContent, def: r.querySelector('[data-mdef]').textContent})));
 async function openMgr(s, M){
   await toLib(s, M, true);
-  await s.page.click('#view [data-collmanage]');
+  await openAppMenu(s.page, 'colls');
   await s.page.locator('.collmgr').waitFor({timeout: 5000});
 }
 async function checkMgr(s, M){

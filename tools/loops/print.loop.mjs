@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu, annotSettled} from './harness.mjs';
+import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 const PL = requireUmd(path.join(ROOT, 'vendor', 'pdf-lib.min.js'));
@@ -402,7 +402,7 @@ async function downloadAllRun(page, {stopAt = null} = {}){
   page.on('download', onDl);
   try{
     await page.evaluate(() => { const t = document.querySelector('#toast'); if(t) t.textContent = ''; });
-    await page.click('#view [data-dlall]');
+    await openAppMenu(page, 'dlall');
     const m = page.locator('.modal');
     await m.locator('[data-ok]').waitFor();
     const ask = (await m.textContent()).replace(/\s+/g, ' ');

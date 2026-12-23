@@ -204,7 +204,7 @@ export async function restoreZip(page, file, timeout = 180000){
 }
 export async function backupNow(page){
   await page.click('#tLib');
-  return download(page, () => openBackupMenu(page, 'backup'));       // Back up / Sync -> Back up everything
+  return download(page, () => openBackupMenu(page, 'backup'));       // Menu -> Back up everything
 }
 /* Wipe the app's database (as a fresh install would be). */
 export const wipe = async page => {
@@ -255,19 +255,36 @@ export async function onScreen(page, sel){
   throw new Error('the screen kept changing under ' + sel + ' while it was being checked (three tries)');
 }
 
-/* A Library menu box (Import, and the others): tap the menu button whose text is `buttonText`, wait for the box,
-   and return {box, title, items} (Playwright locators; items are its [data-item] buttons, in order). */
+/* A menu box by the button that opens it on the screen (the open setlist's 'More'): tap the button whose text is `buttonText`,
+   wait for the box, and return {box, title, items} (Playwright locators; items are its [data-item] buttons, in order). */
 export async function openMenu(page, buttonText){
   await page.locator('#view').getByRole('button', {name: buttonText, exact: true}).click();
   const box = page.locator('.modal.menubox'); await box.waitFor();
   return {box, title: box.locator('h2'), items: box.locator('[data-item]')};
 }
-/* The Import box: open it and tap one item ('files', 'paste', 'web', 'split', 'import' or 'chartupdate'). 'share' taps
-   the Library's own Share songs button (it was the last item of the old Share / Import box; Jonathan, 2026-11-28). */
+/* The app's menu slides in: wait until it has arrived before measuring or tapping by position. */
+export const menuSettled = page => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.animationName === 'sidein').map(a => a.finished)));
+/* The app's menu (the three lines at the top left, both tabs): open it and, when `item` is given, tap that item ('import', 'share',
+   'sync', 'backup', 'restore', 'drive', 'colls', 'dlall' or 'pedal'). `tap` taps with a finger (a touch page). */
+export async function openAppMenu(page, item, {tap = false} = {}){
+  const press = l => tap ? l.tap() : l.click();
+  await press(page.locator('#menuBtn'));
+  const box = page.locator('.modal.menubox.side'); await box.waitFor();
+  await menuSettled(page);
+  if(item) await press(box.locator(`[data-item="${item}"]`));
+  return {box, title: box.locator('h2'), items: box.locator('[data-item]')};
+}
+/* Menu -> Import -> one item ('files', 'paste', 'web', 'split', 'import', 'chartupdate' or 'setlist'). */
+export async function openImport(page, item, {tap = false} = {}){
+  await openAppMenu(page, 'import', {tap});
+  const l = page.locator('.modal.menubox:not(.side)'); await l.waitFor();
+  const it = l.locator(`[data-item="${item}"]`);
+  if(tap) await it.tap(); else await it.click();
+}
+/* The same, and 'share' for Menu -> Share songs. */
 export async function openShareMenu(page, item){
-  if(item === 'share'){ await page.locator('#view [data-sharelib]').click(); return; }
-  const m = await openMenu(page, 'Import');
-  await m.box.locator(`[data-item="${item}"]`).click();
+  if(item === 'share') await openAppMenu(page, 'share');
+  else await openImport(page, item);
 }
 /* An open setlist's More box (the Setlists tab, a setlist open): open it and tap one item ('gig', 'print', 'share', 'dup',
    'rename' or 'colls'). */
@@ -275,13 +292,10 @@ export async function openSetMenu(page, item){
   const m = await openMenu(page, 'More');
   await m.box.locator(`[data-item="${item}"]`).click();
 }
-/* The Back up / Sync box: open it and tap one item ('backup', 'restore', 'sync' or 'drive'). */
-export async function openBackupMenu(page, item){
-  const m = await openMenu(page, 'Back up / Sync');
-  await m.box.locator(`[data-item="${item}"]`).click();
-}
-/* The Google Drive box (Back up / Sync -> Google Drive settings), which holds what the Library's Drive control used to: its
-   status sentence and its buttons. Opened if it is not open yet (the Library must be showing); returns its locator. */
+/* The menu's backup and sync items ('backup', 'restore', 'sync' or 'drive'). */
+export const openBackupMenu = (page, item) => openAppMenu(page, item);
+/* The Google Drive box (Menu -> Google Drive settings), which holds what the Library's Drive control used to: its
+   status sentence and its buttons. Opened if it is not open yet (no other box may be open); returns its locator. */
 export async function driveBox(page){
   const box = page.locator('.modal.drivebox');
   if(!(await box.count())){ await openBackupMenu(page, 'drive'); await box.waitFor({timeout: 8000}); }

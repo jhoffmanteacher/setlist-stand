@@ -1,5 +1,5 @@
 /*
- * Text setlist loops: Setlists -> Import from a file (text files and setlist PDFs).
+ * Text setlist loops: Menu -> Import -> Setlist from a file (text files and setlist PDFs).
  *
  * What is closed here: text files are written in Node, each with a setlist written down BY HAND beside it (song titles
  * and break names, in order: an independent expectation, not computed by the app's matcher). They go in through the real
@@ -14,7 +14,7 @@
  * Alternates block and a Legend under the sets), with the expected setlist written by hand beside them; the gig date read
  * from the title (or the file name) is saved only while its box is ticked. A PDF with no text (a scan) is refused.
  */
-import {PDFDocument, PDFLib, assert, sleep, snapshot, diff, idbAll, backupNow, wipe, restoreZip} from './harness.mjs';
+import {PDFDocument, PDFLib, assert, sleep, snapshot, diff, idbAll, backupNow, wipe, restoreZip, openImport, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 /* Wraps IDBDatabase.prototype.transaction before the app starts (the same probe as the share import loop). */
@@ -88,11 +88,12 @@ async function buildLibrary(page){
 async function importText(page, name, data, opts = {}){
   await page.click('#tSets');
   if(await page.locator('#view [data-allsets]').count()) await page.click('#view [data-allsets]');
+  if(opts.fromLibrary) await page.click('#tLib');
   await page.evaluate(() => { window.__tx.length = 0; document.querySelector('#toast').textContent = ''; });
   const before = new Set((await liveSets(page)).map(s => s.id));
   const file = {name, mimeType: opts.type || 'text/plain', buffer: Buffer.isBuffer(data) ? data : enc(data)};
   if(opts.button){
-    const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#view [data-importtext]')]);
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), openImport(page, 'setlist')]);
     await fc.setFiles(file);
   } else await page.setInputFiles('#setTextFile', file);
   await page.waitForFunction(() => { const h = document.querySelector('.modal h2'); return h && h.textContent !== 'Reading the PDF'; }, null, {timeout: 10000});   // a PDF is read first
@@ -239,16 +240,19 @@ async function mainLoop(ctx){
     let n = 0, items = 0;
     const made = [];
 
-    /* the button on the Setlists list opens a chooser for text files */
+    /* Menu -> Import -> Setlist from a file opens a chooser for text files; the old button on the Setlists list is gone */
     await page.click('#tSets');
-    const btn = page.locator('#view [data-importtext]');
-    assert(await btn.textContent() === 'Import from a file', 'the button is not on the Setlists list');
-    const bb = await btn.boundingBox(); assert(bb.height >= 44, 'the button is smaller than a touch target: ' + bb.height);
+    assert(await page.locator('#view [data-importtext]').count() === 0, 'the Setlists list still has its Import from a file button');
+    await openAppMenu(page, 'import');
+    const btn = page.locator('.modal.menubox:not(.side) [data-item="setlist"]');
+    assert(await btn.locator('b').textContent() === 'Setlist from a file' && await btn.locator('span').textContent() === 'Make a setlist from a text file or PDF list', 'the Import box item reads ' + await btn.textContent());
+    const bb = await btn.boundingBox(); assert(bb.height >= 44, 'the item is smaller than a touch target: ' + bb.height);
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.modal'));
     assert(await page.getAttribute('#setTextFile', 'accept') === '.txt,text/plain,.pdf,application/pdf', 'the chooser does not ask for text files and PDFs');
 
     for(const [i, c] of CASES.entries()){
       const before = await snapshot(page);
-      const r = await importText(page, c.name, c.pdf ? await c.pdf() : c.data || c.text, {choices: c.choices, button: i === 0, type: c.type, untickGig: c.untickGig});
+      const r = await importText(page, c.name, c.pdf ? await c.pdf() : c.data || c.text, {choices: c.choices, button: i === 0, fromLibrary: i === 0, type: c.type, untickGig: c.untickGig});
       assert(!r.refused, `${c.name}: refused: ${r.refused}`);
       assert(r.set, `${c.name}: no setlist was made (toast: ${r.toast})`);
       oneWrite(r, c.name);
@@ -269,6 +273,7 @@ async function mainLoop(ctx){
       const nph = c.want.filter(w => w[0] === 'P').length;
       assert(nph ? new RegExp(`${nph} placeholders?`).test(r.toast) : !/placeholder/.test(r.toast), `${c.name}: the toast does not count the placeholders: "${r.toast}"`);
       assert(await page.evaluate(() => document.querySelector('#view h2')?.textContent) === r.set.name, `${c.name}: the new setlist did not open`);
+      assert(await page.getAttribute('#tSets', 'aria-selected') === 'true' && await page.getAttribute('#tLib', 'aria-selected') === 'false', `${c.name}: the Setlists tab is not the one selected${i === 0 ? ' after an import started from the Library' : ''}`);
       if(c.script){
         assert(await page.evaluate(() => window.__xss) === undefined, 'a line from the file ran as a script');
         assert(r.rows[0].in === '<img src=x onerror="window.__xss=1">' && !/<img|<script/i.test(r.html.replace(/&lt;/g, '')), 'a line from the file was put in the page as HTML: ' + r.rows[0].in);

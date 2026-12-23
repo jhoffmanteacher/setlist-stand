@@ -1,4 +1,4 @@
-/* Paste chords (Import menu; also where shared text lands, js/sharein.js): chords and words copied from any web page
+/* Paste chords (Menu -> Import; also where shared text lands, js/sharein.js): chords and words copied from any web page
    become a clean chart PDF, added to the library like any other PDF.
 
    The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the

@@ -25,7 +25,7 @@ A short report when it finishes:
 ## Load it into the app
 
 1. Get `setlist-stand-from-mobilesheets.zip` onto your tablet (Drive, AirDrop, email, USB).
-2. Open ChartShark, go to the Library, tap **Back up / Sync**, then **Restore from backup**, and pick the zip.
+2. Open ChartShark, tap the menu (☰, top left), then **Restore from backup**, and pick the zip.
 
 ## Keep your music private
 
@@ -46,7 +46,7 @@ What is different under WebKit (all in `tools/loops/browser.mjs` and `tools/loop
 
 ## Chart update files (`make-chart-update.mjs`)
 
-Builds the file the app's Import -> Import chart updates reads: cleaned-up charts, each to become the New version of a song.
+Builds the file the app's Menu -> Import -> Import chart updates reads: cleaned-up charts, each to become the New version of a song.
 
     node tools/make-chart-update.mjs --backup <backup.zip> --out <file.zip> [--add-new] <pdf>...
 

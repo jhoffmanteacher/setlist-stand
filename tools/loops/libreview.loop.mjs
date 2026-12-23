@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, assert, sleep, sha256, idbAll, restoreZip, JSZip} from './harness.mjs';
+import {FIX, TMP, assert, sleep, sha256, idbAll, restoreZip, JSZip, openAppMenu} from './harness.mjs';
 import {songAct, openSongMenu} from './songrow.mjs';
 
 const T = 1700000000000;
@@ -376,7 +376,7 @@ async function loopSongFixes(ctx){
 
     /* a collection delete whose read fails: the plain sentence, nothing changed */
     const c0 = JSON.stringify(await idbAll(page, 'colls')), s0 = JSON.stringify(await idbAll(page, 'songs'));
-    await page.click('#view [data-collmanage]'); await page.locator('.collmgr').waitFor();
+    await openAppMenu(page, 'colls'); await page.locator('.collmgr').waitFor();
     const del = page.locator('.collmgr [data-mdel="c1"]');
     await del.click();
     assert(await del.textContent() === 'Tap again to delete', 'first tap on a collection\'s Delete reads ' + await del.textContent());

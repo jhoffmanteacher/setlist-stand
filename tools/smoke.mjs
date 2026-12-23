@@ -127,11 +127,12 @@ async function openSong(page, title){
   await page.waitForFunction(t => document.querySelector('#vTitle').textContent === t, title);
 }
 async function stageTap(page, fx){ await page.mouse.click(Math.round(1280 * fx), 420); }
-/* Back up everything sits in the Library's Back up / Sync box (Jonathan, 2026-11-22). */
-async function tapBackup(page){
-  await page.click('#view [data-backupmenu]');
-  await page.click('.modal.menubox [data-item="backup"]');
+/* The app's menu, the three lines at the top left (Jonathan, 2026-12-23): open it and tap one item. */
+async function appMenu(page, item){
+  await page.click('#menuBtn');
+  await page.click(`.modal.side [data-item="${item}"]`);
 }
+async function tapBackup(page){ await appMenu(page, 'backup'); }
 async function download(page, action){
   const [dl] = await Promise.all([page.waitForEvent('download', {timeout: 20000}), action()]);
   const f = path.join(TMP, `${Date.now()}-${dl.suggestedFilename()}`);
@@ -1667,7 +1668,7 @@ async function stepShare(t){
      one copy of a PDF, so the next step would rightly count them as one song. */
   const tick = async (...names) => { for(const n of names) await page.locator('.modal .pick label', {hasText: new RegExp('^' + n)}).locator('input').check(); };
   await toLibrary(page);
-  await page.click('#view [data-sharelib]');
+  await appMenu(page, 'share');
   await page.locator('.modal .pick input[type=checkbox]').first().waitFor();
   await tick('Three-page', 'Two-page');
   const a = await download(page, () => page.click('.modal [data-ok]'));
@@ -1752,7 +1753,7 @@ async function stepCollections(t){
   const {page} = t;
   await toLibrary(page);
   const n0 = await songCount(page);
-  const mgr = async fn => { await page.click('#view [data-collmanage]'); await page.locator('.collmgr').waitFor(); await fn(); await page.click('.collmgr [data-x]'); await page.waitForFunction(() => !document.querySelector('.modal')); };
+  const mgr = async fn => { await appMenu(page, 'colls'); await page.locator('.collmgr').waitFor(); await fn(); await page.click('.collmgr [data-x]'); await page.waitForFunction(() => !document.querySelector('.modal')); };
   const newColl = async name => {
     await page.click('.collmgr [data-newcoll]');
     await page.locator('.collname input').fill(name);
@@ -1772,7 +1773,7 @@ async function stepCollections(t){
   await page.waitForSelector('.collbar [data-collpick]');
   const pressed = async id => (await page.locator(`.collbar [data-collpick="${id}"]`).getAttribute('aria-pressed')) === 'true';
   assert(await pressed(A) && !(await pressed(B)), 'the app did not open on the default collection');
-  assert((await page.locator('.collbar button').allTextContents()).join('|') === 'All|Band A (default)|Band B|Collections', 'picker: ' + (await page.locator('.collbar button').allTextContents()).join('|'));
+  assert((await page.locator('.collbar button').allTextContents()).join('|') === 'All|Band A (default)|Band B', 'picker: ' + (await page.locator('.collbar button').allTextContents()).join('|'));
   assert(await songCount(page) === 0 && /No songs in Band A yet/.test(await page.locator('#libList').innerText()), 'Band A is not empty: ' + await page.locator('#libList').innerText());
   await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
   const dup = await page.locator('.dupask [data-dupadd]').waitFor({timeout: 4000}).then(() => true, () => false);
@@ -1808,7 +1809,7 @@ async function stepCollections(t){
   /* deleting Band B takes two taps, keeps the song (and its place in Band A), and leaves a marker */
   const before = await songRec(page, s => s.id === mine.id);
   await toLibrary(page);
-  await page.click('#view [data-collmanage]');
+  await appMenu(page, 'colls');
   await page.locator('.collmgr').waitFor();
   const del = page.locator(`.collmgr [data-mdel="${B}"]`);
   await del.click();
@@ -1822,7 +1823,7 @@ async function stepCollections(t){
   assert(JSON.stringify(after.colls) === JSON.stringify([A]) && after.updated > before.updated, 'the song after deleting Band B: ' + JSON.stringify({colls: after.colls, updated: [before.updated, after.updated]}));
   assert((await idbAll(page, 'files'))[mine.id] && !Object.values(await idbAll(page, 'songs')).some(x => x.id === mine.id && x.deleted), 'deleting a collection removed a song or its PDF');
   assert(await songCount(page) === n0 + 1 || await page.locator('.collbar [data-collpick="all"]').getAttribute('aria-pressed') === 'true', 'the library lost songs');
-  assert((await page.locator('.collbar button').allTextContents()).join('|') === 'All|Band A (default)|Collections', 'picker after the delete: ' + (await page.locator('.collbar button').allTextContents()).join('|'));
+  assert((await page.locator('.collbar button').allTextContents()).join('|') === 'All|Band A (default)', 'picker after the delete: ' + (await page.locator('.collbar button').allTextContents()).join('|'));
   await page.click('.collbar [data-collpick="all"]');
   assert(await songCount(page) === n0 + 1, `library shows ${await songCount(page)} songs under All, expected ${n0 + 1}`);
   await page.evaluate(() => localStorage.removeItem('ss-default-coll'));
@@ -2081,8 +2082,7 @@ async function stepDownloads(t){
     .catch(async () => { throw new Error(`${what}: toast "${await page.locator('#toast').textContent()}", expected "${text}"`); });
   const openDlAll = async () => {
     await toSets();
-    await page.waitForSelector('#view [data-dlall]:not([disabled])');
-    await page.click('#view [data-dlall]');
+    await appMenu(page, 'dlall');
     await page.locator('.modal h2', {hasText: 'Download all setlists'}).waitFor();
     assert(!(await page.locator('.modal #dInk').count()), 'Download all still has an annotations tick box');
     assert(await page.locator('.modal [data-ok]').textContent() === 'Make zip', 'Download all button: ' + await page.locator('.modal [data-ok]').textContent());
@@ -2204,7 +2204,9 @@ async function stepTextSetlist(t){
   assert(titles.length === 2, 'the library has fewer than two songs with a title of their own');
   await page.click('#tSets');
   if(await page.locator('#view [data-allsets]').count()) await page.click('#view [data-allsets]');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.tap('#view [data-importtext]')]);
+  await page.tap('#menuBtn');
+  await page.tap('.modal.side [data-item="import"]');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.tap('.modal.menubox:not(.side) [data-item="setlist"]')]);
   await fc.setFiles({name: 'Text gig.txt', mimeType: 'text/plain', buffer: Buffer.from(`1. ${titles[0].toUpperCase()}\r\nBreak\r\n2. ${titles[1]}\r\nNo Such Song Here\r\n`)});
   const box = page.locator('.modal.textimport'); await box.waitFor();
   const counts = await box.locator('[data-counts]').textContent();

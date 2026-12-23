@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {ROOT, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, snapshot, normalise, diff, backupNow, restoreZip, wipe} from './harness.mjs';
+import {ROOT, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, snapshot, normalise, diff, backupNow, restoreZip, wipe, openAppMenu} from './harness.mjs';
 
 const MAKER = path.join(ROOT, 'tools', 'make-chart-update.mjs');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -163,7 +163,7 @@ async function loopClosed(ctx){
     expectSame(before, normalise(await snapshot(page)), 'making the file changed the library');
 
     /* the review screen */
-    await page.click('[data-importmenu]');
+    await openAppMenu(page, 'import');
     const item = page.locator('.modal [data-item="chartupdate"]');
     assert(/Import chart updates/.test(await item.textContent()) && /cleaned-up versions/.test(await item.textContent()), 'the menu item: ' + await item.textContent());
     const labels = await page.locator('.modal [data-item]').allTextContents();
