@@ -6,9 +6,17 @@
    archive flags, timestamps or this library's ids (songs are numbered s1, s2... inside the package). */
 import {get, songById, liveItems, sha256} from './store.js';
 import {cutName} from './names.js';
-import {readMarks, overLimit, marksBytes, markCount} from './shareink.js';
+import {readMarks, pageTooBig, pointCount, marksBytes, markCount} from './shareink.js';
+import {LIMITS} from './backup.js';
+import {PAGE_BYTES} from './syncink.js';
 
 export const SHARE_VERSION = 1;
+
+/* What one package may hold: ONE list, read by the sender here and by the receiver (js/shareimport.js), so a package made here
+   is never refused there. maxPdfBytes: its PDFs together; maxJson: share.json; maxInk: all its pen marks and notes together;
+   maxPoints: the points of all its lines; maxInkPage: one page's marks as stored (under what a Drive sync takes); maxSongs;
+   maxDirectory: the zip's list of files, in bytes (a real package needs a few hundred KB). Changeable by the tests. */
+export const limits = {maxPdfBytes:500e6, maxJson:20e6, maxInk:30e6, maxPoints:1e6, maxInkPage:PAGE_BYTES * .8, maxSongs:5000, maxDirectory:2e6};
 
 /* A crop with something in it, copied; null when there is none (a song with {all:null, pages:{}} has no crop). Only
    rectangles with four finite numbers go in, and only those four numbers: a damaged crop in this library (a restore does
@@ -33,28 +41,35 @@ export function songIdsOf(set){
 
 /* songIds: the songs to put in, in order. set: null, or the setlist whose order and breaks go with them.
    opts.cancelled() stops early (resolves to {blob:null, cancelled:true}).
-   opts.marks: put the songs' pen marks and notes in too. opts.maxInk: the most bytes of marks the receiver takes; over it, or over
-   another of the receiver's limits, nothing is made (resolves to {blob:null, tooMuch:true}).
-   Resolves to {blob, count, skipped, marked}: skipped songs had no stored PDF and are left out (a setlist then lacks them too);
-   marked songs went with marks. */
+   opts.marks: put the songs' pen marks and notes in too.
+   Over one of `limits` nothing is made: resolves to {blob:null, tooMuch:{why, title}}, why 'note' or 'song' (that song's marks),
+   'marks' (all of them together) or 'package' (the songs themselves).
+   Else {blob, count, skipped, marked, failed}: skipped songs had no stored PDF and are left out (a setlist then lacks them too);
+   marked songs went with marks; failed marks could not be sent. */
 export async function makePackage(songIds, set, opts = {}){
   const zip = new JSZip(), songs = [], local = new Map();
-  let skipped = 0, marked = 0, inkRoom = opts.maxInk;
+  const tooMuch = (why, song) => ({blob:null, tooMuch:{why, title:song ? song.title : ''}});
+  let skipped = 0, marked = 0, failed = 0, pdfRoom = limits.maxPdfBytes, inkRoom = limits.maxInk, points = limits.maxPoints;
+  if(new Set(songIds).size > limits.maxSongs) return tooMuch('package');
   for(const id of songIds){
     if(opts.cancelled && opts.cancelled()) return {blob:null, cancelled:true};
     const s = songById(id); if(!s || local.has(id)) continue;
     const f = await get('files', id);
     if(!f){ skipped++; continue; }
     const buf = await f.arrayBuffer(), pid = 's' + (songs.length + 1);
+    if((pdfRoom -= buf.byteLength) < 0) return tooMuch('package');
     zip.file('files/' + pid + '.pdf', buf, {createFolders:false});       // no "files/" folder entry: the zip holds only share.json and the PDFs
     const rec = {id:pid, song:cutName(s.song), artist:cutName(s.artist), version:cutName(s.version), pages:s.pages, hash:await sha256(buf)};
     const crop = cropOf(s); if(crop) rec.crop = crop;
     if(opts.marks){
-      const pages = await readMarks(s);
+      const got = await readMarks(s), pages = got.pages;
+      failed += got.failed;
+      if(got.over === 'note') return tooMuch('note', s);
+      if(got.over || [...pages.values()].some(list => pageTooBig(list, limits.maxInkPage))) return tooMuch('song', s);
       if(pages.size){
         const bytes = marksBytes(pages);
-        inkRoom -= bytes.length;
-        if(overLimit(pages) || inkRoom < 0) return {blob:null, tooMuch:true};
+        inkRoom -= bytes.length; points -= pointCount(pages);
+        if(inkRoom < 0 || points < 0) return tooMuch('marks');
         zip.file('ink/' + pid + '.json', bytes, {createFolders:false, compression:'DEFLATE'});
         rec.marks = markCount(pages); marked++;
       }
@@ -64,6 +79,9 @@ export async function makePackage(songIds, set, opts = {}){
   let setlist = null;
   if(set) setlist = {name:cutName(set.name), items:liveItems(set).filter(it => it.type === 'break' || local.has(it.id))
     .map(it => it.type === 'break' ? {type:'break', name:cutName(it.name), ...(it.placeholder === true ? {placeholder:true} : {})} : {type:'song', id:local.get(it.id)})};   // a placeholder stays one (an older app reads it as a break)
-  zip.file('share.json', JSON.stringify({app:'setlist-stand', kind:'share', version:SHARE_VERSION, saved:new Date().toISOString(), songs, setlist}));
-  return {blob:await zip.generateAsync({type:'blob'}), count:songs.length, skipped, marked};
+  if(setlist && setlist.items.length > LIMITS.items) return tooMuch('package');
+  const manifest = JSON.stringify({app:'setlist-stand', kind:'share', version:SHARE_VERSION, saved:new Date().toISOString(), songs, setlist});
+  if(new TextEncoder().encode(manifest).length > limits.maxJson) return tooMuch('package');
+  zip.file('share.json', manifest);
+  return {blob:await zip.generateAsync({type:'blob'}), count:songs.length, skipped, marked, failed};
 }

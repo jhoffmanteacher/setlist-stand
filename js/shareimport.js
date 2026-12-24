@@ -10,21 +10,18 @@
    songs, their PDFs, their marks and the setlist: all or nothing. */
 import {esc, toast, modal, unique, hooks, pdfPageCount} from './util.js';
 import {state, putAll, load, newSong, sha256, ensureHashes, cleanCrop, inkRecord} from './store.js';
-import {displayName, cutName, compareSongs, MAX_NAME} from './names.js';
+import {displayName, cutName, compareSongs, markedNamer, MARKED_TAIL} from './names.js';
 import {readMarks, checkMarks, marksPrint} from './shareink.js';
 import {explainError} from './errors.js';
 import {joinColls} from './collections.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
-import {SHARE_VERSION} from './sharepack.js';
+import {SHARE_VERSION, limits} from './sharepack.js';
 import {crc32, readCapped, mb, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
 import {clearUndo} from './undo.js';
 import {packageInPdf} from './sharepdf.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
+export {limits};                                               // one list for both sides (js/sharepack.js)
 
-/* maxPdfBytes: the PDFs of one package together; maxJson: share.json; maxInk: all its pen marks and notes together; maxSongs:
-   songs in one package; maxDirectory: the zip's list of files, in bytes (a real package needs a few hundred KB). Changeable by
-   the tests. */
-export const limits = {maxPdfBytes:500e6, maxJson:20e6, maxInk:50e6, maxSongs:5000, maxDirectory:2e6};
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 export const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 export const okText = v => typeof v === 'string' && v.length <= 200;
@@ -101,10 +98,11 @@ export async function readPackage(file, isStopped = () => false){
     const known = new Map();                              // SHA-256 -> the songs of this library that hold that chart
     for(const s of state.songs) if(s.hash){ if(!known.has(s.hash)) known.set(s.hash, []); known.get(s.hash).push(s); }
     const prints = new Map();                             // this library's song id -> marksPrint() of its live marks
-    const printOf = async s => { if(!prints.has(s.id)) prints.set(s.id, await marksPrint(await readMarks(s))); return prints.get(s.id); };
+    const printOf = async s => { if(!prints.has(s.id)) prints.set(s.id, await marksPrint((await readMarks(s)).pages)); return prints.get(s.id); };
     const markedHashes = new Set(data.songs.filter(s => s.marks).map(s => s.hash.toLowerCase()));
     const fresh = [], byKey = new Map(), target = new Map(), matchedIds = new Set();
     let room = limits.maxPdfBytes, inkRoom = limits.maxInk, dropped = 0, droppedMarks = 0;
+    const markRoom = {points:limits.maxPoints}, namer = markedNamer(state.songs);
     for(const ps of data.songs){
       if(isStopped()) return {error:'stopped'};                // Cancel was tapped: stop reading, so a retry does not hold two packages
       const label = displayName({song:cutName(ps.song.trim()), artist:cutName(String(ps.artist || '').trim()), version:cutName(String(ps.version || '').trim())});
@@ -131,20 +129,29 @@ export async function readPackage(file, isStopped = () => false){
         if(!crcOk(ink, raw)) return bad('That package is damaged.');
         let parsed;
         try{ parsed = JSON.parse(new TextDecoder().decode(raw)); }catch(err){ return bad(`That package is damaged (the pen marks of "${label}").`); }
-        const got = checkMarks(parsed, pages);
+        const got = checkMarks(parsed, pages, markRoom, limits.maxInkPage);
+        if(got.tooBig) return bad(got.tooBig === 'points' ? `That package is too big: its pen lines have more than ${limits.maxPoints} points.`
+          : `That package is too big: one page of "${label}" has more pen marks than the app takes.`);
         if(got.error) return bad(`That package has something the app can't read (${got.error}).`);
         lost = got.dropped;
         if(got.pages.size){ marks = got.pages; print = await marksPrint(marks); }
       }
-      /* Already here? A song without marks: any song with that chart (when the package also sends a marked version of it, one
-         without marks of its own comes first). A song with marks: only one with that chart AND exactly those marks. */
+      /* Already here? A song with marks: only one with that chart AND exactly those marks. A song without: one with that chart,
+         best first: the same name, artist and version; the same but for a "with marks" ending; a live one that is no "with marks"
+         copy; a live one; any. When the package also sends a marked version of the chart, a copy here without marks of its own
+         wins among equals. */
       let here = known.get(hash) || [], match = null;
-      const likeness = s => compareSongs({...s, id:''}, {song:ps.song, artist:ps.artist || '', version:ps.version || '', id:''}) === 0;
+      const alike = (s, version) => compareSongs({...s, version, id:''}, {song:ps.song, artist:ps.artist || '', version:ps.version || '', id:''}) === 0;
+      const likeness = s => alike(s, s.version);
       if(marks){
         for(const s of [...here].sort((a, b) => likeness(b) - likeness(a))) if(await printOf(s) === print){ match = s; break; }
       }else if(here.length){
-        if(here.length > 1 && markedHashes.has(hash)) for(const s of here) if(!(await printOf(s))){ match = s; break; }
-        if(!match) match = here[here.length - 1];
+        const marked = s => MARKED_TAIL.test(String(s.version || ''));
+        const rank = s => likeness(s) ? (s.archived ? 4 : 5) : alike(s, String(s.version || '').replace(MARKED_TAIL, '')) && !s.archived ? 3
+          : s.archived ? 0 : marked(s) ? 1 : 2;
+        const best = [...here].reverse().sort((a, b) => rank(b) - rank(a));
+        if(best.length > 1 && markedHashes.has(hash)) for(const s of best){ if(rank(s) !== rank(best[0])) break; if(!(await printOf(s))){ match = s; break; } }
+        if(!match) match = best[0];
       }
       if(match){ target.set(ps.id, {id:match.id}); matchedIds.add(match.id); continue; }
       const key = hash + ' ' + print;                       // the same PDF with the same marks twice in one package: one song
@@ -154,26 +161,14 @@ export async function readPackage(file, isStopped = () => false){
       dropped += d; droppedMarks += lost;
       byKey.set(key, fresh.length); target.set(ps.id, {fresh:fresh.length});
       const second = !!marks && here.length > 0;
-      const version = second ? markedVersion(ps, fresh) : String(ps.version || '').trim();
+      const song = cutName(ps.song.trim()), artist = cutName(String(ps.artist || '').trim());
+      const version = second ? namer.next(song, artist, ps.version) : String(ps.version || '').trim();
+      namer.add(song, artist, version);
       fresh.push({ps, bytes, hash, pages, crop, marks, second, version,
-        title:second ? displayName({song:cutName(ps.song.trim()), artist:cutName(String(ps.artist || '').trim()), version}) : label});
+        title:second ? displayName({song, artist, version}) : label});
     }
     return {fresh, matched:matchedIds.size, dropped, droppedMarks, setlist:data.setlist || null, target};
   }catch(err){ return bad(damaged(err) ? 'That package is damaged.' : 'That package could not be read.'); }
-}
-
-/* The version of a marked song whose chart is already here: "<version>, with marks" ("With marks" when it has none), then
-   "... 2", "... 3" until no song of the same name and artist, here or among those being added, has it. Never over 200 long:
-   the sender's own version is what is cut. */
-function markedVersion(ps, fresh){
-  const of = (song, artist, version) => ({song:String(song || ''), artist:String(artist || ''), version:String(version || ''), id:''});
-  const song = cutName(ps.song.trim()), artist = cutName(String(ps.artist || '').trim()), own = String(ps.version || '').replace(/\s+/g, ' ').trim();
-  const taken = [...state.songs.map(s => of(s.song || s.title, s.artist, s.version)), ...fresh.map(f => of(f.ps.song.trim(), String(f.ps.artist || '').trim(), f.version))];
-  for(let n = 1; ; n++){
-    const tail = (own ? ', with marks' : 'With marks') + (n > 1 ? ' ' + n : '');
-    const v = own.slice(0, MAX_NAME - tail.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + tail;
-    if(!taken.some(t => compareSongs(t, of(song, artist, v)) === 0)) return v;
-  }
 }
 
 /* The name the imported setlist will get: its own, or "<name> (2)", "(3)" when a setlist here already has that name.

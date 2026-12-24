@@ -12,6 +12,9 @@
  * share 17  two versions of one PDF with different marks in one setlist stay two songs
  * share 18  hostile marks are refused or dropped with nothing half written; the sender stops before the receiver's limits
  * share 19  an app from before marks (commit f454379) takes a package with marks and imports clean charts
+ * share 20  an unmarked song in a package binds to the receiver's own song, never to their "with marks" copy
+ * share 21  the limits both sides share (points, one page's weight, long notes), marks that cannot travel, a line with no width,
+ *           and a "with marks" version sent back again
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -347,7 +350,7 @@ async function loopHostile(ctx){
     const two = await pack(onPage([LINE]), {songs: 2}), size = JSON.stringify(onPage([LINE])).length;
     await page.evaluate(async n => { (await import('./js/shareimport.js')).limits.maxInk = n; }, size + 5);
     await refused('two songs over the limit together', two, /pen marks add up to more than/);
-    await page.evaluate(async () => { (await import('./js/shareimport.js')).limits.maxInk = 50e6; });
+    await page.evaluate(async () => { (await import('./js/shareimport.js')).limits.maxInk = 30e6; });
 
     /* dropped, mark by mark */
     const NOTE_HTML = '<img src=x onerror="window.__pwned=1">';
@@ -412,6 +415,111 @@ async function loopOld(ctx){
   } finally { await s.close(); server.close(); fs.rmSync(dir, {recursive: true, force: true}); }
 }
 
+/* ---------- share 20: which copy an unmarked song binds to ---------- */
+async function loopBinds(ctx){
+  const a = await sender(ctx, async page => {
+    await page.evaluate(async () => {
+      const st = await import('./js/store.js'), {uid} = await import('./js/util.js');
+      const two = st.state.songs.find(s => s.title.toLowerCase().startsWith('two-page')), file = await st.get('files', two.id);
+      await st.putInk(two.id, 1, []); await st.putInk(two.id, 2, []); await st.putInk(two.id, 9, []);
+      const bob = {...two, id: uid(), version: 'for Bob', title: two.song + ' (for Bob)'};
+      await st.putAll([{store: 'files', key: bob.id, value: file}, {store: 'songs', key: bob.id, value: bob}]);
+      await st.putInk(bob.id, 1, [{id: uid(), t: 'pen', c: '#000000', w: .003, p: [[.1, .1], [.2, .2]], updated: 1}]);
+      await st.saveSet({...st.state.sets[0], items: [two.id, bob.id].map(id => ({type: 'song', id}))});
+      await st.load();
+    });
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    await toSet(page);
+    const marked = (await shareOpenSet(page, true)).file;
+    return {marked, clean: (await shareOpenSet(page, false)).file};
+  });
+  await receiver(ctx, async page => {
+    await page.setInputFiles('#file', path.join(FIX, 'two-page.pdf'));
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 1, null, {timeout: 20000});
+    await page.evaluate(async () => {
+      const st = await import('./js/store.js');
+      await st.putInk(st.state.songs[0].id, 1, [{id: 'mine', t: 'pen', c: '#d62828', w: .003, p: [[.9, .9], [.8, .8]], updated: 5}]);
+    });
+    const [mine] = await liveSongs(page), seen = new Set();
+    const slots = async what => {
+      const set = (await liveSets(page)).find(x => !seen.has(x.id)); seen.add(set.id);
+      const songs = await liveSongs(page), copy = songs.find(x => x.id !== mine.id);
+      assert(songs.length === 2 && copy.version === 'for Bob, with marks', what + ': ' + JSON.stringify(songs.map(x => x.version)));
+      assert(set.items[0].id === mine.id, what + ": slot 1 does not play the receiver's own song");
+      assert(set.items[1].id === copy.id, what + ': slot 2 does not play the marked copy');
+    };
+    await take(page, a.marked); await slots('first import');
+    await onlySetlist(page, a.marked); await slots('second import');
+    await onlySetlist(page, a.clean); await slots('unticked import');
+  });
+}
+
+/* ---------- share 21: the shared limits and what cannot travel ---------- */
+async function loopLimits(ctx){
+  const lower = (page, over) => page.evaluate(async o => {
+    const {limits} = await import('./js/shareimport.js');
+    window.__limits = window.__limits || {...limits};
+    Object.assign(limits, window.__limits, o);
+  }, over);
+  await receiver(ctx, async page => {
+    const real = await page.evaluate(async () => {
+      const {limits} = await import('./js/shareimport.js'), pack = await import('./js/sharepack.js'), {PAGE_BYTES} = await import('./js/syncink.js');
+      return {same: limits === pack.limits, ink: limits.maxInk, points: limits.maxPoints, page: limits.maxInkPage, sync: PAGE_BYTES};
+    });
+    assert(real.same && real.ink === 30e6 && real.points === 1e6 && real.page === 4e6 && real.page < real.sync, 'limits: ' + JSON.stringify(real));
+    const baseline = normalise(await snapshot(page));
+    const refused = async (over, buf, want) => {
+      await lower(page, over);
+      await send(page, named(buf));
+      const d = dialog(page, "Can't import that package"); await d.waitFor({timeout: 30000});
+      assert(want.test(await d.textContent()), await d.textContent());
+      await page.click('.modal [data-x]'); await noModal(page);
+      assert(!diff(baseline, normalise(await snapshot(page))).length, 'a refused package changed the library');
+    };
+    await refused({maxPoints: 3}, await pack(onPage([LINE]), {songs: 2}), /more than 3 points\. Nothing was changed/);
+    await refused({maxInkPage: 50}, await pack(onPage([LINE])), /one page of "Hostile 0" has more pen marks than the app takes/);
+    await lower(page, {});
+    /* a line with no width is kept at the width it is drawn with, and the same package is then known again */
+    const thin = await pack(onPage([{...LINE, w: 0}, {t: 'hl', c: '#f2e14c', p: [[.3, .3], [.6, .3]]}]));
+    await take(page, named(thin));
+    const widths = Object.values(await idbAll(page, 'ink')).flatMap(v => v.strokes.map(s => s.w));
+    assert(widths.join() === '0.003,0.003', 'widths: ' + widths);
+    await nothingNew(page, named(thin));
+    /* a "with marks" version sent back is numbered, never tailed twice */
+    for(const x of [.3, .4]) await take(page, named(await pack(onPage([{...LINE, p: [[x, x]]}]), {over: {version: 'With marks'}})));
+    const versions = (await liveSongs(page)).map(s => s.version).sort();
+    assert(versions.join('|') === '|With marks|With marks 2', 'versions: ' + versions.join('|'));
+  });
+  await sender(ctx, async page => {
+    const got = [];
+    page.on('download', x => got.push(x));
+    const two = byName(await liveSongs(page), 'two-page');
+    const ink = list => page.evaluate(async ([id, l]) => { await (await import('./js/store.js')).putInk(id, 1, l); }, [two.id, list]);
+    const mark = (id, over) => ({...LINE, id, updated: 1, ...over});
+    const stopped = async (over, want) => {
+      await lower(page, over);
+      await songAct(page, 'share', two.id);
+      await passMarks(page, {include: true});
+      const d = dialog(page, 'Too much to send'); await d.waitFor({timeout: 30000});
+      assert(want.test(await d.textContent()), await d.textContent());
+      await page.click('.modal [data-x]'); await noModal(page);
+      assert(!got.length, 'a package was made all the same');
+    };
+    await stopped({maxInkPage: 100}, /has too many marks to send/);
+    await stopped({maxPoints: 1}, /without them, or share fewer songs/);
+    await stopped({maxPdfBytes: 10}, /Share fewer songs/);
+    await ink([{id: 'n', t: 'text', x: .1, y: .1, text: 'x'.repeat(2001), size: .018, c: '#000000', updated: 1}]);
+    await stopped({}, /A note in .*Two.* is too long to send \(over 2000 characters\)\. Shorten it, or share without marks\./i);
+    await ink([mark('a', {w: 7}), mark('b', {p: [[99, 99]]}), mark('c', {w: 0})]);
+    await songAct(page, 'share', two.id);
+    const {file} = await download(page, () => passMarks(page, {include: true}));
+    const done = await closeDone(page);
+    assert(/2 marks could not be sent\./.test(done), 'saved box: ' + done);
+    const data = JSON.parse(await (await JSZip.loadAsync(fs.readFileSync(file))).file('ink/s1.json').async('string'));
+    assert(data.pages['1'].length === 1 && data.pages['1'][0].w === .003, 'sent: ' + JSON.stringify(data.pages['1']));
+  });
+}
+
 export const loops = [
   {name: 'share 14: the pen marks box shows only when there are marks, unticked each time; Cancel makes nothing; unticked, no mark travels', run: loopBox},
   {name: 'share 15: a setlist and a song sent with marks arrive with the same pen, highlighter and notes, fresh ids, nothing erased; twice adds nothing', run: loopRoundTrip},
@@ -419,4 +527,6 @@ export const loops = [
   {name: 'share 17: versions of one PDF with different marks in one setlist stay separate songs', run: loopVersions},
   {name: 'share 18: hostile marks are refused or dropped with nothing half written; the sender stops at the receiver\'s limits', run: loopHostile},
   {name: 'share 19: an app from before marks takes a package with marks and imports clean charts', run: loopOld},
+  {name: "share 20: an unmarked song in a package plays the receiver's own song, not their copy with marks, however often it comes", run: loopBinds},
+  {name: 'share 21: both sides keep one list of limits; marks that cannot travel are counted; a line with no width and a "with marks" version survive a round trip', run: loopLimits},
 ];

@@ -104,7 +104,7 @@ async function loopSong(ctx){
     downloaded = downloads(page);
     const before = normalise(await snapshot(page)), two = songs.find(x => x.song === 'Two-page');
     const {sent, text} = await sendSong(page, two);
-    assert(/1 song ready for another ChartShark user\. They get their own copy, without your pen marks\./.test(text), 'dialog: ' + text);
+    assert(/1 song ready for another ChartShark user\. They get their own copy, without your pen marks and notes\./.test(text), 'dialog: ' + text);
     assert(sent.mimeType === 'application/pdf' && sent.name === 'Two-page - ChartShark share.pdf', 'sent: ' + sent.name + ' ' + sent.mimeType);
     assert((await PDFDocument.load(sent.buffer)).getPageCount() === 1, 'the wrapper is not one page');
     const words = await pageText(page, sent.buffer);

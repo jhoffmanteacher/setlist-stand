@@ -36,6 +36,7 @@ import {canon} from './syncmerge.js';
    tools/loops/syncink.loop.mjs checks that they are equal to the originals. */
 export const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const INK_LIMITS = {pages:5000, text:2000, strokes:50000, points:200000};
+export const PAGE_BYTES = 5e6;                     // the most one page of marks may weigh for a sync to send or take it (js/sync.js; a share package stays under it)
 export const MAX_U = 8.64e15 - 1e6;                // as MAX_U in js/store.js: the latest time held or sent (stamp() never goes above it)
 /* The latest time a sync TAKES from Drive (a page, its marks, a record): MAX_U itself, the same cap as here (stamp() and inkRecord() never
    go above it, so whatever this tablet makes from what it took stays sendable and takeable). Later than this, up to DATE_MAX (the last

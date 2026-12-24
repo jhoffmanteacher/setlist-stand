@@ -3,7 +3,7 @@
 ## 2026-12-24: Send your annotations too
 - **Share asks whether to include your pen marks and notes** when a song you picked has some: pen, highlighter and typed notes, for one song, ticked songs or a whole setlist. The box starts unticked every time, so nothing private goes by accident.
 - **The other person's own marks are never touched.** If they already have the chart, yours is added beside it as a second version named "With marks", and a setlist you sent plays that one.
-- Importing the same file twice doesn't add the songs twice.
+- Importing the same file twice doesn't add the songs twice, unless you have drawn on the copy since.
 - The other person needs this version of ChartShark to get the marks. An older one imports the clean charts.
 
 ## 2026-12-23: One menu, top left

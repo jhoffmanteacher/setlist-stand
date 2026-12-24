@@ -8,7 +8,7 @@ import {explainError} from './errors.js';
 import {makePackage, songIdsOf} from './sharepack.js';
 import {wrapPackage} from './sharepdf.js';
 import {readMarks} from './shareink.js';
-import {limits as receiver} from './shareimport.js';
+import {INK_LIMITS} from './syncink.js';
 
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 
@@ -60,7 +60,8 @@ async function sharePackage(ids, set, label){
     let have = 0;
     for(const s of songs){
       if(stopped) return;
-      if((await readMarks(s)).size) have++;
+      const got = await readMarks(s);
+      if(got.pages.size || got.failed || got.over) have++;
     }
     if(stopped) return;
     if(have){
@@ -70,14 +71,15 @@ async function sharePackage(ids, set, label){
       box = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
       box.querySelector('[data-x]').onclick = () => { stopped = true; box.remove(); };
     }
-    r = await makePackage(ids, set, {cancelled:() => stopped, marks, maxInk:receiver.maxInk});
+    r = await makePackage(ids, set, {cancelled:() => stopped, marks});
     if(!stopped && !r.cancelled && r.count) send = await shareable(r, base, set);
   }catch(err){ box.remove(); if(!stopped) toast(explainError(err, 'Could not make the package. Nothing was changed.')); return; }
   if(stopped || r.cancelled) return;
   box.remove();
-  if(r.tooMuch){ tooMuchDialog(); return; }
+  if(r.tooMuch){ tooMuchDialog(r.tooMuch); return; }
   if(!r.count){ toast('None of those songs has a PDF to share'); return; }
-  const left = r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '';
+  const left = (r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '')
+    + (r.failed ? `<p class="hint">${plural(r.failed, 'mark')} could not be sent.</p>` : '');
   if(send){ readyDialog(r.count, r.marked, left, send); return; }
   const name = base + '.zip';
   saveBlob(r.blob, name);
@@ -97,13 +99,17 @@ function askMarks(count, have){
     m.querySelector('[data-ok]').onclick = () => { const on = m.querySelector('[data-marks]').checked; m.remove(); res(on); };
   });
 }
-function tooMuchDialog(){
-  const m = modal('<h2>Too much to send</h2><p>Those pen marks and notes are more than another ChartShark can take in one package. Share again without them, or share fewer songs.</p><div class="btns"><button class="pri" data-x>OK</button></div>');
+function tooMuchDialog({why, title}){
+  const text = why === 'note' ? `A note in ${title} is too long to send (over ${INK_LIMITS.text} characters). Shorten it, or share without marks.`
+    : why === 'song' ? `${title} has too many marks to send. Share without them.`
+    : why === 'marks' ? 'Those pen marks and notes are more than another ChartShark can take in one package. Share again without them, or share fewer songs.'
+    : 'Those songs are more than another ChartShark can take in one package. Share fewer songs.';
+  const m = modal(`<h2>Too much to send</h2><p>${esc(text)}</p><div class="btns"><button class="pri" data-x>OK</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 
 function readyDialog(count, marked, left, {blob, name}){
-  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, ${marked ? 'with your pen marks and notes' : 'without your pen marks'}.</p>${left}
+  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, ${marked ? 'with your pen marks and notes' : 'without your pen marks and notes'}.</p>${left}
     <div class="btns"><button data-x>Cancel</button><button data-save>Save file</button><button class="pri" data-send>Send…</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
   m.querySelector('[data-save]').onclick = () => { saveBlob(blob, name); m.remove(); toast('Saved ' + name); };
