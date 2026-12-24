@@ -12,7 +12,8 @@
  * share 17  two versions of one PDF with different marks in one setlist stay two songs
  * share 18  hostile marks are refused or dropped with nothing half written; the sender stops before the receiver's limits
  * share 19  an app from before marks (commit f454379) takes a package with marks and imports clean charts
- * share 20  an unmarked song in a package binds to the receiver's own song, never to their "with marks" copy
+ * share 20  an unmarked song in a package binds to the receiver's own song, never to their "with marks" copy, whatever either
+ *           is called
  * share 21  the limits both sides share (points, one page's weight, long notes), marks that cannot travel, a line with no width,
  *           and a "with marks" version sent back again
  */
@@ -233,7 +234,7 @@ async function loopHere(ctx){
     });
     const [mine] = await liveSongs(page), ink = await idbAll(page, 'ink');
     const text = await take(page, a.set);
-    assert(/added as a second version, because it comes with marks\. Yours stays as it is\./.test(text), 'confirm: ' + text);
+    assert(/1 of them is a chart you already have, added as a second version with the marks\. Yours stays as it is\./.test(text), 'confirm: ' + text);
     assert(/3 new songs will be added/.test(text), 'confirm counts: ' + text);
     const songs = await liveSongs(page);
     assert(!diff(mine, songs.find(x => x.id === mine.id)).length, 'the song here was changed');
@@ -441,16 +442,33 @@ async function loopBinds(ctx){
       await st.putInk(st.state.songs[0].id, 1, [{id: 'mine', t: 'pen', c: '#d62828', w: .003, p: [[.9, .9], [.8, .8]], updated: 5}]);
     });
     const [mine] = await liveSongs(page), seen = new Set();
-    const slots = async what => {
+    const slots = async (what, second) => {
       const set = (await liveSets(page)).find(x => !seen.has(x.id)); seen.add(set.id);
       const songs = await liveSongs(page), copy = songs.find(x => x.id !== mine.id);
       assert(songs.length === 2 && copy.version === 'for Bob, with marks', what + ': ' + JSON.stringify(songs.map(x => x.version)));
       assert(set.items[0].id === mine.id, what + ": slot 1 does not play the receiver's own song");
-      assert(set.items[1].id === copy.id, what + ': slot 2 does not play the marked copy');
+      assert(set.items[1].id === second(copy).id, what + ': slot 2 does not play ' + (second(copy).id === mine.id ? "the receiver's own song" : 'the marked copy'));
     };
-    await take(page, a.marked); await slots('first import');
-    await onlySetlist(page, a.marked); await slots('second import');
-    await onlySetlist(page, a.clean); await slots('unticked import');
+    await take(page, a.marked); await slots('first import', copy => copy);
+    await onlySetlist(page, a.marked); await slots('second import', copy => copy);
+    /* unticked, "for Bob" says nothing of marks: the receiver's own chart comes before a copy that is only alike in name */
+    await onlySetlist(page, a.clean); await slots('unticked import', () => mine);
+  });
+  /* the receiver calls the chart something else, with no artist */
+  await receiver(ctx, async page => {
+    await page.setInputFiles('#file', path.join(FIX, 'two-page.pdf'));
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 1, null, {timeout: 20000});
+    await page.evaluate(async () => {
+      const st = await import('./js/store.js');
+      await st.saveSong({...st.state.songs[0], song: 'My own name', title: 'My own name', artist: '', version: ''});
+      await st.load();
+    });
+    const [mine] = await liveSongs(page);
+    await take(page, a.marked);
+    const before = new Set((await liveSets(page)).map(x => x.id));
+    await onlySetlist(page, a.clean);
+    const set = (await liveSets(page)).find(x => !before.has(x.id));
+    assert(set.items.map(x => x.id).join() === [mine.id, mine.id].join(), 'unticked, a differently named chart: ' + JSON.stringify(set.items));
   });
 }
 
@@ -476,7 +494,26 @@ async function loopLimits(ctx){
       await page.click('.modal [data-x]'); await noModal(page);
       assert(!diff(baseline, normalise(await snapshot(page))).length, 'a refused package changed the library');
     };
-    await refused({maxPoints: 3}, await pack(onPage([LINE]), {songs: 2}), /more than 3 points\. Nothing was changed/);
+    await refused({maxPoints: 5}, await pack(onPage([LINE]), {songs: 2}), /it has too many pen marks\. Nothing was changed/);
+    /* every mark costs 1 too: ten one-point lines are 20, and so are entries that are dropped */
+    const dot = {...LINE, p: [[.5, .5]]}, note = {t: 'text', x: .1, y: .1, text: 'n', size: .018, c: '#000000'};
+    await refused({maxPoints: 19}, await pack(onPage(Array(10).fill(dot))), /too many pen marks/);
+    await refused({maxPoints: 19}, await pack(onPage(Array(20).fill(note))), /too many pen marks/);
+    await refused({maxPoints: 19}, await pack(onPage(Array(20).fill(null))), /too many pen marks/);
+    await lower(page, {maxPoints: 20});
+    await send(page, named(await pack(onPage(Array(10).fill(dot)))));
+    await dialog(page, 'Import share package').waitFor({timeout: 30000});
+    await page.click('.modal [data-x]'); await noModal(page);
+    /* long versions that come out the same once cut (and once zero-width characters are ignored) are numbered quickly */
+    const named2000 = await page.evaluate(async () => {
+      const {markedNamer} = await import('./js/names.js'), t = performance.now(), got = new Set();
+      for(const make of [i => 'v'.repeat(195) + i, i => 'w' + [...i.toString(2)].map(b => b === '1' ? '\u200b' : '\u200c').join('')]){
+        const namer = markedNamer([]);
+        for(let i = 0; i < 2000; i++){ const v = namer.next('S', 'A', make(i)); namer.add('S', 'A', v); got.add(v); }
+      }
+      return {n: got.size, ms: performance.now() - t};
+    });
+    assert(named2000.n === 4000 && named2000.ms < 3000, 'numbering long versions: ' + JSON.stringify(named2000));
     await refused({maxInkPage: 50}, await pack(onPage([LINE])), /one page of "Hostile 0" has more pen marks than the app takes/);
     await lower(page, {});
     /* a line with no width is kept at the width it is drawn with, and the same package is then known again */
@@ -507,6 +544,8 @@ async function loopLimits(ctx){
     };
     await stopped({maxInkPage: 100}, /has too many marks to send/);
     await stopped({maxPoints: 1}, /without them, or share fewer songs/);
+    await ink(Array.from({length: 10}, (_, i) => mark('d' + i, {p: [[.5, .5]]})));
+    await stopped({maxPoints: 19}, /without them, or share fewer songs/);
     await stopped({maxPdfBytes: 10}, /Share fewer songs/);
     await ink([{id: 'n', t: 'text', x: .1, y: .1, text: 'x'.repeat(2001), size: .018, c: '#000000', updated: 1}]);
     await stopped({}, /A note in .*Two.* is too long to send \(over 2000 characters\)\. Shorten it, or share without marks\./i);

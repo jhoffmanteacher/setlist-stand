@@ -55,12 +55,16 @@ function storedBytes(list){
 }
 /* Is one page more than a receiver takes? */
 export const pageTooBig = (list, maxBytes) => list.length > LIMITS.strokes || storedBytes(list) > maxBytes;
-export const pointCount = pages => [...pages.values()].reduce((n, l) => n + l.reduce((k, m) => k + (m.p ? m.p.length : 0), 0), 0);
+/* What marks count against limits.maxPoints: 1 for every mark (a note too) and 1 for each point of a line. checkMarks() charges
+   the same, so a package made here is never refused there. */
+const cost = m => 1 + (Array.isArray(m && m.p) ? m.p.length : 0);
+export const pointCount = pages => [...pages.values()].reduce((n, l) => n + l.reduce((k, m) => k + cost(m), 0), 0);
 export const marksBytes = pages => new TextEncoder().encode(JSON.stringify({pages:Object.fromEntries(pages)}));
 export const markCount = pages => [...pages.values()].reduce((n, l) => n + l.length, 0);
 
 /* The ink entry of a package (already parsed JSON), for a chart of `count` pages. Everything is somebody else's. `room`
-   {points} is what the package may still hold (counted down here); `maxPageBytes` the most one page may weigh stored.
+   {points} is what the package may still hold (counted down here, by cost() for every entry, dropped ones too, before any
+   work on it); `maxPageBytes` the most one page may weigh stored.
    {error} or {tooBig} when the whole package must be refused, else {pages:Map page -> marks rebuilt field by field, dropped}. */
 export function checkMarks(data, count, room, maxPageBytes){
   if(!isObj(data) || !isObj(data.pages)) return {error:'marks that are not a list of pages'};
@@ -71,9 +75,8 @@ export function checkMarks(data, count, room, maxPageBytes){
     if(!Array.isArray(list)) return {error:'a page of marks that is not a list'};
     if(list.length > LIMITS.strokes) return {error:`more than ${LIMITS.strokes} marks on a page`};
     for(const s of list){
-      if(!isObj(s) || !Array.isArray(s.p)) continue;
-      if(s.p.length > LIMITS.points) return {error:`a line of more than ${LIMITS.points} points`};
-      room.points -= s.p.length;
+      if(isObj(s) && Array.isArray(s.p) && s.p.length > LIMITS.points) return {error:`a line of more than ${LIMITS.points} points`};
+      room.points -= cost(s);
       if(room.points < 0) return {tooBig:'points'};
     }
     if(!/^[1-9]\d{0,5}$/.test(key) || Number(key) > count){ dropped += list.length; continue; }

@@ -117,10 +117,15 @@ export function markedNamer(songs) {
   const add = (song, artist, version) => { const x = of(song, artist, version); taken.splice(find(x).at, 0, x); };
   return {add, next(song, artist, version) {
     const own = String(version || '').replace(/\s+/g, ' ').trim().replace(MARKED_TAIL, '').trim();
-    const key = JSON.stringify([song, artist, own].map(v => sortKey(v).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()));   // only says where to start counting
+    const word = own ? ', with marks' : 'With marks';
+    const cut = tail => own.slice(0, MAX_NAME - tail.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    // Only says where to start counting. From the version as it is cut, less what the comparison does not see (accents, case,
+    // zero-width and control characters, zeros in front of a number), so versions that come out the same count on together.
+    const key = JSON.stringify([song, artist, cut(word)].map(v => sortKey(v).normalize('NFKD')
+      .replace(/[\p{M}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/(?<!\p{Nd})0+(?=\p{Nd})/gu, '').toLowerCase()));
     for (let n = last.get(key) || 1; ; n++) {
-      const tail = (own ? ', with marks' : 'With marks') + (n > 1 ? ' ' + n : '');
-      const v = own.slice(0, MAX_NAME - tail.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + tail;
+      const tail = word + (n > 1 ? ' ' + n : '');
+      const v = cut(tail) + tail;
       if (!find(of(song, artist, v)).has) { last.set(key, n); return v; }
     }
   }};

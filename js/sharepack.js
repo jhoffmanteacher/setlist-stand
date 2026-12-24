@@ -14,7 +14,7 @@ export const SHARE_VERSION = 1;
 
 /* What one package may hold: ONE list, read by the sender here and by the receiver (js/shareimport.js), so a package made here
    is never refused there. maxPdfBytes: its PDFs together; maxJson: share.json; maxInk: all its pen marks and notes together;
-   maxPoints: the points of all its lines; maxInkPage: one page's marks as stored (under what a Drive sync takes); maxSongs;
+   maxPoints: its pen marks, 1 for each mark plus 1 for each point of a line (pointCount); maxInkPage: one page's marks as stored (under what a Drive sync takes); maxSongs;
    maxDirectory: the zip's list of files, in bytes (a real package needs a few hundred KB). Changeable by the tests. */
 export const limits = {maxPdfBytes:500e6, maxJson:20e6, maxInk:30e6, maxPoints:1e6, maxInkPage:PAGE_BYTES * .8, maxSongs:5000, maxDirectory:2e6};
 

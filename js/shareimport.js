@@ -130,16 +130,17 @@ export async function readPackage(file, isStopped = () => false){
         let parsed;
         try{ parsed = JSON.parse(new TextDecoder().decode(raw)); }catch(err){ return bad(`That package is damaged (the pen marks of "${label}").`); }
         const got = checkMarks(parsed, pages, markRoom, limits.maxInkPage);
-        if(got.tooBig) return bad(got.tooBig === 'points' ? `That package is too big: its pen lines have more than ${limits.maxPoints} points.`
+        if(got.tooBig) return bad(got.tooBig === 'points' ? 'That package is too big: it has too many pen marks.'
           : `That package is too big: one page of "${label}" has more pen marks than the app takes.`);
         if(got.error) return bad(`That package has something the app can't read (${got.error}).`);
         lost = got.dropped;
         if(got.pages.size){ marks = got.pages; print = await marksPrint(marks); }
       }
       /* Already here? A song with marks: only one with that chart AND exactly those marks. A song without: one with that chart,
-         best first: the same name, artist and version; the same but for a "with marks" ending; a live one that is no "with marks"
-         copy; a live one; any. When the package also sends a marked version of the chart, a copy here without marks of its own
-         wins among equals. */
+         best first: the same name, artist and version (live before archived); a live one that is no "with marks" copy (the
+         receiver's own chart, however they named it); a live "with marks" copy alike but for its ending; any other live "with
+         marks" copy; an archived one. When the package also sends a marked version of the chart, a copy here without marks of
+         its own wins among equals. */
       let here = known.get(hash) || [], match = null;
       const alike = (s, version) => compareSongs({...s, version, id:''}, {song:ps.song, artist:ps.artist || '', version:ps.version || '', id:''}) === 0;
       const likeness = s => alike(s, s.version);
@@ -147,8 +148,8 @@ export async function readPackage(file, isStopped = () => false){
         for(const s of [...here].sort((a, b) => likeness(b) - likeness(a))) if(await printOf(s) === print){ match = s; break; }
       }else if(here.length){
         const marked = s => MARKED_TAIL.test(String(s.version || ''));
-        const rank = s => likeness(s) ? (s.archived ? 4 : 5) : alike(s, String(s.version || '').replace(MARKED_TAIL, '')) && !s.archived ? 3
-          : s.archived ? 0 : marked(s) ? 1 : 2;
+        const rank = s => likeness(s) ? (s.archived ? 4 : 5) : s.archived ? 0 : !marked(s) ? 3
+          : alike(s, String(s.version || '').replace(MARKED_TAIL, '')) ? 2 : 1;
         const best = [...here].reverse().sort((a, b) => rank(b) - rank(a));
         if(best.length > 1 && markedHashes.has(hash)) for(const s of best){ if(rank(s) !== rank(best[0])) break; if(!(await printOf(s))){ match = s; break; } }
         if(!match) match = best[0];
@@ -189,11 +190,11 @@ function confirmDialog(plan){
     const set = plan.setlist ? `<p>It also adds the setlist <b>${esc(freeSetName(plan.setlist))}</b>, as a new setlist.</p>` : '';
     const crops = plan.dropped ? `<p class="hint">${plural(plan.dropped, 'crop')} in the package could not be used and ${plan.dropped == 1 ? 'was' : 'were'} left out.</p>` : '';
     const marked = plan.fresh.filter(f => f.marks).length, second = plan.fresh.filter(f => f.second).length;
-    const withMarks = marked ? `<p>${plural(marked, 'song')} ${marked == 1 ? 'comes' : 'come'} with the sender's pen marks and notes.</p>` : '';
-    const seconds = second ? `<p>${second == 1 ? '1 song you already have is added as a second version, because it comes with marks. Yours stays as it is.'
-      : `${second} songs you already have are added as second versions, because they come with marks. Yours stay as they are.`}</p>` : '';
-    const lost = plan.droppedMarks ? `<p class="hint">${plural(plan.droppedMarks, 'mark')} in the package could not be used and ${plan.droppedMarks == 1 ? 'was' : 'were'} left out.</p>` : '';
-    const m = modal(`<h2>Import share package</h2><p>${esc(lines.join('. '))}.</p>${withMarks}${seconds}${shown ? `<ul class="duplist">${shown}</ul>` : ''}${set}${crops}${lost}
+    const about = [marked ? `${plural(marked, 'song')} ${marked == 1 ? 'comes' : 'come'} with the sender's pen marks and notes.` : '',
+      !second ? '' : second == 1 ? '1 of them is a chart you already have, added as a second version with the marks. Yours stays as it is.'
+        : `${second} of them are charts you already have, added as second versions with the marks. Yours stay as they are.`,
+      plan.droppedMarks ? `${plural(plan.droppedMarks, 'mark')} in the package could not be used and ${plan.droppedMarks == 1 ? 'was' : 'were'} left out.` : ''].filter(Boolean).join(' ');
+    const m = modal(`<h2>Import share package</h2><p>${esc(lines.join('. '))}.</p>${about ? `<p>${esc(about)}</p>` : ''}${shown ? `<ul class="duplist">${shown}</ul>` : ''}${set}${crops}
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Add</button></div>`);
     m.querySelector('[data-x]').onclick = () => { m.remove(); res(false); };
     m.querySelector('[data-ok]').onclick = () => { m.remove(); res(true); };
