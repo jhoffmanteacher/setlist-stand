@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {FIX, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, download, backupNow, wipe, restoreZip, openShareMenu, openSetMenu} from './harness.mjs';
-import {CROPS, songsOf, importFixtures, buildLibrary, closeDone} from './share-lib.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary, closeDone, passMarks} from './share-lib.mjs';
 
 /* Wraps IDBDatabase.prototype.transaction before the app starts: every call is recorded in window.__tx as
    {stores, mode, at, puts} (puts = IDBObjectStore.put calls made on that transaction). Same probe as roundtrip.loop.mjs. */
@@ -66,11 +66,11 @@ async function loopRoundTrip(ctx){
     aLib = Object.fromEntries((await songsOf(page)).map(x => [x.id, x])); aStored = await fileHashes(page);
     aSet = Object.values(await idbAll(page, 'sets')).find(x => !x.deleted);
     await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]');
-    setPkg = (await download(page, () => openSetMenu(page, 'share'))).file; await closeDone(page);
+    setPkg = (await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page); })).file; await closeDone(page);
     await page.click('#tLib'); await openShareMenu(page, 'share');
     await page.locator('.modal .pick label', {hasText: 'Fixture Alpha'}).locator('input').check();
     await page.locator('.modal .pick label', {hasText: 'Two-page'}).locator('input').check();
-    songsPkg = (await download(page, () => page.click('.modal [data-ok]'))).file; await closeDone(page);
+    songsPkg = (await download(page, async () => { await page.click('.modal [data-ok]'); await passMarks(page); })).file; await closeDone(page);
   } finally { await sa.close(); }
   const aOf = hash => Object.values(aLib).find(x => aStored[x.id] === hash);
 
@@ -237,7 +237,7 @@ async function loopHostile(ctx){
     const {page} = s;
     await s.goto(); await importFixtures(page);
     /* the cap lowered, so the inflation case does not need a gigabyte */
-    await page.evaluate(async () => { const l = (await import('./js/shareimport.js')).limits; l.maxPdfBytes = 5e6; l.maxJson = 1e6; });
+    await page.evaluate(async () => { const l = (await import('./js/shareimport.js')).limits; l.maxPdfBytes = 5e6; l.maxJson = 1e6; l.maxInk = 5e5; });
     const baseline = normalise(await snapshot(page));
     for(const [name, make, re] of REFUSED){
       await sendFile(page, named(await make()));

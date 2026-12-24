@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, openSetMenu} from './harness.mjs';
-import {CROPS, songsOf, importFixtures, buildLibrary} from './share-lib.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary, passMarks} from './share-lib.mjs';
 import {songAct} from './songrow.mjs';
 
 const STUB = mode => {
@@ -90,6 +90,7 @@ async function fromLibrary(ctx, mode, run){
 }
 const sendSong = async (page, song) => {
   await songAct(page, 'share', song.id);
+  await passMarks(page);
   const d = await ready(page);
   const text = await d.textContent();
   await d.locator('[data-send]').click(); await noModal(page);
@@ -134,6 +135,7 @@ async function loopSong(ctx){
 const sendSet = ctx => fromLibrary(ctx, 'pdf', async ({page}) => {
   await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]');
   await openSetMenu(page, 'share');
+  await passMarks(page);
   const d = await ready(page); await d.locator('[data-send]').click(); await noModal(page);
   return {sent: await sentFile(page)};
 });

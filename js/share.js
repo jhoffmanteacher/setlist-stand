@@ -1,4 +1,5 @@
-/* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, make the package, then send it from the share sheet
+/* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, ask about pen marks when there are some,
+   make the package, then send it from the share sheet
    (the zip inside a one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself) or, where nothing can be shared,
    save the zip. */
 import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';
@@ -6,6 +7,8 @@ import {state, songById} from './store.js';
 import {explainError} from './errors.js';
 import {makePackage, songIdsOf} from './sharepack.js';
 import {wrapPackage} from './sharepdf.js';
+import {readMarks} from './shareink.js';
+import {limits as receiver} from './shareimport.js';
 
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 
@@ -51,25 +54,56 @@ async function sharePackage(ids, set, label){
   let stopped = false;
   const m = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
   m.querySelector('[data-x]').onclick = () => { stopped = true; m.remove(); };
-  let r, send = null;
+  let r, send = null, marks = false, box = m;
   try{
-    r = await makePackage(ids, set, {cancelled:() => stopped});
+    const songs = [...new Set(ids)].map(songById).filter(Boolean);
+    let have = 0;
+    for(const s of songs){
+      if(stopped) return;
+      if((await readMarks(s)).size) have++;
+    }
+    if(stopped) return;
+    if(have){
+      m.remove();
+      marks = await askMarks(songs.length, have);
+      if(marks == null) return;
+      box = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
+      box.querySelector('[data-x]').onclick = () => { stopped = true; box.remove(); };
+    }
+    r = await makePackage(ids, set, {cancelled:() => stopped, marks, maxInk:receiver.maxInk});
     if(!stopped && !r.cancelled && r.count) send = await shareable(r, base, set);
-  }catch(err){ m.remove(); if(!stopped) toast(explainError(err, 'Could not make the package. Nothing was changed.')); return; }
+  }catch(err){ box.remove(); if(!stopped) toast(explainError(err, 'Could not make the package. Nothing was changed.')); return; }
   if(stopped || r.cancelled) return;
-  m.remove();
+  box.remove();
+  if(r.tooMuch){ tooMuchDialog(); return; }
   if(!r.count){ toast('None of those songs has a PDF to share'); return; }
   const left = r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '';
-  if(send){ readyDialog(r.count, left, send); return; }
+  if(send){ readyDialog(r.count, r.marked, left, send); return; }
   const name = base + '.zip';
   saveBlob(r.blob, name);
-  const done = modal(`<h2>Package saved</h2><p>${esc(plural(r.count, 'song'))} ${r.count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${left}
+  const done = modal(`<h2>Package saved</h2><p>${esc(plural(r.count, 'song'))} ${r.count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${r.marked ? '<p>Your pen marks and notes are in it.</p>' : ''}${left}
     <div class="btns"><button class="pri" data-x>Done</button></div>`);
   done.querySelector('[data-x]').onclick = () => done.remove();
 }
 
-function readyDialog(count, left, {blob, name}){
-  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, without your pen marks.</p>${left}
+/* Asked only when a chosen song has marks, and never remembered. Resolves to true or false (the box), or null for Cancel. */
+function askMarks(count, have){
+  const some = count === 1 ? 'This song has some.' : have === count ? `All ${count} songs have some.`
+    : `${have} of these ${count} songs ${have === 1 ? 'has' : 'have'} some.`;
+  return new Promise(res => {
+    const m = modal(`<h2>Share ${esc(plural(count, 'song'))}</h2><label class="opt"><input type="checkbox" data-marks>Include my pen marks and notes</label>
+      <p class="hint">${esc(some)}</p><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Next</button></div>`);
+    m.querySelector('[data-x]').onclick = () => { m.remove(); res(null); };
+    m.querySelector('[data-ok]').onclick = () => { const on = m.querySelector('[data-marks]').checked; m.remove(); res(on); };
+  });
+}
+function tooMuchDialog(){
+  const m = modal('<h2>Too much to send</h2><p>Those pen marks and notes are more than another ChartShark can take in one package. Share again without them, or share fewer songs.</p><div class="btns"><button class="pri" data-x>OK</button></div>');
+  m.querySelector('[data-x]').onclick = () => m.remove();
+}
+
+function readyDialog(count, marked, left, {blob, name}){
+  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, ${marked ? 'with your pen marks and notes' : 'without your pen marks'}.</p>${left}
     <div class="btns"><button data-x>Cancel</button><button data-save>Save file</button><button class="pri" data-send>Send…</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
   m.querySelector('[data-save]').onclick = () => { saveBlob(blob, name); m.remove(); toast('Saved ' + name); };

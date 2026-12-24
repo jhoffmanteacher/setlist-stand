@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {FIX, assert, sha256, snapshot, normalise, diff, download, idbAll, openSetMenu, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
-import {importFixtures, buildLibrary, closeDone, readPackage, songsOf} from './share-lib.mjs';
+import {importFixtures, buildLibrary, closeDone, readPackage, songsOf, passMarks} from './share-lib.mjs';
 
 const bytesOf = f => Array.from(fs.readFileSync(path.join(FIX, f)));
 const hashOf = f => sha256(fs.readFileSync(path.join(FIX, f)));
@@ -295,7 +295,7 @@ async function loopShare(ctx){
     aBefore = normalise(await snapshot(page));
     assert(Object.values(aBefore.songs).filter(x => !x.deleted).every(x => x.colls.length === 2), 'the test library does not have its collections');
     await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]');
-    const dl = await download(page, () => openSetMenu(page, 'share'));
+    const dl = await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page); });
     await closeDone(page);
     setFile = dl.file;
     const pk = await readPackage(setFile);

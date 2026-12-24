@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-23-1';
+const VERSION = '2026-12-24-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -72,6 +72,7 @@ const PRECACHE = [
   'js/split.js',
   'js/sharepack.js',
   'js/sharepdf.js',
+  'js/shareink.js',
   'js/share.js',
   'js/shareimport.js',
   'js/zipread.js',
@@ -199,17 +200,18 @@ const HASHES = {
   'js/setlistpdf.js': 'e3ca5bbd6aaed133c943653091adfd510f6a0e2abf2493d27aa7d0aa1beb11c5',
   'js/setlists.js': '122fc8908695f58c35fb62d658138afcc4532b9e76f855a38c94965c25d84c70',
   'js/setlisttext.js': 'ffe9077a04def53a230ee7dd263eb6e7307068358ffc2d6baada9fda942d0686',
-  'js/share.js': 'bdd7e4d01f8a9a6496efa6277401eaac161321b6246772c0ac0781ebdefc4bab',
-  'js/shareimport.js': '608ba11be59ff8e4d1fd1718abd5541a966f020dc2a071f27e9737f2cf991d74',
+  'js/share.js': '7ce127af11b488e156558ab17e51a47731f7c4c08152f486cd6f9419c8c1a3f5',
+  'js/shareimport.js': 'ff36643f3f9ced9adb06793ac68c4c686b9ff09d00e719f02bb6efaabb8a3276',
   'js/sharein.js': '05011315edc974bf742ff2e49aa44663e50f1fa89d4efb2dd4b6084ca0bbb3da',
-  'js/sharepack.js': '1ba2afab71989af367145a218541638d0717c6cf6861c8de883b51433372c59e',
+  'js/shareink.js': 'a7aff9d164d03d9d8d9e1875610a015422032737de375570c2d51b8195866c3a',
+  'js/sharepack.js': '5b1e41702728fdedbf8969462c407b3b80cd19c43cb7ae93bf75f4431514f841',
   'js/sharepdf.js': 'aee6804e9b08e654caa22351354bd1bcea075ea73afc891091780ec1698ef943',
   'js/songjump.js': 'efb9350ac38b9d9863f737a3fb6f1cd0604b3cf933fb847453b58b15ce07d012',
   'js/songlist.js': '0b7d22a612618f60a708af3e6d9283c9aceac2ffeeeafdc4000d315deb6128fe',
   'js/songpdf.js': '320e85d0afed38e7093678bc8beec875b3186be1ee3eed4f1205190d2ae68462',
   'js/songsets.js': '4c17c549b398bbb5efff23f8829e24df89eacd6fe12f8f7c3ad3ee26003edf27',
   'js/split.js': 'af9e1b1ef961ab064aacbcbf71c3f20c866f106e4b98460cdb6db1ee1f33d574',
-  'js/store.js': 'fbf3343ca1d62739843dbabbc9cda17203720113f533720b90bf6532ab625942',
+  'js/store.js': '84f1492b9b7204539218e8e4a65bb545d7deeb257395867ca4499b328c9e4a7b',
   'js/sync.js': '8508c0a3c3f3ed9138ff306b0d19d73281429643b32bf462507a18c7f36ab647',
   'js/syncapply.js': '5fcf8e7d8714b5fa9fb0ca62dddaa32d21907350bd43cf3e219a1e1259554faa',
   'js/syncdialogs.js': '8340260fabcfeeaf6fe22ac11840423feec7d8dacc3de6b3d05803444d89e42e',

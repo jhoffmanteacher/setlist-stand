@@ -1655,6 +1655,11 @@ async function stepSplitBook(t){
 /* Share: chosen songs from the Library, then a setlist from its screen. The downloaded zips are read back. */
 async function stepShare(t){
   const {page} = t, errs = t.errors.length;
+  /* asked only when a chosen song has pen marks: left unticked, Next */
+  const passMarks = async () => {
+    await page.locator('.modal [data-marks]').or(page.locator('.modal h2', {hasText: 'Package saved'})).first().waitFor();
+    if(await page.locator('.modal [data-marks]').count()) await page.click('.modal [data-ok]');
+  };
   const closeDone = async () => {
     await page.locator('.modal [role=dialog]', {hasText: 'Package saved'}).waitFor();
     await page.click('.modal [data-x]');
@@ -1671,7 +1676,7 @@ async function stepShare(t){
   await appMenu(page, 'share');
   await page.locator('.modal .pick input[type=checkbox]').first().waitFor();
   await tick('Three-page', 'Two-page');
-  const a = await download(page, () => page.click('.modal [data-ok]'));
+  const a = await download(page, async () => { await page.click('.modal [data-ok]'); await passMarks(); });
   assert(/ChartShark share\.zip$/.test(a.name), 'package name ' + a.name);
   const pa = await read(a);
   assert(pa.names.join() === 'files/s1.pdf,files/s2.pdf,share.json', 'songs package entries: ' + pa.names);
@@ -1686,7 +1691,7 @@ async function stepShare(t){
   await tick('Three-page', 'Two-page');
   await page.click('.modal [data-ok]');
   await page.waitForFunction(() => document.querySelectorAll('#view [data-playat]').length === 2);
-  const b = await download(page, () => setMenu(page, 'share'));
+  const b = await download(page, async () => { await setMenu(page, 'share'); await passMarks(); });
   const pb = await read(b);
   assert(pb.names.join() === 'files/s1.pdf,files/s2.pdf,share.json', 'setlist package entries: ' + pb.names);
   assert(pb.share.setlist && pb.share.setlist.name === 'Share check' && pb.share.setlist.items.length === 2, 'setlist package: ' + JSON.stringify(pb.share.setlist));

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24: Send your annotations too
+- **Share asks whether to include your pen marks and notes** when a song you picked has some: pen, highlighter and typed notes, for one song, ticked songs or a whole setlist. The box starts unticked every time, so nothing private goes by accident.
+- **The other person's own marks are never touched.** If they already have the chart, yours is added beside it as a second version named "With marks", and a setlist you sent plays that one.
+- Importing the same file twice doesn't add the songs twice.
+- The other person needs this version of ChartShark to get the marks. An older one imports the clean charts.
+
 ## 2026-12-23: One menu, top left
 - **There is now a menu button (☰, three lines) at the top left**, on the Library and on Setlists. Much less sits in the way of your songs.
 - **In it:** Import, Share songs, Sync with Google Drive, Back up everything, Restore from backup, Google Drive settings, Collections, Download all setlists and Foot pedal.
