@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {FIX, assert, sha256, fileHashes, snapshot, normalise, diff, download, openShareMenu, openSetMenu} from './harness.mjs';
-import {CROPS, songsOf, importFixtures, buildLibrary, closeDone, readPackage} from './share-lib.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary, closeDone, readPackage, passMarks, checkClean} from './share-lib.mjs';
 
 /* what one package song must equal: the library's record, and the fixture file its PDF came from */
 function checkSong(ps, lib, stored, pdfs, what, wantCrop){
@@ -22,14 +22,6 @@ function checkSong(ps, lib, stored, pdfs, what, wantCrop){
   assert(sha256(bytes) === ps.hash && ps.hash === stored[lib.id], `${what}: ${ps.id} hash ${ps.hash} / entry ${sha256(bytes)} / stored ${stored[lib.id]}`);
   assert(JSON.stringify(ps.crop) === JSON.stringify(wantCrop), `${what}: ${ps.id} crop ${JSON.stringify(ps.crop)}, expected ${JSON.stringify(wantCrop)}`);
 }
-function checkClean(pk, what){
-  assert(JSON.stringify(Object.keys(pk.share).sort()) === JSON.stringify(['app', 'kind', 'saved', 'setlist', 'songs', 'version']), `${what}: share.json keys ${Object.keys(pk.share)}`);
-  assert(pk.share.app === 'setlist-stand' && pk.share.kind === 'share' && pk.share.version === 1, `${what}: ${pk.share.app} ${pk.share.kind} ${pk.share.version}`);
-  for(const n of pk.names) assert(n === 'share.json' || /^files\/s\d+\.pdf$/.test(n), `${what}: unexpected entry ${n}`);
-  assert(!/"ink"|"strokes"|"t":"(pen|hl|text)"|Private note/.test(pk.text), `${what}: annotation data in share.json`);
-  for(const [id, bytes] of Object.entries(pk.pdfs)) assert(!bytes.includes(Buffer.from('Private note')), `${what}: the note's text is in ${id}'s PDF`);
-}
-
 async function loopExport(ctx){
   const s = await ctx.session();
   try{
@@ -46,7 +38,7 @@ async function loopExport(ctx){
     await page.click('#tSets');
     await page.click('#view [data-set]');
     await page.waitForSelector('#view [data-setmenu]');
-    const pk = await readPackage((await download(page, () => openSetMenu(page, 'share'))).file);
+    const pk = await readPackage((await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page); })).file);
     const done = await closeDone(page);
     assert(/3 songs are in/.test(done) && /Gig Friday - ChartShark share\.zip/.test(done), 'done dialog: ' + done);
     checkClean(pk, 'setlist package');
@@ -75,7 +67,7 @@ async function loopExport(ctx){
     await page.locator('.modal .pick label', {hasText: 'Fixture Alpha'}).locator('input').check();
     assert(!(await page.locator('.modal [data-ok]').isDisabled()), 'Share stays disabled after a song is ticked');
     await page.locator('.modal .pick label', {hasText: 'Two-page'}).locator('input').check();
-    const pk2 = await readPackage((await download(page, () => page.click('.modal [data-ok]'))).file);
+    const pk2 = await readPackage((await download(page, async () => { await page.click('.modal [data-ok]'); await passMarks(page); })).file);
     assert(/2 songs are in/.test(await closeDone(page)), 'done dialog for two songs');
     checkClean(pk2, 'songs package');
     assert(pk2.share.setlist === null, 'a package of chosen songs holds a setlist');
@@ -92,7 +84,7 @@ async function loopExport(ctx){
     await openShareMenu(page, 'share');
     await page.locator('.modal .pick label', {hasText: 'Fixture Alpha'}).locator('input').check();
     await page.locator('.modal .pick label', {hasText: 'Two-page'}).locator('input').check();
-    const pk3 = await readPackage((await download(page, () => page.click('.modal [data-ok]'))).file);
+    const pk3 = await readPackage((await download(page, async () => { await page.click('.modal [data-ok]'); await passMarks(page); })).file);
     const left = await closeDone(page);
     assert(/1 song is in/.test(left) && /1 song had no PDF and was left out/.test(left), 'a song without a PDF: ' + left);
     assert(pk3.share.songs.length === 1 && pk3.share.songs[0].song === 'Fixture Alpha', 'the package of a song with no PDF: ' + JSON.stringify(pk3.share.songs));

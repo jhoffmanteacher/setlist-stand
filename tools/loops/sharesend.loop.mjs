@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, openSetMenu} from './harness.mjs';
-import {CROPS, songsOf, importFixtures, buildLibrary} from './share-lib.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary, passMarks} from './share-lib.mjs';
 import {songAct} from './songrow.mjs';
 
 const STUB = mode => {
@@ -90,6 +90,7 @@ async function fromLibrary(ctx, mode, run){
 }
 const sendSong = async (page, song) => {
   await songAct(page, 'share', song.id);
+  await passMarks(page);
   const d = await ready(page);
   const text = await d.textContent();
   await d.locator('[data-send]').click(); await noModal(page);
@@ -103,7 +104,7 @@ async function loopSong(ctx){
     downloaded = downloads(page);
     const before = normalise(await snapshot(page)), two = songs.find(x => x.song === 'Two-page');
     const {sent, text} = await sendSong(page, two);
-    assert(/1 song ready for another ChartShark user\. They get their own copy, without your pen marks\./.test(text), 'dialog: ' + text);
+    assert(/1 song ready for another ChartShark user\. They get their own copy, without your pen marks and notes\./.test(text), 'dialog: ' + text);
     assert(sent.mimeType === 'application/pdf' && sent.name === 'Two-page - ChartShark share.pdf', 'sent: ' + sent.name + ' ' + sent.mimeType);
     assert((await PDFDocument.load(sent.buffer)).getPageCount() === 1, 'the wrapper is not one page');
     const words = await pageText(page, sent.buffer);
@@ -134,6 +135,7 @@ async function loopSong(ctx){
 const sendSet = ctx => fromLibrary(ctx, 'pdf', async ({page}) => {
   await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]');
   await openSetMenu(page, 'share');
+  await passMarks(page);
   const d = await ready(page); await d.locator('[data-send]').click(); await noModal(page);
   return {sent: await sentFile(page)};
 });

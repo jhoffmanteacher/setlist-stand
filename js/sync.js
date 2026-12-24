@@ -27,6 +27,7 @@
    backup.js), and a bad record or PDF is skipped and listed by name, never written; one bad song never stops the others. */
 import {ensureLayout} from './driveops.js';
 import {survey, nameOf} from './syncplan.js';
+import {PAGE_BYTES} from './syncink.js';
 import {runUps, runDowns, downs, deleteHere, keep, repairPdfs, sweepPdfs} from './syncapply.js';
 import {syncMarks, sweepMarks} from './syncmarks.js';
 import {keepDriveCharts} from './synckeep.js';
@@ -39,7 +40,7 @@ export const LIMIT = {pdf:100e6, run:500e6, record:1e6, records:50e6,     // byt
      route). A stroke is about 1.5 KB (points thinned to .0015 of the page apart, 4 decimals), a line across the whole page about
      11 KB, so 5 MB holds some 3000 ordinary strokes, or 450 of the longest; Drive's pages read in one run count in `records` too,
      and at most `pages` of them are read (a first sync of his library reads a few hundred; each is one request). */
-  page:5e6, pages:2000};
+  page:PAGE_BYTES, pages:2000};
 const CAP = {song:20000, set:5000, coll:2000, ink:100000};      // more records of a kind (or pages of marks) than this in Drive is not this app's library: the run is refused (a restore has its own, larger LIMITS)
 
 /* The person pressed Stop (or Cancel took the request in flight with it). `report` is what was done before. */

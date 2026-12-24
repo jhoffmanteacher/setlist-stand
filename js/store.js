@@ -317,8 +317,8 @@ export async function getInk(songId, pn){
   return record.strokes;
 }
 /* The strokes of pages 1..n of a song in ONE read transaction (not n awaited reads one after another): Map page -> strokes,
-   each page upgraded and saved back exactly as getInk() would. */
-export async function getInkPages(songId, n){
+   each page upgraded and saved back exactly as getInk() would (keep:false: nothing is saved back). */
+export async function getInkPages(songId, n, {keep = true} = {}){
   const keys = Array.from({length:n}, (_, i) => songId + ':' + (i + 1));
   let recs;
   if(MEM) recs = keys.map(k => MEM.ink.get(k));
@@ -333,7 +333,7 @@ export async function getInkPages(songId, n){
   const out = new Map();
   for(let i = 0; i < n; i++){
     const {record, changed} = upgradeInk(recs[i]);
-    if(changed) await put('ink', keys[i], record);
+    if(changed && keep) await put('ink', keys[i], record);
     out.set(i + 1, record.strokes);
   }
   return out;

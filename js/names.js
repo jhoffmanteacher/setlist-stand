@@ -99,6 +99,38 @@ export function compareSongs(a, b) {
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/* The version of a marked song that a share package adds beside the same chart (js/shareimport.js): "<version>, with marks"
+   ("With marks" when it has none), then "... 2", "... 3" until no song of the same name and artist has it. */
+export const MARKED_TAIL = /(^|, )with marks( \d+)?$/i;
+/* `songs`: every song that holds a name already. Returns {add(song, artist, version), next(song, artist, version)}: next() gives the
+   free marked version for a song with that version, add() takes a name. The names are kept in compareSongs order and searched by
+   halving, so "taken" means exactly what the library's order calls the same, and thousands of songs of one name stay quick.
+   A tail the sender's version already has is replaced, never doubled. Never over MAX_NAME long: the sender's own words are cut. */
+export function markedNamer(songs) {
+  const of = (song, artist, version) => ({song: String(song || ''), artist: String(artist || ''), version: String(version || ''), id: ''});
+  const taken = songs.map(s => of(s.song || s.title, s.artist, s.version)).sort(compareSongs), last = new Map();
+  const find = x => {
+    let lo = 0, hi = taken.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (compareSongs(taken[mid], x) < 0) lo = mid + 1; else hi = mid; }
+    return {at: lo, has: lo < taken.length && compareSongs(taken[lo], x) === 0};
+  };
+  const add = (song, artist, version) => { const x = of(song, artist, version); taken.splice(find(x).at, 0, x); };
+  return {add, next(song, artist, version) {
+    const own = String(version || '').replace(/\s+/g, ' ').trim().replace(MARKED_TAIL, '').trim();
+    const word = own ? ', with marks' : 'With marks';
+    const cut = tail => own.slice(0, MAX_NAME - tail.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    // Only says where to start counting. From the version as it is cut, less what the comparison does not see (accents, case,
+    // zero-width and control characters, zeros in front of a number), so versions that come out the same count on together.
+    const key = JSON.stringify([song, artist, cut(word)].map(v => sortKey(v).normalize('NFKD')
+      .replace(/[\p{M}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{Nd}+/gu, d => d.replace(/^0+(?=\p{Nd})/u, '')).toLowerCase()));
+    for (let n = last.get(key) || 1; ; n++) {
+      const tail = word + (n > 1 ? ' ' + n : '');
+      const v = cut(tail) + tail;
+      if (!find(of(song, artist, v)).has) { last.set(key, n); return v; }
+    }
+  }};
+}
+
 /* The A to Z strip on the Library (js/azstrip.js) reads the same collator as the sort above, so it can never disagree with the list.
    LETTERS: "#" first (a number or a sign sorts before A), then A to Z. */
 export const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];

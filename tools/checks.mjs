@@ -379,6 +379,8 @@ const precache = parsePrecache(swSrc);
   };
   // http(s) URLs in any letter case, and protocol-relative ones ("//host/x" in quotes or after src=, href=, url( ).
   scan('no remote URLs in app code', URL_RE, (m) => m[0], (f, url) => !!ALLOWED_URLS[f]?.includes(url));
+  // No regex lookbehind: Safari before 16.4 cannot parse one, so on iPadOS 16.0 to 16.3 the module (and with it the whole app) would not load.
+  scan('no regex lookbehind in app code (iPadOS 16.0 cannot parse one: the app would not load)', /\(\?<[=!]/g, (m) => `${m[0]} is a lookbehind, which Safari before 16.4 cannot parse`, (f) => !/^(js\/[^/]+\.js|sw\.js)$/.test(f));
   scan('no window.claude in app code', /window\s*\.\s*claude\b/g, () => 'window.claude');
   // No user-agent sniffing (Jonathan, 2026-11-23): a phone is told from a tablet by its screen (isPhone() in js/device.js), never by what the browser calls itself.
   scan('no user-agent sniffing in app code', /\bnavigator\s*(?:\.\s*|\[\s*['"`])(?:userAgentData|userAgent|platform|vendor)\b|\buserAgentData\b/g, (m) => m[0].replace(/\s+/g, ' '), (f) => !/^(js\/[^/]+\.js|sw\.js)$/.test(f));
