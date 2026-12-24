@@ -191,8 +191,7 @@ function confirmDialog(plan){
     const crops = plan.dropped ? `<p class="hint">${plural(plan.dropped, 'crop')} in the package could not be used and ${plan.dropped == 1 ? 'was' : 'were'} left out.</p>` : '';
     const marked = plan.fresh.filter(f => f.marks).length, second = plan.fresh.filter(f => f.second).length;
     const about = [marked ? `${plural(marked, 'song')} ${marked == 1 ? 'comes' : 'come'} with the sender's pen marks and notes.` : '',
-      !second ? '' : second == 1 ? '1 of them is a chart you already have, added as a second version with the marks. Yours stays as it is.'
-        : `${second} of them are charts you already have, added as second versions with the marks. Yours stay as they are.`,
+      !second ? '' : `You already have ${second < marked ? `${second} of those charts` : second == 1 ? 'that chart' : 'those charts'}, so ${second == 1 ? 'it is added as a second version. Yours stays as it is.' : 'they are added as second versions. Yours stay as they are.'}`,
       plan.droppedMarks ? `${plural(plan.droppedMarks, 'mark')} in the package could not be used and ${plan.droppedMarks == 1 ? 'was' : 'were'} left out.` : ''].filter(Boolean).join(' ');
     const m = modal(`<h2>Import share package</h2><p>${esc(lines.join('. '))}.</p>${about ? `<p>${esc(about)}</p>` : ''}${shown ? `<ul class="duplist">${shown}</ul>` : ''}${set}${crops}
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Add</button></div>`);

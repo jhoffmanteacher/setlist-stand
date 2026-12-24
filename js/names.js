@@ -122,7 +122,7 @@ export function markedNamer(songs) {
     // Only says where to start counting. From the version as it is cut, less what the comparison does not see (accents, case,
     // zero-width and control characters, zeros in front of a number), so versions that come out the same count on together.
     const key = JSON.stringify([song, artist, cut(word)].map(v => sortKey(v).normalize('NFKD')
-      .replace(/[\p{M}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/(?<!\p{Nd})0+(?=\p{Nd})/gu, '').toLowerCase()));
+      .replace(/[\p{M}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\p{Nd}+/gu, d => d.replace(/^0+(?=\p{Nd})/u, '')).toLowerCase()));
     for (let n = last.get(key) || 1; ; n++) {
       const tail = word + (n > 1 ? ' ' + n : '');
       const v = cut(tail) + tail;

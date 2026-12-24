@@ -234,7 +234,7 @@ async function loopHere(ctx){
     });
     const [mine] = await liveSongs(page), ink = await idbAll(page, 'ink');
     const text = await take(page, a.set);
-    assert(/1 of them is a chart you already have, added as a second version with the marks\. Yours stays as it is\./.test(text), 'confirm: ' + text);
+    assert(/You already have 1 of those charts, so it is added as a second version\. Yours stays as it is\./.test(text), 'confirm: ' + text);
     assert(/3 new songs will be added/.test(text), 'confirm counts: ' + text);
     const songs = await liveSongs(page);
     assert(!diff(mine, songs.find(x => x.id === mine.id)).length, 'the song here was changed');
