@@ -97,13 +97,15 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .ink{mix-blend-mode:multiply}
 .chrome{position:absolute;left:0;right:0;display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(20,21,25,.93);color:#eeeae2;flex-wrap:wrap;transition:opacity .2s}
 .chrome button{background:#2a2c33;border-color:#3a3d45;color:#eeeae2}
-.chrome button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+/* red means a main action or a warning, never "on" (Jonathan, 2026-12-25): a words button that is on is a light fill with dark words */
+.chrome button[aria-pressed=true]{background:#eeeae2;border-color:#eeeae2;color:#17181c}
 #vtop{top:0;padding-top:4px;padding-bottom:4px;gap:6px}
 /* a slim bar (Jonathan, 2026-12-04): less padding round the buttons (they keep the 44 px touch size), and the title and page line on ONE line */
 #vtop button{padding:0 12px}
 .ttl{flex:1 1 160px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ttl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px}
 .ttl span{font-size:13px;color:#aeaba3}
+.ttl #vSub{font-size:16px;color:#dedad0}      /* the song and page line is read from a music stand (Jonathan, 2026-12-25) */
 #vtop .ttl{display:flex;align-items:baseline;gap:10px;min-width:0}
 #vtop .ttl b{flex:0 1 auto;min-width:0}
 #vtop .ttl #vSub{flex:none}
@@ -131,7 +133,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
   #vtop #vPrev,#vtop #vNext{padding:0}
   #vtop .ttl{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"t t" "s r";align-items:center;column-gap:8px;row-gap:0;line-height:1.15}
   #vtop .ttl b{grid-area:t}
-  #vtop .ttl #vSub{grid-area:s}
+  #vtop .ttl #vSub{grid-area:s;overflow:hidden;text-overflow:ellipsis}      /* cut with an ellipsis, never mid-letter */
   #vtop .ttl #vReady{grid-area:r}
 }
 #viewer.hide #vtop{opacity:0;pointer-events:none}
@@ -147,7 +149,9 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .sw.wd i{width:24px;height:2px;border:0;border-radius:2px;background:currentColor}
 .sw.wd[data-width=medium] i,#tWidth[data-cur=medium] i{height:4px}
 .sw.wd[data-width=thick] i,#tWidth[data-cur=thick] i{height:7px}
-#tWidth[aria-expanded=true]{background:var(--acc);border-color:var(--acc)}
+/* the chosen pen, highlighter and thickness, and the open thickness button, keep the dark fill (the colour in them must still read) and
+   take a white ring; box-shadow, so nothing moves (Jonathan, 2026-12-25) */
+.chrome .sw[aria-pressed=true],.chrome #tWidth[aria-expanded=true]{background:#2a2c33;border-color:#fff;color:#eeeae2;box-shadow:0 0 0 2px #fff}
 .gap{width:10px}
 #vPedal{width:44px;display:grid;place-items:center}
 #vtop #vPedal{padding:0}
@@ -178,7 +182,7 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .mgr{display:flex;flex-direction:column;gap:10px;overflow:auto}
 .mrow{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
 .mrow .mname{font-weight:600;font-size:18px;overflow-wrap:anywhere;min-width:0}
-.mrow button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.mrow button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}      /* the default collection: on, not a warning, so not red (Jonathan, 2026-12-25) */
 fieldset.checks{border:0;padding:0;margin:0;gap:0}
 fieldset.checks legend{padding:0;margin-bottom:4px}
 .box fieldset.checks{max-height:45vh;overflow:auto}     /* many options (the gig-date fill-in): the buttons stay on screen */
@@ -192,7 +196,7 @@ fieldset.checks legend{padding:0;margin-bottom:4px}
 .pick label.po{position:relative}
 .pick label.po input{position:absolute;left:0;top:50%;width:34px;height:34px;margin:-17px 0 0;opacity:0;cursor:pointer}
 .pick .badge{flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--mute);display:grid;place-items:center;font-weight:700;font-size:16px;pointer-events:none;color:#fff}
-.pick label.po input:checked + .badge{background:var(--acc);border-color:var(--acc)}
+.pick label.po input:checked + .badge{background:var(--ink);border-color:var(--ink);color:var(--bg)}      /* a chosen song's number: not red (Jonathan, 2026-12-25) */
 .pick label.po input:focus-visible + .badge{outline:3px solid var(--ink);outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .box input[type=text]{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px}

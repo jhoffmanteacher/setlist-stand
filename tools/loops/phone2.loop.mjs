@@ -13,18 +13,23 @@
  *   - a tablet (1280x800): Annotate and Crop are offered; an edge tap turns the page and the top bar STAYS (the gig behaviour).
  *   - phone 2 tools (Jonathan, 2026-12-21): a window narrower than 1024 px has ONE slim row: Back, the song's name whole, the arrows (44 px
  *     wide), Tools and keep-screen-on; Crop, Annotate, Two pages and Full screen are in the Tools box (only the ones the device offers:
- *     a phone has Two pages and Full screen), each running the bar's own button; Escape closes the box; at 1024 and wider the bar is as it was
+ *     a phone held upright has Full screen only), each running the bar's own button; Escape closes the box; at 1024 and wider the bar is as it was
  *     with no Tools button. While Annotate is on the music ends at the top of the tool bar (and takes the full height again when it is off),
  *     and a finger swipe with Finger draws off turns no page (an edge tap still does) and says why once.
  *   - phone 2 bar (Jonathan, 2026-12-04: the top bar hid the top of the music): on tablets both ways round, two pages and one,
  *     Split View and phones, every page drawn starts at or below the bar's bottom edge and ends on the screen, and the bar is
  *     slim (one row of 44 px buttons, at most 52 px, on a tablet as wide as an iPad); after a turn and with the bar tucked away the pages keep
  *     their size. SS_SHOTS=<dir> saves a screenshot of each.
+ *   - phone 2 two pages (Jonathan, 2026-12-25): Two pages is offered only in a window wide enough for two (wider than 1.1 times its
+ *     height), in the bar and in Tools; turning the window never changes the choice (aria-pressed, ss-two).
+ *   - phone 2 on colours (Jonathan, 2026-12-25: red means a main action or a warning, never "on"): what is on in the viewer is not red and
+ *     reads at 4.5:1 or better; the chosen pen, highlighter and thickness keep a dark fill with a white ring; the bar's height stays;
+ *     the page line is 16 px.
  */
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, TMP, assert, sleep, sha256, snapshot, diff, normalise, restoreZip, JSZip} from './harness.mjs';
+import {FIX, TMP, assert, sleep, sha256, snapshot, diff, normalise, restoreZip, annotSettled, JSZip} from './harness.mjs';
 
 const T = 1700000000000;
 const RED = '#d62828';
@@ -39,6 +44,7 @@ async function backupFile(){
   add('p2a', 'Autumn Leaves', 'Kosma', 'three-page.pdf', 3, {crop: {all: null, pages: {'2': {x: .1, y: .1, w: .8, h: .6}}}});
   add('p2b', 'Blue Bossa', 'Dorham', 'two-page.pdf', 2);
   add('p2c', 'Late Train Home', 'The Lanterns', 'two-page.pdf', 2);      // a long name for the top bar (phone 2 tools)
+  add('p2d', 'Misty', 'Garner', 'one-page.pdf', 1);                       // one page (phone 2 two pages)
   const stroke = {id: 'p2s1', t: 'pen', c: RED, w: .005, p: [[.1, .5], [.5, .5], [.9, .5], [.9, .55], [.1, .55]], updated: T};
   const ink = {'p2a:1': {updated: T, strokes: [stroke]}};
   const sets = [{id: 'p2set', name: 'Saturday', items: [{type: 'song', id: 'p2a'}, {type: 'song', id: 'p2b'}], colls: [], created: T, updated: T}];
@@ -109,6 +115,29 @@ const BAR_CASES = [
   ['android landscape', [1280, 800], [1280, 800], true, 52], ['android portrait', [800, 1280], [800, 1280], true, 52],
   ['split view', [390, 844], [1024, 768], true, 0], ['phone portrait', [390, 844], [390, 844], true, 0], ['phone landscape', [844, 390], [844, 390], true, 0],
 ];
+/* the Two pages button: its hidden mark, on the screen or not, what it says, the pages drawn, and the stored choice */
+const twoState = page => page.evaluate(() => {
+  const b = document.querySelector('#v2up');
+  return {hidden: b.hidden, shown: b.getClientRects().length > 0, pressed: b.getAttribute('aria-pressed'), pages: document.querySelectorAll('#stage .sheet').length, stored: localStorage.getItem('ss-two')};
+});
+async function twoIs(page, want, when){
+  const same = async () => { const g = await twoState(page); return Object.keys(want).every(k => g[k] === want[k]); };
+  await waitFor(same, async () => `${when}: ${JSON.stringify(await twoState(page))}, wanted ${JSON.stringify(want)}`);
+  await sleep(350);                               // past the redraw that waits 150 ms: it stays so
+  assert(await same(), `${when}, a moment later: ${JSON.stringify(await twoState(page))}, wanted ${JSON.stringify(want)}`);
+}
+async function turnTo(page, w, h){ await page.setViewportSize({width: w, height: h}); }
+
+/* phone 2 on colours: the colours as drawn */
+const rgba = text => { const n = (text.match(/[\d.]+/g) || []).map(Number); return {c: n.slice(0, 3), a: n.length > 3 ? n[3] : 1}; };
+const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const isRed = c => c[0] > 150 && c[1] < 100 && c[2] < 100;
+const look = (page, sel) => page.locator(sel).evaluate(e => {
+  const s = getComputedStyle(e);
+  return {bg: s.backgroundColor, color: s.color, border: s.borderTopColor, shadow: s.boxShadow, size: s.fontSize, on: e.getAttribute('aria-pressed'), open: e.getAttribute('aria-expanded')};
+});
+
 const sheetGeo = page => page.evaluate(() => ({bar: document.querySelector('#vtop').getBoundingClientRect().bottom,
   sheets: [...document.querySelectorAll('#stage .sheet')].map(e => { const r = e.getBoundingClientRect(); return {t: r.top, b: r.bottom, l: r.left, r: r.right, w: r.width, h: r.height}; })}));
 
@@ -150,7 +179,8 @@ export const loops = [
       if(!(await barShown(page))) await tapAt(page, .5);                    // the turns above tucked the bar away
       await waitFor(() => barShown(page), 'the top bar did not come back');
       const items = await toolsItems(page);
-      assert(items.includes('#v2up') && items.includes('#vFull') && !items.includes('#vAnn') && !items.includes('#vCrop'), `Tools on a ${w}x${h} phone holds ${JSON.stringify(items)} (Two pages and Full screen, no Annotate or Crop)`);
+      const two = w > h * 1.1;          // held upright there is no room for two pages, so no button for it
+      assert(items.includes('#v2up') === two && items.includes('#vFull') && !items.includes('#vAnn') && !items.includes('#vCrop'), `Tools on a ${w}x${h} phone holds ${JSON.stringify(items)} (${two ? 'Two pages and ' : 'no Two pages, '}Full screen, no Annotate or Crop)`);
       /* Annotate and Crop cannot be reached any other way: the hidden buttons do nothing when pressed */
       await page.evaluate(() => { document.querySelector('#vAnn').click(); document.querySelector('#vCrop').click(); });
       await sleep(400);
@@ -171,7 +201,7 @@ export const loops = [
       await openSong(page);
       /* the narrow window keeps Annotate and Crop in the Tools box (the bar has no room for them beside the name) */
       assert(await page.locator('#vMore').isVisible(), 'a tablet in Split View has no Tools button');
-      assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(['#vCrop', '#vAnn', '#v2up', '#vFull', '#vPedal']), 'a tablet in Split View lost Annotate or Crop from Tools: ' + JSON.stringify(await toolsItems(page)));
+      assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(['#vCrop', '#vAnn', '#vFull', '#vPedal']), 'a tablet in Split View lost Annotate or Crop from Tools: ' + JSON.stringify(await toolsItems(page)));
       await pickTool(page, '#vAnn');
       await waitFor(async () => page.locator('#tools').isVisible(), 'Annotate did not open its tools in Split View');
       await page.locator('#tDone').click();
@@ -252,16 +282,8 @@ export const loops = [
         if(!phone) assert(ttl.sw <= ttl.cw, `the song's name is cut at ${w}x${h}: "${ttl.text}" needs ${ttl.sw} px, has ${ttl.cw}`);
         else assert(ttl.cw >= 90, `the song's name has only ${ttl.cw} px on a ${w}x${h} phone`);
         /* the box: only what the device offers, each item runs the bar's own button, Escape closes it */
-        assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(phone ? ['#v2up', '#vFull', '#vPedal'] : ['#vCrop', '#vAnn', '#v2up', '#vFull', '#vPedal']), `Tools offers ${JSON.stringify(await toolsItems(page))} at ${w}x${h}`);
-        const two = await page.getAttribute('#v2up', 'aria-pressed');
-        await pickTool(page, '#v2up');
-        await waitFor(async () => await page.getAttribute('#v2up', 'aria-pressed') !== two, 'Two pages in Tools did not switch it');
-        await page.click('#vMore');
-        const labels = await page.locator('.modal.menubox [data-item] b').allTextContents();
-        assert(labels.includes(two === 'true' ? 'Two pages: off' : 'Two pages: on'), 'Tools names Two pages wrongly: ' + JSON.stringify(labels));
-        await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
-        assert(await page.evaluate(() => document.activeElement && document.activeElement.id) === 'vMore', 'focus did not go back to Tools');
-        await pickTool(page, '#v2up');                  // as it was
+        const offers = phone ? ['#vFull', '#vPedal'] : ['#vCrop', '#vAnn', '#vFull', '#vPedal'];      // upright: no Two pages (see "phone 2 two pages")
+        assert(JSON.stringify(await toolsItems(page)) === JSON.stringify(offers), `Tools offers ${JSON.stringify(await toolsItems(page))} at ${w}x${h}`);
         if(!phone){
           /* Annotate through Tools: its tool bar opens, and the back gesture / Escape closes it (one layer) */
           await pickTool(page, '#vAnn');
@@ -325,5 +347,116 @@ export const loops = [
         console.log(`    ${w}x${h}: stage bottom ${Math.round(g1.stage.b)} <= tools top ${Math.round(g1.tools.t)}; page ${g0.sheet[0].h} -> ${g1.sheet[0].h} px high with Annotate on`);
       } finally { await s.close(); }
     }
+  }},
+
+  {name: 'phone 2 two pages: the button is there only where two pages fit, and turning the window never changes the choice', async run(ctx){
+    const s = await ctx.session({viewport: {width: 800, height: 1280}, screen: {width: 800, height: 1280}, hasTouch: true}), page = s.page;
+    try{
+      await s.goto(); await restoreZip(page, await backupFile());
+      await openSong(page, 'p2a');
+      const gone = {hidden: true, shown: false, pages: 1};
+      await twoIs(page, {...gone, pressed: 'true', stored: null}, 'held upright');
+      assert(!(await toolsItems(page)).includes('#v2up'), 'Tools offers Two pages in an upright window');
+      await turnTo(page, 1280, 800);
+      await twoIs(page, {hidden: false, shown: true, pressed: 'true', pages: 2, stored: null}, 'turned sideways');
+      await turnTo(page, 800, 1280);
+      await twoIs(page, {...gone, pressed: 'true', stored: null}, 'upright again');
+      /* switched off by hand: still off after a turn each way */
+      await turnTo(page, 1280, 800);
+      await twoIs(page, {shown: true, pages: 2}, 'sideways before switching off');
+      await page.click('#v2up');
+      await twoIs(page, {shown: true, pressed: 'false', pages: 1, stored: '0'}, 'switched off');
+      await turnTo(page, 800, 1280);
+      await twoIs(page, {...gone, stored: '0'}, 'off, upright');
+      await turnTo(page, 1280, 800);
+      await twoIs(page, {hidden: false, shown: true, pressed: 'false', pages: 1, stored: '0'}, 'off, sideways again');
+      await page.click('#v2up');
+      await twoIs(page, {pressed: 'true', pages: 2, stored: '1'}, 'switched on again');
+      /* sideways but narrower than 1024: in the Tools box */
+      await turnTo(page, 960, 700);
+      await twoIs(page, {hidden: false, shown: false, pressed: 'true', pages: 2}, 'at 960x700');
+      assert((await toolsItems(page)).includes('#v2up'), 'Tools has no Two pages at 960x700');
+      await pickTool(page, '#v2up');
+      await twoIs(page, {pressed: 'false', pages: 1, stored: '0'}, 'Two pages picked in Tools');
+      await page.click('#vMore');
+      const labels = await page.locator('.modal.menubox [data-item] b').allTextContents();
+      assert(labels.includes('Two pages: off'), 'Tools names Two pages wrongly: ' + JSON.stringify(labels));
+      await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
+      assert(await page.evaluate(() => document.activeElement && document.activeElement.id) === 'vMore', 'focus did not go back to Tools');
+      await pickTool(page, '#v2up');
+      await twoIs(page, {pressed: 'true', pages: 2, stored: '1'}, 'Two pages picked in Tools again');
+      await page.click('#vMore');
+      assert((await page.locator('.modal.menubox [data-item] b').allTextContents()).includes('Two pages: on'), 'Tools does not say "Two pages: on"');
+      await page.keyboard.press('Escape'); await page.locator('.modal').waitFor({state: 'detached'});
+      /* a one-page chart in a wide window still has the button */
+      await turnTo(page, 1280, 800);
+      await page.keyboard.press('Escape');
+      await waitFor(async () => !(await page.locator('#viewer.on').count()), 'Escape did not close the song');
+      await openSong(page, 'p2d');
+      await twoIs(page, {hidden: false, shown: true, pages: 1}, 'a one-page song');
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+    const t = await ctx.session({viewport: {width: 412, height: 915}, screen: {width: 412, height: 915}, isMobile: true, hasTouch: true, deviceScaleFactor: 2}), phone = t.page;
+    try{
+      await t.goto(); await restoreZip(phone, await backupFile());
+      await openSong(phone, 'p2a');
+      await twoIs(phone, {hidden: true, shown: false, pages: 1}, 'a phone held upright');
+      assert(!(await toolsItems(phone)).includes('#v2up'), 'Tools offers Two pages on an upright phone');
+      await turnTo(phone, 915, 412);
+      await twoIs(phone, {hidden: false, pages: 2}, 'a phone turned sideways');
+      if(!(await barShown(phone))) await tapAt(phone, .5);
+      assert((await toolsItems(phone)).includes('#v2up'), 'Tools has no Two pages on a phone held sideways');
+      assert(!t.errors.length, 'page errors: ' + t.errors.join(' | '));
+    } finally { await t.close(); }
+  }},
+
+  {name: 'phone 2 on colours: what is on in the viewer is not red and reads well; the chosen pen and thickness have a white ring', async run(ctx){
+    const s = await ctx.session({viewport: {width: 1280, height: 800}, hasTouch: true}), page = s.page;
+    try{
+      await s.goto(); await restoreZip(page, await backupFile());
+      await openSong(page, 'p2a');
+      const toolsH = () => page.evaluate(() => document.querySelector('#tools').getBoundingClientRect().height);
+      await page.click('#vAnn'); await annotSettled(page);
+      const h0 = await toolsH();
+      const lit = async (sel, name) => {
+        const l = await look(page, sel), bg = rgba(l.bg), fg = rgba(l.color);
+        assert(l.on === 'true', `${name} is not on: aria-pressed ${l.on}`);
+        assert(!isRed(bg.c), `${name} is red when it is on: ${l.bg}`);
+        const c = contrast(bg.c, fg.c);
+        assert(c >= 4.5, `${name} on: words ${l.color} on ${l.bg} is ${c.toFixed(2)}:1 (at least 4.5)`);
+        assert(await toolsH() === h0, `the tool bar changed height with ${name} on: ${h0} -> ${await toolsH()}`);
+      };
+      await lit('#vAnn', 'Annotate');
+      await lit('#v2up', 'Two pages');
+      await page.click('#tFinger'); await lit('#tFinger', 'Finger draws');
+      await page.click('#tools [data-tool="erase"]'); await lit('#tools [data-tool="erase"]', 'Eraser');
+      await page.click('#tools [data-tool="text"]'); await lit('#tools [data-tool="text"]', 'Text');
+      const ringed = async (sel, name) => {
+        const l = await look(page, sel), bg = rgba(l.bg);
+        assert(!isRed(bg.c) && lum(bg.c) < .05, `${name} has no dark fill: ${l.bg}`);
+        assert(l.border === 'rgb(255, 255, 255)' && /rgb\(255, 255, 255\)/.test(l.shadow), `${name} has no white ring: border ${l.border}, shadow ${l.shadow}`);
+        assert(contrast(bg.c, rgba(l.color).c) >= 4.5, `${name}: the icon ${l.color} is faint on ${l.bg}`);
+        assert(await toolsH() === h0, `the tool bar changed height with ${name}: ${h0} -> ${await toolsH()}`);
+      };
+      const blue = '#tools [data-tool="pen"][data-color="#1f5fd6"]';
+      await page.click('#tools [data-tool="text"]');          // Text off (with it on, a pen colour only chooses the note colour)
+      await page.click(blue);
+      await ringed(blue, 'the chosen pen');
+      await page.click('#tWidth');
+      await waitFor(() => page.locator('#wdMenu').isVisible(), 'the thickness menu did not open');
+      assert((await look(page, '#tWidth')).open === 'true', 'the thickness button does not say it is open');
+      await ringed('#tWidth', 'the open thickness button');
+      await ringed('#wdMenu [aria-pressed="true"]', 'the chosen thickness');
+      await page.keyboard.press('Escape');
+      await waitFor(() => page.locator('#wdMenu').isHidden(), 'Escape did not close the thickness menu');
+      await page.click('#tools [data-tool="hl"][data-color="#ffd400"]');
+      await ringed('#tools [data-tool="hl"][data-color="#ffd400"]', 'the chosen highlighter');
+      /* the song and page line: 16 px, readable on the bar (taken over a white page, the worst it can be) */
+      const sl = await look(page, '#vSub'), bar = rgba((await look(page, '#vtop')).bg);
+      const under = bar.c.map(v => Math.round(v * bar.a + 255 * (1 - bar.a)));
+      assert(sl.size === '16px', `the page line is ${sl.size}, not 16px`);
+      assert(contrast(rgba(sl.color).c, under) >= 4.5, `the page line ${sl.color} is faint on the bar ${under}`);
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
   }},
 ];

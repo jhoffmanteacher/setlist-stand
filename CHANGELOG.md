@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Clearer buttons in an open song
+- **Red no longer means "on".** In an open song, a button that is on (Annotate, Two pages, Finger draws, Eraser, Text) is now light with dark words. The pen, highlighter or line thickness you chose has a white ring. The default collection and the numbers in Add songs changed the same way.
+- **Two pages is only there when two pages fit.** Hold the tablet upright and the button goes away, because it did nothing there. Turn the tablet sideways and it is back, with your choice as you left it.
+- **"Song 3 of 14 · Page 1 of 3" is bigger and brighter**, so you can read it from a music stand.
+
 ## 2026-12-24: Send your annotations too
 - **Share asks whether to include your pen marks and notes** when a song you picked has some: pen, highlighter and typed notes, for one song, ticked songs or a whole setlist. The box starts unticked every time, so nothing private goes by accident.
 - **The other person's own marks are never touched.** If they already have the chart, yours is added beside it as a second version named "With marks", and a setlist you sent plays that one.

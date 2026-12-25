@@ -31,6 +31,7 @@ export async function openViewer(entries, qi, page = 1){
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
   if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
+  twoFit();
   syncHistory();                              // the song's history entry NOW, inside the tap: asking for full screen uses up the tap (js/backnav.js)
   await chartFs();                            // the installed app hides the tablet's own bar while a chart shows, before the page is sized
   if(!viewer.classList.contains('on') || V.queue !== entries) return;     // closed (or another song opened) while full screen was being asked for
@@ -167,7 +168,14 @@ async function loadSong(qi, page){
   prune(around(qi));
   await draw();
 }
-const perFor = n => (V.two && innerWidth > innerHeight * 1.1 && n > 1) ? 2 : 1;
+/* Is the window wide enough for two pages side by side? Where it is not, the Two pages button would do nothing, so it goes, from the bar
+   and from Tools (Jonathan, 2026-12-25). The person's choice (V.two, ss-two) is left alone and is back with a turn of the tablet. */
+const fitsTwo = () => innerWidth > innerHeight * 1.1;
+function twoFit(){
+  const b = $('#v2up');
+  b.hidden = !fitsTwo(); b.setAttribute('aria-pressed', V.two);
+}
+const perFor = n => (V.two && fitsTwo() && n > 1) ? 2 : 1;
 function calcPer(){
   V.per = perFor(V.n);
   if(V.per === 2 && V.page % 2 === 0) V.page--;
@@ -408,6 +416,7 @@ function updateChrome(){
   const nu = $('#nextup'), songs = V.queue.filter(e => e.type === 'song');
   const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
   $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
+  twoFit();
   if(V.brk){
     $('#vTitle').textContent = V.brk.name; $('#vSub').textContent = V.brk.placeholder ? 'Not in your Library' : 'Break';
     nu.hidden = true; return;
@@ -420,7 +429,6 @@ function updateChrome(){
   if(last && nxt){ nu.hidden = false; nu.textContent = 'Next: ' + entryLabel(nxt); }
   else if(last && songs.length > 1){ nu.hidden = false; nu.textContent = 'End of set'; }
   else nu.hidden = true;
-  $('#v2up').setAttribute('aria-pressed', V.two);
 }
 async function goTo(qi, page){
   V.busy = true;
@@ -569,7 +577,7 @@ export function initViewer(){
   });
   let rt;
   const redraw = () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); };
-  addEventListener('resize', redraw);
+  addEventListener('resize', () => { twoFit(); redraw(); });      // the button at once; the pages after the 150 ms wait
   /* the bar's height changes when its buttons wrap to a second row (a narrow window, Split View): the stage follows and the pages are sized again */
   if(window.ResizeObserver){
     new ResizeObserver(() => { if(barFit()) redraw(); }).observe($('#vtop'));
