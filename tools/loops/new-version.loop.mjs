@@ -165,6 +165,11 @@ async function viewerShows(page, open, {title, n, pages}){
 }
 async function archivedRows(page){
   await page.click('#tLib');
+  /* no song left at all (the test deleted the only one): the empty Library has no Show archived (Jonathan, 2026-12-25) and no rows */
+  if(await page.locator('#libList .emptylib').count()){
+    assert(!(await page.locator('#showArch').isVisible()) && !(await page.locator('#libList [data-open]').count()), 'the empty Library shows Show archived or a song');
+    return [];
+  }
   await page.locator('#showArch').setChecked(true);
   await page.waitForFunction(() => [...document.querySelectorAll('#libList h2')].some(h => h.textContent === 'Archived'), null, {timeout: 5000});
   const rows = await page.evaluate(() => [...document.querySelectorAll('#libList li.row')].filter(li => / · Archived$/.test(li.querySelector('.s').textContent))
