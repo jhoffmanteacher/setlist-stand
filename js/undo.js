@@ -159,10 +159,11 @@ async function run(id){
   return ok;
 }
 
-/* The button, for a screen's bar (Jonathan, 2026-12-03: it says what it will undo before the tap, "Undo: Rename break"). A long name is
-   cut with "…" (css .undobtn); the whole is its title. Greyed, and just "Undo", when there is nothing to undo. */
+/* The button, for a screen's bar. It always reads "Undo" (Jonathan, 2026-12-25, reversing 2026-12-03's "it names the change before the
+   tap": a tablet shows no tooltips, so the name is seen after the tap, in "Undone: ..."). The change is still its title and aria-label.
+   Greyed when there is nothing to undo. */
 export const undoButtonHtml = () => {
   const l = undoLabel();
-  return l ? `<button class="undobtn" data-undo title="Undo: ${esc(l)}">Undo: ${esc(l)}</button>`
+  return l ? `<button class="undobtn" data-undo title="Undo: ${esc(l)}" aria-label="Undo: ${esc(l)}">Undo</button>`
     : '<button class="undobtn" data-undo disabled aria-label="Undo (nothing to undo)">Undo</button>';
 };

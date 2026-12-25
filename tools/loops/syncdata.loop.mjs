@@ -18,6 +18,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, JSZip, assert, idbAll, snapshot, diff, openSetMenu, openAppMenu} from './harness.mjs';
+import {itemAct} from './itemrow.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setDelete} from './setrow.mjs';
 
@@ -122,7 +123,7 @@ async function loopStamps(ctx){
 
     await edit('rename a setlist', [['sets', S1.id]], async () => { await openSet(S1.id); await openSetMenu(page, 'rename'); await ask('Gig renamed'); });
     await edit('add a break to a setlist', [['sets', S1.id]], async () => { await openSet(S1.id); await page.click('#view [data-addbreak]'); });
-    await edit('remove a song from a setlist', [['sets', S2.id]], async () => { await openSet(S2.id); await page.click('#view [data-rm="1"]'); });
+    await edit('remove a song from a setlist', [['sets', S2.id]], async () => { await openSet(S2.id); await itemAct(page, 'rm', 1); });
     await edit("a setlist's collections", [['sets', S3.id]], async () => {
       await openSet(S3.id); await openSetMenu(page, 'colls');
       await page.locator('.modal fieldset.checks label', {hasText: 'Keep Band'}).locator('input').check();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: Quicker setlists
+- **Each row of a setlist now has a ⋯ button.** Tap it for Move to top, Move to bottom or Remove. Long song names get more room, most of all on a phone. Dragging by the handle still works.
+- **A new setlist picks up its gig date from the name.** Type "Ameswell 12-18-26" and the date fills in. Change the date yourself and the name leaves it alone.
+- **The Undo button stays put.** It always says Undo, is dim when there is nothing to undo, and no longer pushes the buttons beside it around. After you tap it, a message still says what was undone.
+- A break called "Break" no longer says Break twice, and a set that ends on a break no longer says End of set twice.
+
 ## 2026-12-25: Clearer buttons in an open song
 - **Red no longer means "on".** In an open song, a button that is on (Annotate, Two pages, Finger draws, Eraser, Text) is now light with dark words. The pen, highlighter or line thickness you chose has a white ring. The default collection and the numbers in Add songs changed the same way.
 - **Two pages is only there when two pages fit.** Hold the tablet upright and the button goes away, because it did nothing there. Turn the tablet sideways and it is back, with your choice as you left it.

@@ -4,8 +4,8 @@
  *  libreview 1  Remove in a setlist takes the row out at once and offers Undo for 6 seconds: Undo (by Tab + Enter, and by a tap) puts the
  *               song or the break back at its place; a second Remove within the 6 seconds is the one Undo undoes; after 6 s Undo is gone;
  *               a refused Undo save says so and changes nothing.
- *  libreview 2  A double tap on the song picker's Add N at phone width (412 px), with a row's Remove under the button: the songs are
- *               added once and NOTHING is removed (mouse and touch); a tap elsewhere right after a dialog closes still works.
+ *  libreview 2  A double tap on the song picker's Add N at phone width (412 px), with a row's control under the button: the songs are
+ *               added once and NOTHING else happens (mouse and touch); a tap elsewhere right after a dialog closes still works.
  *  libreview 3  The Delete question names the setlists the song is in (upcoming first, 5 then "and N more") and offers Archive instead;
  *               "Add to setlist…" adds at the end with one write; the picker says "Only archived songs match"; Edit with the title emptied
  *               keeps the box open; Copy refuses a version another copy has; a collection delete whose read fails says so and changes
@@ -18,6 +18,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, assert, sleep, sha256, idbAll, restoreZip, JSZip, openAppMenu} from './harness.mjs';
 import {songAct, openSongMenu} from './songrow.mjs';
+import {itemAct} from './itemrow.mjs';
 
 const T = 1700000000000;
 const pad = n => String(n).padStart(2, '0');
@@ -90,7 +91,7 @@ async function loopUndo(ctx){
 
     /* Remove Bravo (row 3): gone at once from storage and the screen; the toast names it and has an Undo button */
     await clearToast(page);
-    await rows(page).nth(2).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 2);
     assert(await waitToast(page, /^Removed Bravo - Two\.\s*Undo$/), 'toast');
     assert((await setItems(page, 'us')).join() === 'ua,brk:ubrk:Set break,uc', 'Remove did not remove Bravo: ' + (await setItems(page, 'us')).join());
     assert(await rows(page).count() === 3, 'the screen still shows 4 rows after Remove');
@@ -109,7 +110,7 @@ async function loopUndo(ctx){
 
     /* the break: removed and put back with its id and its name, by a tap on Undo */
     await clearToast(page);
-    await rows(page).nth(1).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 1);
     await waitToast(page, /^Removed the break .Set break.\.\s*Undo$/);
     assert((await setItems(page, 'us')).join() === 'ua,ub,uc', 'Remove did not remove the break');
     await tapUndo(page, 'the break');
@@ -118,11 +119,11 @@ async function loopUndo(ctx){
     await sleep(450);
 
     /* two Removes within 6 seconds: the toast names the second, and Undo puts back only the second */
-    await rows(page).nth(0).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 0);
     await waitToast(page, /^Removed Alpha/);
     await sleep(450);
     await clearToast(page);
-    await rows(page).nth(2).locator('[data-rm]').click();                     // Charlie, now the third row
+    await itemAct(page, 'rm', 2);                     // Charlie, now the third row
     await waitToast(page, /^Removed Charlie - Three\.\s*Undo$/);
     assert((await setItems(page, 'us')).join() === 'brk:ubrk:Set break,ub', 'two Removes: ' + (await setItems(page, 'us')).join());
     await tapUndo(page, 'two Removes');
@@ -133,7 +134,7 @@ async function loopUndo(ctx){
     /* a dialog opened while Undo shows takes the Undo away (the dialog saves the setlist it opened with): a tap where Undo was does
        nothing; adding Bravo back through Add songs leaves it there once, and nothing else changes */
     await clearToast(page);
-    await rows(page).nth(1).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 1);
     await waitToast(page, /^Removed Bravo - Two\.\s*Undo$/);
     const undoAt = await page.locator('#toast .toastact').boundingBox();
     await page.click('#view [data-addto]');
@@ -153,7 +154,7 @@ async function loopUndo(ctx){
     await sleep(450);
 
     /* with no dialog open, Undo still works */
-    await rows(page).nth(2).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 2);
     await waitToast(page, /^Removed Bravo/);
     await tapUndo(page, 'Undo with no dialog');
     await page.waitForFunction(() => document.querySelectorAll('#items > li').length === 3, null, {timeout: 5000});
@@ -161,7 +162,7 @@ async function loopUndo(ctx){
     await sleep(450);
 
     /* after 6 seconds the Undo is gone and the Remove stands */
-    await rows(page).nth(1).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 1);
     await waitToast(page, /^Removed Charlie/);
     await sleep(5000);
     assert(await page.locator('#toast .toastact').count() === 1, 'the Undo button went before 6 seconds');
@@ -170,7 +171,7 @@ async function loopUndo(ctx){
     assert((await setItems(page, 'us')).join() === 'brk:ubrk:Set break,ub', 'the Remove did not stand: ' + (await setItems(page, 'us')).join());
 
     /* a refused Undo save (tablet full): says so, and the setlist stays as the Remove left it */
-    await rows(page).nth(1).locator('[data-rm]').click();
+    await itemAct(page, 'rm', 1);
     await waitToast(page, /^Removed Bravo/);
     const before = (await setItems(page, 'us')).join();
     await page.evaluate(() => { window.__fail = 'sets'; });
@@ -182,7 +183,7 @@ async function loopUndo(ctx){
   } finally { await s.close(); }
 }
 
-/* ---------- libreview 2: a double tap on Add N removes nothing ---------- */
+/* ---------- libreview 2: a double tap on Add N acts on nothing behind it ---------- */
 async function loopDoubleAdd(ctx){
   const songs = [{id: 'da', song: 'Alpha', artist: 'One'}, {id: 'db', song: 'Bravo', artist: 'Two'}, {id: 'dc', song: 'Charlie', artist: 'Three'}, {id: 'dd', song: 'Delta', artist: 'Four'}];
   const items = [{type: 'song', id: 'da'}, {type: 'song', id: 'db'}, {type: 'song', id: 'dc'}, ...Array.from({length: 15}, (_, i) => ({type: 'break', id: 'dbrk' + i, name: 'Break ' + (i + 1)}))];
@@ -194,23 +195,19 @@ async function loopDoubleAdd(ctx){
     await openSet(page, 'ds');
     const pickOpen = async () => { await page.evaluate(() => document.querySelector('#view [data-addto]').click()); await page.locator('.modal .pick').waitFor(); };
     const tick = async title => { await page.locator('.modal .pick label', {hasText: title}).locator('input').check(); };
+    /* a row control: a break's main button (Rename break) or any row's \u22ef (its menu) */
+    const onRow = at => page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('#items li.brk button.main, #items [data-itemmenu]'), at);
     const centre = sel => page.evaluate(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return {x: b.left + b.width / 2, y: b.top + b.height / 2}; }, sel);
 
     let lastAdd = null;
     for(const how of ['mouse', 'touch']){
       const n0 = (await setItems(page, 'ds')).length;
-      /* where the picker's Add button sits; then the page is scrolled so a row's Remove is under that very point */
+      /* where the picker's Add button sits; then the page is scrolled so a break row's control is under that very point */
       await pickOpen(); await tick('Delta');
       const add = await centre('.modal [data-ok]');
       await page.click('.modal [data-x]'); await noModal(page); await sleep(450);
-      const under = await page.evaluate(({x, y}) => {
-        const rms = [...document.querySelectorAll('#items [data-rm]')], b = rms[8].getBoundingClientRect();
-        if(x < b.left || x > b.right) return `the Remove buttons (${Math.round(b.left)} to ${Math.round(b.right)}) are not under the Add button (x ${Math.round(x)})`;
-        window.scrollBy(0, b.top + b.height / 2 - y);
-        const e = document.elementFromPoint(x, y);
-        return e && e.closest('[data-rm]') ? '' : `after scrolling, ${e ? e.outerHTML.slice(0, 80) : 'nothing'} is under the Add button`;
-      }, add);
-      assert(!under, 'test setup: ' + under);
+      await page.evaluate(({y}) => { const b = document.querySelectorAll('#items > li')[8].getBoundingClientRect(); window.scrollBy(0, b.top + b.height / 2 - y); }, add);
+      assert(await onRow(add), 'test setup: after scrolling, no row control is under the Add button');
       await pickOpen(); await tick('Delta');
       const add2 = await centre('.modal [data-ok]'); lastAdd = add;
       assert(Math.abs(add2.x - add.x) < 2 && Math.abs(add2.y - add.y) < 2, 'the picker moved between openings');
@@ -221,13 +218,13 @@ async function loopDoubleAdd(ctx){
       if(how === 'mouse') await page.mouse.click(add.x, add.y); else await page.touchscreen.tap(add.x, add.y);
       const gap = Date.now() - t0;
       assert(gap < 380, `the second tap came ${gap} ms after the first: too late to be a double tap (a slow machine; run it again)`);
-      const onRm = await page.evaluate(({x, y}) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest('[data-rm]')); }, add);
-      assert(onRm, 'test setup: the second tap did not land on a Remove button');
+      assert(await onRow(add), 'test setup: the second tap did not land on a row control');
       await sleep(900);
       const now = await setItems(page, 'ds');
-      assert(now.length === n0 + 1, `${how}: a double tap on Add 1 left ${now.length} items (expected ${n0 + 1}): the second tap ${now.length < n0 + 1 ? 'removed a row' : 'added again'}`);
+      assert(now.length === n0 + 1, `${how}: a double tap on Add 1 left ${now.length} items (expected ${n0 + 1})`);
+      assert(!(await page.locator('.modal').count()), `${how}: the second tap opened a box from the row behind the picker`);
       assert(now[now.length - 1] === 'dd', `${how}: Delta is not at the end: ${now.join()}`);
-      assert(!(await page.locator('#toast .toastact').count()), `${how}: an Undo toast showed, so a Remove ran`);
+      assert(!(await page.locator('#toast .toastact').count()), `${how}: an Undo toast showed, so a row action ran`);
       /* the added Delta goes again for the next round (by code, so no tap is involved) */
       await page.evaluate(async () => {
         const S = await import(new URL('js/store.js', location.href).href), U = await import(new URL('js/util.js', location.href).href);
@@ -236,11 +233,11 @@ async function loopDoubleAdd(ctx){
       await sleep(450);
     }
 
-    /* a third tap is meant: Add closes the picker, a tap elsewhere ends the guard, and a tap back on the same spot then removes that row */
+    /* a third tap is meant: Add closes the picker, a tap elsewhere ends the guard, and a tap back on the same spot then acts on that row */
     {
       const add = lastAdd, n2 = (await setItems(page, 'ds')).length;
       const other = await page.evaluate(({y}) => { const b = [...document.querySelectorAll('#items .num')].map(n => n.getBoundingClientRect()).find(b => Math.abs(b.top + b.height / 2 - y) > 80 && b.top > 0 && b.bottom < innerHeight); return b && {x: b.left + b.width / 2, y: b.top + b.height / 2}; }, add);
-      assert(other && await page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('[data-rm]'), add), 'test setup: no row number away from the Add button, or no Remove under it');
+      assert(other && await onRow(add), 'test setup: no row number away from the Add button, or no row control under it');
       await pickOpen(); await tick('Delta');
       const t0 = Date.now();
       await page.mouse.click(add.x, add.y);
@@ -249,22 +246,25 @@ async function loopDoubleAdd(ctx){
       await page.mouse.click(add.x, add.y);
       const gap = Date.now() - t0;
       assert(gap < 380, `the third tap came ${gap} ms after the first (a slow machine; run it again)`);
-      await page.waitForFunction(n => document.querySelectorAll('#items > li').length === n, n2, {timeout: 3000})
-        .catch(async () => { throw new Error(`a tap back on the Add button's spot after a tap elsewhere was swallowed (${(await setItems(page, 'ds')).length} items, expected ${n2})`); });
+      await page.locator('.modal').waitFor({timeout: 3000})
+        .catch(() => { throw new Error('a tap back on the Add button\'s spot after a tap elsewhere was swallowed'); });
+      assert(await page.locator('.modal .pick').count() === 0 && (await setItems(page, 'ds')).length === n2 + 1, 'the third tap did something else than open the row\'s box');
+      await page.keyboard.press('Escape'); await noModal(page);
       await sleep(450);
     }
 
-    /* a tap somewhere else right after a dialog closed is never held back: Cancel, then at once a Remove 80 px away */
-    await page.evaluate(() => window.scrollTo(0, 0));
-    const n1 = (await setItems(page, 'ds')).length;
+    /* a tap somewhere else right after a dialog closed is never held back: Cancel, then at once a row's ⋯ 80 px away */
+    /* the box just closed gave the focus back to a row: off it, or closing the picker would scroll back there */
+    await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
     await pickOpen();
     const cancel = await centre('.modal [data-x]');
-    const rm = await page.evaluate(({y}) => { const b = [...document.querySelectorAll('#items [data-rm]')].map(r => r.getBoundingClientRect()).find(b => Math.abs(b.top + b.height / 2 - y) > 80 && b.top > 0 && b.bottom < innerHeight); return b && {x: b.left + b.width / 2, y: b.top + b.height / 2}; }, cancel);
-    assert(rm, 'test setup: no Remove button on screen away from Cancel');
+    const more = await page.evaluate(({y}) => { const b = [...document.querySelectorAll('#items [data-itemmenu]')].map(r => r.getBoundingClientRect()).find(b => Math.abs(b.top + b.height / 2 - y) > 80 && b.top > 0 && b.bottom < innerHeight); return b && {x: b.left + b.width / 2, y: b.top + b.height / 2}; }, cancel);
+    assert(more, 'test setup: no row menu button on screen away from Cancel');
     await page.mouse.click(cancel.x, cancel.y);
-    await page.mouse.click(rm.x, rm.y);
-    await page.waitForFunction(n => document.querySelectorAll('#items > li').length === n, n1 - 1, {timeout: 3000})
-      .catch(() => { throw new Error('a Remove tapped right after the picker was cancelled (somewhere else) was swallowed'); });
+    await page.mouse.click(more.x, more.y);
+    await page.locator('.modal.menubox').waitFor({timeout: 3000})
+      .catch(() => { throw new Error('a row menu tapped right after the picker was cancelled (somewhere else) was swallowed'); });
+    await page.keyboard.press('Escape'); await noModal(page);
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }
@@ -506,7 +506,7 @@ async function loopDoubleAddToSet(ctx){
 
 export const loops = [
   {name: 'libreview 1: setlist Remove offers Undo for 6 s (Tab + Enter and tap), it puts the song or break back at its place, a second Remove is the one undone, a refused Undo says so', run: loopUndo},
-  {name: 'libreview 2: a double tap on the picker\'s Add N (412 px, mouse and touch) adds once and removes nothing behind it; a tap elsewhere right after a dialog closes works', run: loopDoubleAdd},
+  {name: 'libreview 2: a double tap on the picker\'s Add N (412 px, mouse and touch) adds once and acts on nothing behind it; a tap elsewhere right after a dialog closes works', run: loopDoubleAdd},
   {name: 'libreview 3: Delete names the setlists and offers Archive instead; Add to setlist; archived-only search; Edit with no title; Copy version clash; collection delete read fails; all archived', run: loopSongFixes},
   {name: 'libreview 5: a double tap on a song menu\'s Add to setlist… (412 px, 6 setlists, mouse and touch) adds the song to no setlist', run: loopDoubleAddToSet},
   {name: 'libreview 4: the Tonight line on the Library and the Setlists list: first by name, Play, and N more, empty, none', run: loopTonight},

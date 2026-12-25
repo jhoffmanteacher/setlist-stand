@@ -20,6 +20,8 @@
  * gigdates 6  on a tablet that uses Drive (`ss-last-sync` set) the fill-in waits for a sync within 10 minutes: an hour-old sync
  *             offers nothing and writes nothing, a date that arrives from the other tablet drops out of the offer, a fresh sync
  *             offers it; a last sync over a day ahead counts as never (offered, as on a tablet without Drive).
+ * gigdates 7  New setlist: a date in the typed name fills the Gig date box and follows the name until the date is set or cleared by hand;
+ *             Rename afterwards leaves the gig as it was.
  * The tablet's "today" is the browser's local date; the browser runs on this machine, so Node's local date is the same one.
  */
 import fs from 'node:fs';
@@ -829,6 +831,65 @@ async function loopFillAfterSync(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- gigdates 7: the New setlist box takes its date from the name ---------- */
+async function loopNameDate(ctx){
+  const s = await ctx.session();
+  try{
+    await s.context.addInitScript(() => { try{ localStorage.setItem('ss-gig-fill', '1'); }catch(e){} });
+    await s.goto();
+    const {page} = s, name = page.locator('.modal [data-name]'), date = page.locator('.modal [data-gig]');
+    const box = async () => { await toSets(page); await sleep(450); await page.click('#view [data-newset]'); await name.waitFor(); };
+    const is = async (want, what) => assert(await date.inputValue() === want, `${what}: the date box holds "${await date.inputValue()}", expected "${want}"`);
+    const save = async (n, what) => {
+      await page.click('.modal [data-ok]'); await noModal(page);
+      return waitFor(() => setNamed(page, n), what + ' not saved');
+    };
+
+    await box();
+    await name.pressSequentially('Ameswell 12-18-26');
+    await is('2026-12-18', 'typing a name with a date');
+    await name.fill('Ameswell');
+    await is('', 'the date taken out of the name');
+    await name.fill('Ameswell 12-18-26');
+    await is('2026-12-18', 'the date put back in the name');
+    assert((await save('Ameswell 12-18-26', 'the dated setlist')).gig === '2026-12-18', 'the date from the name was not stored');
+
+    await box();
+    await name.fill('Mill');
+    await date.fill('2027-01-05');
+    await name.pressSequentially(' 12-18-26');
+    await is('2027-01-05', 'a date typed by hand, then a date in the name');
+    await name.fill('Mill');
+    await is('2027-01-05', 'a date typed by hand, then no date in the name');
+    assert((await save('Mill', 'the hand-dated setlist')).gig === '2027-01-05', 'the hand-typed date was not stored');
+
+    await box();
+    await name.fill('Barn 12-18-26');
+    await is('2026-12-18', 'filled from the name');
+    await date.fill('');
+    await name.pressSequentially(' late');
+    await name.fill('Barn 3-7-27');
+    await is('', 'a date cleared by hand, then more typing');
+    assert(!('gig' in await save('Barn 3-7-27', 'the cleared setlist')), 'a date cleared by hand came back into storage');
+
+    await box();
+    await name.pressSequentially('Practice night');
+    await is('', 'a name with no date');
+    assert(!('gig' in await save('Practice night', 'the undated setlist')), 'a name with no date gave a gig');
+
+    /* Rename to another date leaves the gig as it was */
+    await toSets(page);
+    const st = await setNamed(page, 'Ameswell 12-18-26');
+    await openSet(page, st.id);
+    await openSetMenu(page, 'rename');
+    await page.locator('.modal input[type=text]').fill('Ameswell 1-2-27');
+    await page.click('.modal [data-ok]'); await noModal(page);
+    const after = await waitFor(() => setNamed(page, 'Ameswell 1-2-27'), 'the rename was not saved');
+    assert(after.gig === '2026-12-18', 'Rename changed the gig: ' + after.gig);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'gigdates 1: parser table, validGig / cleanGig, and the groups in Node', run: loopNode},
   {name: 'gigdates 2: the list, dates and the fill-in', run: loopList},
@@ -836,4 +897,5 @@ export const loops = [
   {name: 'gigdates 4: a backup with bad gig dates restores with them dropped and counted, the rest of each set kept (needs the restore heal)', run: loopHostile},
   {name: 'gigdates 5: a gig date set on one tablet, then changed and cleared on the other, syncs both ways', run: loopSync},
   {name: 'gigdates 6: on a tablet that uses Google Drive the fill-in waits for a recent sync', run: loopFillAfterSync},
+  {name: 'gigdates 7: New setlist takes the date in its name, until the date is set or cleared by hand', run: loopNameDate},
 ];

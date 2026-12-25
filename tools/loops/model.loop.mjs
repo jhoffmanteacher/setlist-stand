@@ -50,6 +50,7 @@ import path from 'node:path';
 import {FIX, sha256, idbAll, snapshot, diff, restoreZip, backupNow, wipe, sleep, openSetMenu, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 import {setAct, answerSetDelete} from './setrow.mjs';
+import {itemAct} from './itemrow.mjs';
 
 const NAME = 'model: random action sequences match the model, survive reload and a backup round trip';
 const DEFAULT_CASES = 10, ACTIONS = 22, FULL_EVERY = 6;   // ~100 s: sized so a full run does not hog the Mac (see CLAUDE.md)
@@ -369,7 +370,7 @@ const readSet = page => page.evaluate(() => ({h2: document.querySelector('#view 
 function checkSet(M, set, got){
   let k = 0;
   const rows = set.items.map(it => {
-    if(it.type === 'break') return {brk: true, num: '', t: it.name, tag: 'Break', s: 'Tap to rename', handle: true};
+    if(it.type === 'break') return {brk: true, num: '', t: it.name, tag: it.name.trim().toLowerCase() === 'break' ? null : 'Break', s: 'Tap to rename', handle: true};
     const s = songOf(M, it.label); k++;
     return {brk: false, num: String(k), t: titleOf(s), tag: s.archived ? 'Archived' : null, s: pagesText(s.pages), handle: true};
   });
@@ -947,7 +948,7 @@ A.removeItem = {w: 2, plan: (M, r) => { const st = setPick(M, r, x => x.items.le
     const st = M.sets.find(x => x.label === a.set);
     await openSetUI(s, M, st);
     await quiet();
-    await s.page.click(`#view [data-rm="${a.i}"]`);
+    await itemAct(s.page, 'rm', a.i);
     st.items.splice(a.i, 1);
   }};
 A.dupSet = {w: 1.2, plan: (M, r) => { const st = setPick(M, r, () => true); return st ? {set: st.label, inside: r.chance(.5)} : null; },

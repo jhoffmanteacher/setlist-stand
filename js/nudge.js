@@ -55,7 +55,7 @@ export function renderNudge(){
 /* The status row (#status in the header): the reminder and the Undo button. With nothing to remind about, only Undo shows and it sits
    in the title line beside the tabs; with a reminder, the row takes its own slim line under the title (`wide`). On a phone the greyed
    Undo is left out, so with nothing to say the row takes no room at all (css: the phone layer). Drawn after every screen draw
-   (js/main.js) and every save (`ss-changed` above), so the Undo label is always the newest change. */
+   (js/main.js) and every save (`ss-changed` above), so the Undo button's name (title and aria-label) is always the newest change. */
 export function renderStatus(){
   const s = $('#status'), slot = $('#undoSlot'); if(!s || !slot) return;
   slot.innerHTML = undoButtonHtml();

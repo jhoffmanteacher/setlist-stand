@@ -3,7 +3,7 @@ import {state, get, putAll, load, stamp, liveItems} from './store.js';
 import {explainError} from './errors.js';
 import {driveSetUp} from './syncui.js';
 import {lastSync} from './sync.js';
-import {validGig, gigOf, gigLong, fillCandidates, todayStr, YEAR_MIN, YEAR_MAX} from './gigdate.js';
+import {validGig, gigOf, gigLong, fillCandidates, importDate, todayStr, YEAR_MIN, YEAR_MAX} from './gigdate.js';
 import {clearUndo} from './undo.js';
 
 /* The gig-date dialogs. All go through modal(): focus trapped, Escape cancels, the page behind inert. */
@@ -24,12 +24,22 @@ export function gigDialog(title, current){
     m.onkeydown = e => { if(e.key === 'Enter' && e.target === i){ e.preventDefault(); save(); } if(e.key === 'Escape') done(null); };
   });
 }
-/* New setlist: a name (required) and an optional gig date. Resolves to {name, gig|null} or null. */
+/* New setlist: a name (required) and an optional gig date. Resolves to {name, gig|null} or null.
+   While the name is typed, a date it holds (importDate) is put in the date box, and cleared again when the name stops holding one; once
+   the person sets or clears the date by hand, the name never changes it again. A half-typed date is left alone. */
 export function newSetDialog(){
   return new Promise(res => {
     const m = modal(`<h2>New setlist</h2><label class="fld"><span>Name</span><input type="text" maxlength="200" data-name></label><label class="fld"><span>Gig date (optional)</span><input type="date" data-gig min="${YEAR_MIN}-01-01" max="${YEAR_MAX}-12-31"></label><p class="warn" role="alert" data-err hidden>That is not a date this app can keep. Pick a day from 1900 to 2999, or leave the date empty.</p><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Save</button></div>`);
     const name = m.querySelector('[data-name]'), date = m.querySelector('[data-gig]');
     const done = v => { m.remove(); res(v); };
+    let byHand = false, filled = false;                      // setting date.value from here fires no event: any input or change on it is the person's
+    date.oninput = date.onchange = () => { byHand = true; };
+    name.oninput = () => {
+      if(byHand || date.validity.badInput) return;
+      const g = importDate(name.value);
+      if(g){ date.value = g; filled = true; m.querySelector('[data-err]').hidden = true; }
+      else if(filled){ date.value = ''; filled = false; }
+    };
     const save = () => {
       const n = name.value.trim(), g = date.value ? validGig(date.value) : null;
       if(date.value && !g){ m.querySelector('[data-err]').hidden = false; date.focus(); return; }     // a typed year the box lets through but that is not a real date

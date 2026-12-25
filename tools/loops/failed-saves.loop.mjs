@@ -15,6 +15,7 @@ import path from 'node:path';
 import {FIX, assert, sleep, idbAll, snapshot, diff, openSetMenu} from './harness.mjs';
 import {songAct, answerDelete} from './songrow.mjs';
 import {setAct, setDelete} from './setrow.mjs';
+import {openItemMenu, itemAct} from './itemrow.mjs';
 
 const FULL = 'The tablet is full. Free up some space, then try again. Nothing was changed.';
 const FILES = ['one-page.pdf', 'two-page.pdf', 'three-page.pdf'];
@@ -181,7 +182,7 @@ async function loopSets(ctx){
     await refused(page, before, 'Add songs'); await same('Add songs');
 
     await clearToast(page);
-    await page.click('#items > li:nth-child(1) [data-rm]');
+    await itemAct(page, 'rm', 0);
     await refused(page, before, 'Remove'); await same('Remove');
 
     await clearToast(page);
@@ -386,16 +387,18 @@ async function loopDouble(ctx){
     await sleep(900);
     assert((await setItems()).length === n0 + 1, `a double tap on Add break wrote ${(await setItems()).length - n0} breaks`);
 
-    /* Remove: the second tap lands on the row that moved up */
+    /* Remove (the row menu's item): the second tap lands on the same spot, on the page the box has left */
     const ids0 = (await setItems()).map(x => x.id);
-    await tapTwice('#items > li:nth-child(2) [data-rm]', '#items > li:nth-child(2) [data-rm]');
+    const rmBox = await (await openItemMenu(page, 1)).locator('[data-item="rm"]').boundingBox();
+    await page.mouse.dblclick(rmBox.x + rmBox.width / 2, rmBox.y + rmBox.height / 2);
     await sleep(900);
+    assert(!(await page.locator('.modal').count()), 'a double tap on Remove opened another box');
     const ids1 = (await setItems()).map(x => x.id);
     assert(ids1.length === ids0.length - 1 && !ids1.includes(ids0[1]) && ids1.filter(x => ids0.includes(x)).length === ids1.length, `a double tap on Remove removed ${ids0.length - ids1.length} rows`);
     assert((await itemRows(page)).length === ids1.length, 'the screen and storage disagree after Remove');
 
     /* a deliberate second Remove after a pause works */
-    await page.click('#items > li:nth-child(2) [data-rm]');
+    await itemAct(page, 'rm', 1);
     await waitFor(async () => (await setItems()).length === ids1.length - 1, 'a Remove after a pause was ignored');
 
     /* Duplicate and New setlist from the list */

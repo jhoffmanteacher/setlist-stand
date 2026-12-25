@@ -457,6 +457,8 @@ async function gigDialogLoop(ctx){
     assert(!(await page.locator('.modal').count()), 'a dialog came up over the list before any name held a date');
     await page.focus(ns); await page.keyboard.press('Enter');
     await page.locator('.modal input[type=text]').fill('Sf October 18 2026');
+    await page.locator('.modal input[type=date]').fill('');       // the name fills the date box; cleared by hand, so this is a dated name with no gig
+    await page.focus('.modal input[type=text]');
     await sleep(450);                         // New setlist ignores a second tap within 400 ms of the last one (js/saving.js once()): a person cannot tap that fast
     await page.keyboard.press('Enter');
     await noModal(page);

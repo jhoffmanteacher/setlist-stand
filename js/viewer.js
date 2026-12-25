@@ -442,7 +442,7 @@ export async function next(){
   if(V.busy || inkBusy() || !shown()) return;
   if(!V.brk && V.page + V.per <= V.n){ V.page += V.per; draw(); }
   else if(V.qi < V.queue.length - 1) await goTo(V.qi + 1, 1);
-  else toast(V.queue.length > 1 ? 'End of set' : 'Last page');
+  else if(!V.brk) toast(V.queue.length > 1 ? 'End of set' : 'Last page');     // a set that ends on a break: its page already says End of set
 }
 export async function prev(){
   touchReady();

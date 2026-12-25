@@ -32,10 +32,10 @@ export function renderSetlists(v){
     v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}
       <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button></div>
       ${items.length ? `<ul class="list" id="items">${items.map((it, i) => {
-        if(isPlaceholder(it)) return `<li class="row brk ph"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-swapph="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Placeholder</span></span><span class="s">Not in your Library. Tap to choose the song</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
-        if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Break</span></span><span class="s">Tap to rename</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
+        if(isPlaceholder(it)) return `<li class="row brk ph"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-swapph="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Placeholder</span></span><span class="s">Not in your Library. Tap to choose the song</span></button><div class="acts">${moreBtn(i, it.name)}</div></li>`;
+        if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}${plainBreak(it) ? '' : '<span class="tag">Break</span>'}</span><span class="s">Tap to rename</span></button><div class="acts">${moreBtn(i, it.name)}</div></li>`;
         const s = songById(it.id); k++;
-        return `<li class="row"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num">${esc(k)}</span><button class="main" data-playat="${esc(i)}"><span class="t">${esc(s.title)}${s.archived ? '<span class="tag">Archived</span>' : ''}</span><span class="s">${esc(s.pages)} page${s.pages == 1 ? '' : 's'}</span></button><div class="acts"><button data-rm="${esc(i)}">Remove</button></div></li>`;
+        return `<li class="row"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num">${esc(k)}</span><button class="main" data-playat="${esc(i)}"><span class="t">${esc(s.title)}${s.archived ? '<span class="tag">Archived</span>' : ''}</span><span class="s">${esc(s.pages)} page${s.pages == 1 ? '' : 's'}</span></button><div class="acts">${moreBtn(i, s.title)}</div></li>`;
       }).join('')}</ul>`
       : `<div class="empty"><h2>Empty setlist</h2><p>Tap Add songs to pick charts from your library.</p></div>`}`;
   } else {
@@ -50,6 +50,10 @@ export function renderSetlists(v){
   if(!openSet) offerFill();            // once per tablet: gig dates found in setlist names (js/gigui.js)
 }
 
+/* A row of the open setlist has one button too (Jonathan, 2026-12-25, in place of Remove): \u22ef for Move to top, Move to bottom and Remove. */
+const moreBtn = (i, name) => `<button class="rowmore" data-itemmenu="${esc(i)}" aria-label="Actions for ${esc(name)}" aria-haspopup="dialog">\u22ef</button>`;
+/* A break called just "Break" already says so: no tag beside it. */
+const plainBreak = it => String(it.name).trim().toLowerCase() === 'break';
 /* A row's two buttons (Jonathan, 2026-11-23): Play, and one \u22ef that holds Duplicate and Delete, like a song row; the name gets the room. */
 const cut = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 const rowHtml = st => {
@@ -108,6 +112,33 @@ async function removeItem(st, k){
   const items = liveItems(st), it = items[k]; if(!it) return;
   const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Remove ${itemName(it)}`));
   if(ok){ const id = lastStep(); if(id) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); else toast(`Removed ${itemName(it)}.`); }
+}
+
+/* The \u22ef menu of row k of the open setlist. What an item does is worked out from the setlist as it is WHEN it is tapped: if place k no
+   longer holds that item, nothing is written. A move is moveItem(), a Remove removeItem(); both draw the list again, so the focus then
+   goes to the \u22ef at the row's new place (after Remove: the row now there, or the last). */
+async function itemMenu(st, items, k, b){
+  const it = items[k]; if(!it) return;
+  const song = it.type === 'song', name = song ? (songById(it.id) || {}).title || 'the song' : it.name, last = items.length - 1;
+  b.focus();                                                  // Safari does not focus a button that was tapped
+  await menuBox({title: cut(name), opener: b, items: [
+    {id: 'top', label: 'Move to top', hint: 'Make it the first row', disabled: k === 0},
+    {id: 'bottom', label: 'Move to bottom', hint: 'Make it the last row', disabled: k === last},
+    {id: 'rm', label: 'Remove', hint: song ? 'Take it off this setlist (the song stays in your Library)' : `Take this ${isPlaceholder(it) ? 'placeholder' : 'break'} off the setlist`},
+  ], run: async id => {
+    const cur = state.sets.find(s => s.id === openSet), now = cur && cur.id === st.id ? liveItems(cur) : [];
+    if(!now[k] || now[k].type !== it.type || now[k].id !== it.id){ toast('The setlist changed while the menu was open. Nothing was changed.'); hooks.render(); return focusRow(k); }
+    if(id === 'rm'){ await removeItem(cur, k); return focusRow(k); }
+    const to = id === 'top' ? 0 : now.length - 1, where = id === 'top' ? 'top' : 'bottom';
+    const ok = await moveItem(k, to, `Move ${itemName(now[k])} to the ${where} of ${cutT(cur.name)}`);
+    if(ok) toast(`Moved ${itemName(now[k])} to the ${where}.`);
+    focusRow(ok ? to : k);
+  }});
+}
+function focusRow(i){
+  if(document.querySelector('.modal') || (document.activeElement && document.activeElement !== document.body)) return;
+  const all = document.querySelectorAll('#items .rowmore'), m = all[Math.min(i, all.length - 1)];
+  if(m) m.focus({preventScroll:true});
 }
 
 /* A placeholder (Jonathan, 2026-12-12): a line of an imported text setlist that matched no song is kept in its place as a break
@@ -203,7 +234,7 @@ export async function onClick(b, d){
     return true;
   }
   if(d.swapph){ await swapPlaceholder(st, items, +d.swapph); return true; }
-  if(d.rm){ await removeItem(st, +d.rm); return true; }
+  if(d.itemmenu){ await itemMenu(st, items, +d.itemmenu, b); return true; }
   return false;
 }
 
@@ -248,14 +279,15 @@ async function endDrag(e){
   if(e.type === 'pointercancel' || from === to){ hooks.render(); return; }
   await moveItem(from, to);
 }
-/* The one save path for a reorder (drag or keyboard): row `from` goes to place `to`. False when no set is open or the save was refused. */
-async function moveItem(from, to){
+/* The one save path for a reorder (drag, keyboard or a row's menu): row `from` goes to place `to`, under the Undo name `label` if given.
+   False when no set is open or the save was refused. */
+async function moveItem(from, to, label){
   /* Under once(), with a key that never repeats: a Remove or Add break tapped while this save is still running is ignored (it would be
      built from the list as it was before the move and write over it), and a move is never held back by the 400 ms rule. */
   const ok = await once('move' + (++moves), () => {
     const st = state.sets.find(s => s.id === openSet); if(!st) return false;
     const items = [...liveItems(st)], [m] = items.splice(from, 1); items.splice(to, 0, m);
-    return saveItems(st, items, `Move ${itemName(m)} in ${cutT(st.name)}`);        // a refused save draws the list again from storage: no row keeps a transform, nothing shows an order that was not saved
+    return saveItems(st, items, label || `Move ${itemName(m)} in ${cutT(st.name)}`);        // a refused save draws the list again from storage: no row keeps a transform, nothing shows an order that was not saved
   });
   if(!ok) hooks.render();               // another save was still running, or no set is open: the rows go back where storage has them
   return ok;

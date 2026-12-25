@@ -314,8 +314,7 @@ body.playing #update,body.splitting #update,body.busy #update{display:none}   /*
 .status #libNudge,.status .nudge,#undoSlot{display:contents}
 .nudge span{flex:1 1 240px;padding:2px 0 2px 10px;border-left:4px solid var(--acc);font-weight:600}
 .status button{min-height:36px;padding:0 12px;border-radius:8px;font-size:14px;flex:none}
-.status button.undobtn{flex:0 1 auto}
-button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "Undo: <what>": a long name is cut (js/undo.js) */
+button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/undo.js): clearly dim */
 #libSafety{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:16px}
 #libSafety:empty{display:none}
 /* Chrome's Desktop site on a phone (js/desktopmode.js): the page is shrunk to about 40%, so the note is set big enough to read */
@@ -430,7 +429,7 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   .status{order:3;flex:1 1 100%}      /* a phone: the row is under the title, and only when it has something to say */
   .status:not(.wide):not(.canundo){display:none}
   .status.wide{justify-content:flex-start}
-  .status.wide button.undobtn{margin-left:auto;max-width:calc(100% - 180px)}     /* beside Back up now and Sync, cut short */
+  .status.wide button.undobtn{margin-left:auto}     /* at the right, after Back up now and Sync */
   .top h1{font-size:28px;white-space:nowrap}
   .tabs button{padding:0 12px}
   .bar{margin:6px 0 10px;gap:8px}
@@ -442,7 +441,7 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   .collchips button{flex:none}
   .nudge span{flex-basis:100%}
   .libtop{margin-bottom:6px}
-  button.undobtn{max-width:min(200px, 50vw);padding:0 10px}
+  button.undobtn{padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}
 /* Bigger text on a phone (Jonathan, 2026-12-05: "the song lists and app font" were too small to read, and after a first bump of an eighth
@@ -478,7 +477,7 @@ button.undobtn{max-width:280px;overflow:hidden;text-overflow:ellipsis}      /* "
   /* A button never makes the page wider than the screen (Jonathan, 2026-12-12: the app opened zoomed out on his Android phone). With a
      big text size set on the phone, Chrome makes the page narrower (412 px at 150% is about 275 px); one long button that would not wrap
      ("Ask the browser to protect it") made it wider than that, and Chrome then shrank the WHOLE page to fit. Long labels wrap instead.
-     Undo keeps its one line, cut with "…". */
+     Undo is one short word and keeps its one line. */
   .app button:not(.undobtn),.box button{white-space:normal;max-width:100%}
   .app .top button,.app .tonight button,.app .collbar button,.app .bar button{white-space:nowrap}      /* the header's short buttons keep one line: the first song row stays on screen */
 }

@@ -26,6 +26,7 @@ import {tableProblem} from './loops/swtable.mjs';
 import {songAct, songActIn, answerDelete, songDelete} from './loops/songrow.mjs';
 import {answerRestore, closeRestored, annotSettled} from './loops/harness.mjs';
 import {setAct} from './loops/setrow.mjs';
+import {itemAct} from './loops/itemrow.mjs';
 import {splitName, displayName} from '../js/names.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -867,7 +868,7 @@ async function stepSetItems(t){
     'Show items after add song/break/song: ' + JSON.stringify(st.items));
   const brk = page.locator('#items > li.row').nth(1);
   assert(await brk.evaluate(e => e.classList.contains('brk')), 'break row lacks class brk');
-  assert((await brk.locator('.tag').textContent()) === 'Break', 'break row lacks the Break tag');
+  assert(await brk.locator('.tag').count() === 0, 'a break just called Break has a tag');
   assert(await page.locator('#items > li.row .handle').count() === 3, 'not every row has a drag handle');
   assert(!(await page.locator('#view [data-up], #view [data-down]').count()), 'up/down arrows still shown');
   const nums = await page.locator('#items > li.row .num').allTextContents();
@@ -884,6 +885,7 @@ async function stepSetItems(t){
   await expectOrder(page, 'Show', st.items, 'after rename');
   st = await setByName(page, 'Show');
   assert(st.items[1].name === 'Set 2', 'break not renamed in IndexedDB: ' + JSON.stringify(st.items[1]));
+  assert((await brk.locator('.tag').textContent()) === 'Break', 'the renamed break lacks the Break tag');
   t.data.show = st;
 
   /* print skips the break: 1 + 2 pages */
@@ -894,7 +896,7 @@ async function stepSetItems(t){
   /* removing a song from a set keeps it in the library */
   await addSongs(page, ['Three-page']);
   const threeId = (await setByName(page, 'Show')).items[3].id;
-  await page.locator('#items > li.row').nth(3).locator('[data-rm]').click();
+  await itemAct(page, 'rm', 3);
   await expectOrder(page, 'Show', st.items, 'after Remove');
   const rec = (await idbAll(page, 'songs'))[threeId];
   assert(rec && !rec.deleted && rec.title === 'Three-page', 'Remove from set touched the song record: ' + JSON.stringify(rec).slice(0, 120));
@@ -2026,6 +2028,7 @@ async function stepGigDates(t){
   await page.waitForTimeout(450);          // not a double tap (js/saving.js once(): the same button within 400 ms is ignored)
   await page.click('#view [data-newset]');
   await page.locator('.modal input[type=text]').fill('Sf October 18 2026');
+  await page.locator('.modal input[type=date]').fill('');       // the name fills the date box; cleared by hand, so this is a dated name with no gig
   await page.click('.modal [data-ok]');
   await page.waitForFunction(() => document.querySelector('#view h2')?.textContent === 'Sf October 18 2026');
   await page.click('#view [data-allsets]');

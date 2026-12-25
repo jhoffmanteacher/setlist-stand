@@ -2,8 +2,8 @@
  * The Undo button (Jonathan, 2026-12-02; js/undo.js). Each loop builds a library as a backup here, restores it through the real
  * Restore button, acts through the real buttons and reads the result back from STORAGE:
  *  undo 1  Setlist edits (Add break, a keyboard move, Rename) undone one tap at a time, newest first, each back to exactly the items and
- *          name it had, every write stamped newer than the one it undoes; the button is greyed with nothing to undo and names what it
- *          would undo; Delete setlist undone brings it back whole.
+ *          name it had, every write stamped newer than the one it undoes; the button reads Undo, greyed with nothing to undo, its label
+ *          naming what it would undo; Delete setlist undone brings it back whole.
  *  undo 2  Delete song undone: the song record (every field but `updated`), its PDF bytes, its marks page and its places in BOTH setlists
  *          come back; Copy song undone leaves a deletion marker, no PDF and no marks for the copy, the original untouched, and is refused
  *          when the copy has marks drawn since; a PDF that cannot be read never stops Delete song (that Delete is just not undoable).
@@ -86,9 +86,9 @@ async function loopSetlist(ctx){
     await openSetMenu(page, 'rename');
     await page.locator('.modal input').fill('Renamed Gig'); await page.click('.modal [data-ok]'); await sleep(450);
     assert((await idbAll(page, 'sets')).us.name === 'Renamed Gig', 'rename did not save');
-    const lab = (await undoBtn(page).textContent()).trim();
-    assert(lab === 'Undo: Rename Undo Gig', 'the button does not say what it will undo before the tap: ' + lab);
-    /* at 360 px (a phone) a long name is cut with an ellipsis: the button sits in the header's slim status row, above the Library's
+    const lab = await undoBtn(page).getAttribute('aria-label');
+    assert(lab === 'Undo: Rename Undo Gig' && (await undoBtn(page).textContent()) === 'Undo', 'the button does not read Undo with the change as its label: ' + lab);
+    /* at 360 px (a phone): the button sits in the header's slim status row, above the Library's
        first bar, on screen, no taller than 40 px (Jonathan, 2026-12-03: the rows were too big) */
     await page.setViewportSize({width: 360, height: 800});
     await page.click('#tLib'); await page.waitForSelector('#view [data-add]');
@@ -220,7 +220,7 @@ async function loopStale(ctx){
 }
 
 export const loops = [
-  {name: 'undo 1: setlist edits undone one tap at a time, newest first, stamped newer; the button names the step and greys when empty; Delete setlist undone', run: loopSetlist},
+  {name: 'undo 1: setlist edits undone one tap at a time, newest first, stamped newer; the button is labelled with the step and greys when empty; Delete setlist undone', run: loopSetlist},
   {name: 'undo 2: Delete song undone brings back the record, PDF bytes, marks and both setlist places; Copy song undone leaves only a marker', run: loopSong},
   {name: 'undo 3: a setlist changed elsewhere refuses the Undo plainly and writes nothing; a reload and a restore empty the Undo list', run: loopStale},
 ];
