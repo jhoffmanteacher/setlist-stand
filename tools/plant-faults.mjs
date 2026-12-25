@@ -939,7 +939,7 @@ const FAULTS = [
     loop: 'hygiene-ui backup menu', why: 'Back up everything in the menu starts a sync instead of a backup'},
   {id: 'drivebox-stale-after-sync', file: 'js/syncui.js', find: "  hooks.render(); renderDrive();\n  const m = reportDialog(rep, state, failure)", replace: "  const m = reportDialog(rep, state, failure)",
     loop: 'hygiene-ui backup menu', why: 'the open Google Drive box is not redrawn after a Sync: it still offers Disconnect after Google took the sign-in back'},
-  {id: 'backupmenu-old-bottom-kept', file: 'js/library.js', find: '<p class="hint" id="libBackupHint">', replace: '<div class="bar" style="margin-top:12px"><button data-backup>Back up everything</button><button data-restore>Restore from backup</button></div><p class="hint" id="libBackupHint">',
+  {id: 'backupmenu-old-bottom-kept', file: 'js/library.js', find: '<p class="hint" id="libBackupHint"', replace: '<div class="bar" style="margin-top:12px"><button data-backup>Back up everything</button><button data-restore>Restore from backup</button></div><p class="hint" id="libBackupHint"',
     loop: 'hygiene-ui backup menu', why: 'the old Back up everything and Restore from backup buttons are left at the bottom of the Library'},
   {id: 'drive-line-holds-buttons', file: 'js/syncui.js', find: "draw($('#libDriveLine'), line);", replace: "draw($('#libDriveLine'), p.first ? bar + line : line + bar);",
     loop: 'hygiene-ui backup menu', why: 'the old Drive control (Sync, Connect, Test, Disconnect) is left at the bottom of the Library instead of a read-only line'},

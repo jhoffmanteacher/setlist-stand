@@ -328,12 +328,12 @@ function checkLib(M, got, showArch){
   const lab = r => { const s = M.songs.find(x => x.id === r.id); return `${s ? s.label : '?'} "${r.t}" (${r.s})`; };
   if(JSON.stringify(got.rows) !== JSON.stringify(want)) out.push(`library rows:\n      shown    ${got.rows.map(lab).join(' | ')}\n      expected ${want.map(lab).join(' | ')}`);
   if(got.empty !== !live.length) out.push(`library "No music yet" shown=${got.empty}, live songs=${live.length}`);
-  const cs = M.shown && collOf(M, M.shown);
+  const cs = M.shown && collOf(M, M.shown), none = !liveSongs(M).length;      // no song at all: the empty screen wins, and no Archived section
   if(!live.length){
-    const wantH = cs ? `No songs in ${cs.name} yet` : arch.length ? 'All your songs are archived' : 'No music yet', wantB = cs ? `Add songs to ${cs.name}` : null;
+    const wantH = none ? 'No music yet' : cs ? `No songs in ${cs.name} yet` : arch.length ? 'All your songs are archived' : 'No music yet', wantB = cs && !none ? `Add songs to ${cs.name}` : null;
     if(got.emptyH !== wantH || got.addBtn !== wantB) out.push(`empty library shows "${got.emptyH}" / button ${fmt(got.addBtn)}, expected "${wantH}" / ${fmt(wantB)}`);
   }
-  if(got.archHead !== showArch) out.push(`"Archived" heading shown=${got.archHead}, Show archived=${showArch}`);
+  if(got.archHead !== (showArch && !none)) out.push(`"Archived" heading shown=${got.archHead}, Show archived=${showArch}`);
   return out;
 }
 /* the list as it reads top to bottom: group headers ({h, exp}) and rows, in page order */

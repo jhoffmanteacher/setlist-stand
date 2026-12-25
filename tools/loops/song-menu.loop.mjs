@@ -9,11 +9,14 @@
  *  - Delete is two steps: the menu item changes nothing, the confirm's Cancel (and Escape) change nothing, its Delete deletes (the song
  *    becomes a deletion marker, its PDF goes), and the focus is not left on the page body
  *  - Archive then Restore through the menu move the song between the lists; Edit through the menu opens the same form as before
+ *  - the menu's layout (Jonathan, 2026-12-25): two columns in a window wide and tall enough, read left to right then down, one column on a
+ *    phone either way up; every item and Cancel on screen with no scrolling; Delete's words red (4.5:1, dark and light), nothing else;
+ *    the other menus (☰, Import, a setlist's More) keep one column and no red
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, assert, sha256, idbAll, snapshot, diff, restoreZip, JSZip} from './harness.mjs';
+import {FIX, TMP, assert, sha256, idbAll, snapshot, diff, restoreZip, JSZip, openAppMenu} from './harness.mjs';
 import {openSongMenu, songAct, answerDelete} from './songrow.mjs';
 
 const LONG = 'A very long song title ' + 'that keeps going and going '.repeat(3) + 'Supercalifragilisticexpialidocious_and_one_more_very_long_unbroken_word "quoted" <b>bold</b>';
@@ -24,14 +27,14 @@ const SONGS = [
 ];
 const titleOf = s => s.song + (s.version ? ` (${s.version})` : '') + (s.artist ? ` - ${s.artist}` : '');
 
-async function backupFile(){
+async function backupFile(sets = []){
   const zip = new JSZip(), base = fs.readFileSync(path.join(FIX, 'one-page.pdf')), tag = Date.now().toString(36), songs = [];
   SONGS.forEach((x, i) => {
     const id = `smn${i}x${tag}`, bytes = Buffer.concat([base, Buffer.from(`\n% song menu ${i}\n`)]);
     zip.file(`files/${id}.pdf`, bytes);
     songs.push({id, title: titleOf(x), song: x.song, artist: x.artist, version: x.version, archived: x.archived, pages: 1, hash: sha256(bytes), added: 1700000000000 + i, updated: 1700000000000 + i});
   });
-  zip.file('library.json', JSON.stringify({app: 'setlist-stand', version: 2, saved: new Date().toISOString(), songs, sets: [], ink: {}}));
+  zip.file('library.json', JSON.stringify({app: 'setlist-stand', version: 2, saved: new Date().toISOString(), songs, sets: sets.map(x => ({...x, items: [{type: 'song', id: songs[1].id}]})), ink: {}}));
   const f = path.join(TMP, 'song-menu-backup.zip');
   await fsp.writeFile(f, await zip.generateAsync({type: 'nodebuffer'}));
   return f;
@@ -135,6 +138,98 @@ async function loopSongMenu(ctx){
   } finally { await s.close(); }
 }
 
+/* What the open song menu looks like: its items' boxes in page order, the box, and whether anything in it needs a scroll. */
+const menuShape = page => page.evaluate(() => {
+  const m = document.querySelector('.modal.menubox'), box = m.querySelector('.box'), rect = e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width}; };
+  return {cls: m.className, box: rect(box), scroll: box.scrollHeight - box.clientHeight, vw: innerWidth, vh: innerHeight,
+    items: [...box.querySelectorAll('[data-item]')].map(e => ({id: e.dataset.item, ...rect(e)})), cancel: rect(box.querySelector('[data-x]'))};
+});
+function checkShape(d, columns, ids, at){
+  assert(d.items.map(i => i.id).join() === ids, `${at}: items ${d.items.map(i => i.id).join()}`);
+  const lefts = [...new Set(d.items.map(i => Math.round(i.l)))].sort((a, b) => a - b);
+  assert(lefts.length === columns, `${at}: ${lefts.length} column(s), expected ${columns}`);
+  const read = [...d.items].sort((a, b) => Math.round(a.t) - Math.round(b.t) || a.l - b.l).map(i => i.id).join();
+  assert(read === ids, `${at}: reading row by row gives ${read}`);
+  if(columns === 2){
+    assert(d.items.every(i => Math.abs(i.w - d.items[0].w) <= 1), `${at}: the two columns are not equal`);
+    for(let i = 0; i + 1 < d.items.length; i += 2) assert(Math.abs(d.items[i].t - d.items[i + 1].t) <= 1 && Math.abs(d.items[i].b - d.items[i + 1].b) <= 1, `${at}: a row does not stretch: ${d.items[i].id}, ${d.items[i + 1].id}`);
+  }
+  assert(d.box.l >= 0 && d.box.r <= d.vw + 0.5 && d.box.t >= 0 && d.box.b <= d.vh + 0.5, `${at}: the box is off the window`);
+}
+const allInView = (d, at) => {
+  assert(d.scroll <= 0, `${at}: the box scrolls by ${d.scroll} px`);
+  for(const i of [...d.items, {id: 'Cancel', ...d.cancel}]) assert(i.t >= d.box.t - 0.5 && i.b <= d.box.b + 0.5 && i.l >= d.box.l - 0.5 && i.r <= d.box.r + 0.5 && i.b <= d.vh + 0.5, `${at}: ${i.id} is not on screen`);
+};
+/* Every item's label and hint colour, and the background it sits on. */
+const menuColours = page => page.evaluate(() => [...document.querySelectorAll('.modal.menubox [data-item]')].map(b => {
+  const rgb = c => c.match(/[\d.]+/g).map(Number);
+  return {id: b.dataset.item, danger: b.classList.contains('danger'), word: rgb(getComputedStyle(b.querySelector('b')).color), bg: rgb(getComputedStyle(b).backgroundColor), border: getComputedStyle(b).borderTopColor};
+}));
+const contrast = (a, b) => { const L = c => { const [r, g, bl] = c.slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * bl; }; const x = L(a), y = L(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const isRed = ([r, g, b]) => r > 150 && r > g * 1.5 && r > b * 1.5;
+const LIVE = 'edit,addset,share,copy,capo,newversion,reformat,archive,del';
+
+async function loopLayout(ctx){
+  const f = await backupFile([{id: 'smnset', name: 'Menu Gig', colls: [], created: 1700000000000, updated: 1700000000000}]);
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await restoreZip(page, f);
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 2, null, {timeout: 10000});
+    const recs = await idbAll(page, 'songs'), idOf = x => Object.values(recs).find(r => r.title === titleOf(x)).id;
+    const shortId = idOf(SONGS[1]), oldId = idOf(SONGS[2]);
+    for(const [w, h, columns] of [[1280, 800, 2], [800, 1280, 2], [412, 915, 1], [915, 412, 1]]){
+      const at = `${w}x${h}`;
+      await page.setViewportSize({width: w, height: h});
+      await openSongMenu(page, shortId);
+      let d = await menuShape(page);
+      checkShape(d, columns, LIVE, at);
+      if(columns === 2) allInView(d, at);
+      await closeMenu(page, 'cancel');
+      await page.check('#showArch'); await page.waitForSelector('#libList h2');
+      await openSongMenu(page, oldId);
+      d = await menuShape(page);
+      checkShape(d, columns, 'restore,del', `${at} archived`);
+      allInView(d, `${at} archived`);
+      await closeMenu(page, 'cancel');
+      await page.uncheck('#showArch');
+    }
+    await page.setViewportSize({width: 1280, height: 800});
+    for(const colorScheme of ['dark', 'light']){
+      await page.emulateMedia({colorScheme});
+      await openSongMenu(page, shortId);
+      const c = await menuColours(page), del = c.find(x => x.id === 'del'), other = c.find(x => x.id === 'archive');
+      const ratio = contrast(del.word, del.bg);
+      console.log(`    song menu layout: ${colorScheme}: Delete rgb(${del.word}) on rgb(${del.bg}) = ${ratio.toFixed(2)}:1`);
+      assert(del.danger && isRed(del.word), `${colorScheme}: Delete's words are not red: ${del.word}`);
+      assert(ratio >= 4.5, `${colorScheme}: Delete reads at ${ratio.toFixed(2)}:1`);
+      assert(String(del.bg) === String(other.bg) && del.border === other.border, `${colorScheme}: Delete has a red fill or border`);
+      assert(c.every(x => x.id === 'del' || (!x.danger && !isRed(x.word))), `${colorScheme}: another item is red`);
+      await closeMenu(page, 'escape');
+    }
+    /* Delete still asks first, and still offers Archive */
+    const before = await snapshot(page);
+    await songAct(page, 'del', shortId);
+    await page.locator('.modal.delask').waitFor();
+    assert(await page.locator('.modal.delask button', {hasText: /Archive/}).count() === 1, 'the delete question no longer offers Archive');
+    await answerDelete(page, false);
+    assert(diff(before, await snapshot(page)).length === 0, 'the delete question wrote something');
+    /* the other menus */
+    const plain = async name => {
+      const d = await page.$eval('.modal.menubox:last-of-type', m => ({cols: m.classList.contains('cols2'), red: m.querySelectorAll('.danger').length, lefts: new Set([...m.querySelectorAll('[data-item]')].map(e => Math.round(e.getBoundingClientRect().left))).size}));
+      assert(!d.cols && !d.red && d.lefts === 1, `${name}: ${JSON.stringify(d)}`);
+      await closeMenu(page, 'escape');
+    };
+    await openAppMenu(page); await plain('the app menu');
+    await openAppMenu(page, 'import'); await page.locator('.modal.menubox:not(.side)').waitFor(); await plain('Import');
+    await page.click('#tSets'); await page.click('#view [data-set="smnset"]'); await page.click('#view [data-setmenu]');
+    await page.locator('.modal.menubox').waitFor(); await plain('a setlist\'s More');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'song menu layout: two columns where there is room, one on a phone, Delete in red, other menus unchanged', run: loopLayout},
   {name: 'song menu: one ⋯ button per row, a long title whole beside it, the menu, Delete as menu item then confirm, focus', run: loopSongMenu},
 ];

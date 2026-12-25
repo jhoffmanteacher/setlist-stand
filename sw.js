@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-25-2';
+const VERSION = '2026-12-25-3';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -137,7 +137,7 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': 'dd6aa14c50ca5541b82e03e5b583dea85da184567b2b272dddb3888fd61304ad',
-  'css/app.css': '2f76b43ac8b5a6af590e81deac5c166a03ab46c5e70f702ed5387c9a2a25cdd7',
+  'css/app.css': '4be60a2071fd14c5c96e62b0d8c035ea8f188e8d31f7079b3b9f2c0b79003820',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
@@ -178,10 +178,10 @@ const HASHES = {
   'js/importhelp.js': 'bda7d6519a2e5c5de056bce05b7dd7437d0c759aeeb05eb5a5f62c8b4ba89ed5',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': '0153624430533417f513282c12fd0081088ef59e613369272147799a4a1333bc',
-  'js/library.js': 'e2a90cacee906e6525892e2535923a9fd575cdd2468e8bf12af0b45891e71c62',
+  'js/library.js': 'e86c1ff7d29a6110ded841e904d93e02c7b63ad2495dc7c7e71504de4dcb0197',
   'js/libsort.js': '89bc6f740abec2ce2ad48db226403d62b9308c589c306ee43701945762ceabe5',
   'js/main.js': 'ee88c0679ffb2d87ce833c92e11cecd99cb4a7f7b994103e0e0b210e656a8c37',
-  'js/menubox.js': '2846211defbd53660c814ce7242431454310e87a60d8fba4fbce05b58123e077',
+  'js/menubox.js': 'ec510f480d04acab2952ba8af23c18110e1969b3f87ddb571edfc022dd1c3a60',
   'js/names.js': '1885908ff2ddbb9553d9f16983a84d392926afaa3bf449a68693f6bd5fbf961d',
   'js/newversion.js': '3a9dd7be1295b0c020f6a22f9b0fe111e9fd290048c478140ab6dfa948d7254d',
   'js/nudge.js': '389c36496f602bcf6cf31efd7129c0e9c59819996bc015f15b121c85dd3dae02',

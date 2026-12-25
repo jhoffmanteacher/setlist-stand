@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-25: A song's menu at a glance
+- **A song's ⋯ menu shows everything at once on a tablet**, in two columns, so you no longer scroll to reach Archive and Delete. A phone keeps one column. **Delete is in red.**
+- **An empty Library is simpler.** Before your first song there is just a big Add PDFs button and a Paste chords button. Search, Show archived and the rest appear with the first song.
+
 ## 2026-12-25: Quicker setlists
 - **Each row of a setlist now has a ⋯ button.** Tap it for Move to top, Move to bottom or Remove. Long song names get more room, most of all on a phone. Dragging by the handle still works.
 - **A new setlist picks up its gig date from the name.** Type "Ameswell 12-18-26" and the date fills in. Change the date yourself and the name leaves it alone.

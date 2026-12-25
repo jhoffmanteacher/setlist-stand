@@ -14,12 +14,12 @@ LAYOUT: tabs on top, one calm column; viewer full screen with overlay controls
 /* Colours: plain values first (light), then dark by media query, so browsers without light-dark() (iPadOS 16 to
    17.4, Chrome before 123) still get solid dialogs and text. Browsers with light-dark() use it (it follows
    color-scheme, so data-theme=light|dark wins over the system setting). */
-:root{color-scheme:light dark;--bg:#f4f1ea;--ink:#1b1c20;--card:#fff;--line:#dcd6ca;--mute:#5c5b55;--acc:#c9372d;--brk:#ebe6da}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17181c;--ink:#eeeae2;--card:#212329;--line:#33363e;--mute:#a19e96;--acc:#d93f34;--brk:#1d1f24}}
+:root{color-scheme:light dark;--bg:#f4f1ea;--ink:#1b1c20;--card:#fff;--line:#dcd6ca;--mute:#5c5b55;--acc:#c9372d;--redtext:#c9372d;--brk:#ebe6da}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#17181c;--ink:#eeeae2;--card:#212329;--line:#33363e;--mute:#a19e96;--acc:#d93f34;--redtext:#ff7b70;--brk:#1d1f24}}
 :root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark;--bg:#17181c;--ink:#eeeae2;--card:#212329;--line:#33363e;--mute:#a19e96;--acc:#d93f34;--brk:#1d1f24}
+:root[data-theme=dark]{color-scheme:dark;--bg:#17181c;--ink:#eeeae2;--card:#212329;--line:#33363e;--mute:#a19e96;--acc:#d93f34;--redtext:#ff7b70;--brk:#1d1f24}
 @supports (color:light-dark(#000,#fff)){
-  :root{--bg:light-dark(#f4f1ea,#17181c);--ink:light-dark(#1b1c20,#eeeae2);--card:light-dark(#fff,#212329);--line:light-dark(#dcd6ca,#33363e);--mute:light-dark(#5c5b55,#a19e96);--acc:light-dark(#c9372d,#d93f34);--brk:light-dark(#ebe6da,#1d1f24)}
+  :root{--bg:light-dark(#f4f1ea,#17181c);--ink:light-dark(#1b1c20,#eeeae2);--card:light-dark(#fff,#212329);--line:light-dark(#dcd6ca,#33363e);--mute:light-dark(#5c5b55,#a19e96);--acc:light-dark(#c9372d,#d93f34);--redtext:light-dark(#c9372d,#ff7b70);--brk:light-dark(#ebe6da,#1d1f24)}
 }
 /* Light mode reaches 4.5:1 (2026-11-23): white on the red buttons 5.2, the red A to Z letters on the page 4.6, the grey Archived tag 4.7. */
 *{box-sizing:border-box;min-width:0}
@@ -79,6 +79,9 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .empty{padding:56px 0;text-align:center;color:var(--mute)}
 .empty h2{color:var(--ink);font-size:36px;margin-bottom:8px}
 .hint{color:var(--mute);font-size:14px;margin:0}
+/* An empty library (js/library.js): two large buttons, side by side where there is room */
+.emptybtns{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:20px;color:var(--ink)}
+.emptybtns button{min-height:56px;padding:0 28px;font-size:20px}
 #libBackupHint{margin-top:12px}
 #libDriveLine{margin-top:8px}
 #libDriveLine:empty{display:none}
@@ -331,6 +334,12 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
 .menuitem b{font-size:20px}
 .menuitem span{font-size:16px;color:var(--mute);font-weight:400;max-width:100%;overflow-wrap:anywhere}
 .menuitem:disabled{opacity:.4}
+.menuitem.danger b{color:var(--redtext)}
+/* Two columns (the song's menu): a window wide AND tall enough, so a phone (also on its side) and a narrow Split View keep one */
+@media(min-width:601px) and (min-height:500px){
+  .modal.cols2 .box{width:min(760px,100%)}
+  .modal.cols2 .menulist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .menugroup{margin:10px 4px 0;font:700 14px/1.3 Barlow,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
 .menugroup:first-child{margin-top:0}
 /* The app's menu (js/appmenu.js): a panel on the left edge, the full height, its title and Close staying put while the items scroll */
@@ -441,6 +450,7 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
   .collchips button{flex:none}
   .nudge span{flex-basis:100%}
   .libtop{margin-bottom:6px}
+  .emptylib{padding:24px 0}         /* both buttons on the first screen */
   button.undobtn{padding:0 10px}
 }
 @media(max-width:600px){.top h1{font-size:28px}}

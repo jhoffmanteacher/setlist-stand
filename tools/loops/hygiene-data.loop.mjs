@@ -137,6 +137,7 @@ export const loops = [
   const s = await ctx.session(), page = s.page;
   try{
     await s.goto();
+    await importFiles(page, [path.join(FIX, 'one-page.pdf')]);                // an empty library has no storage line
     await page.waitForSelector('#libStorage [data-storage]', {timeout: 5000}).catch(() => { throw new Error('no storage line'); });
     const line = (await page.locator('#libStorage [data-storage]').textContent()).trim();
     assert(/^Storage: (less than 1 MB|\d+ MB|[\d.]+ GB) used of about [\d.]+ (MB|GB)\.$/.test(line), 'storage line: ' + JSON.stringify(line));
@@ -162,6 +163,7 @@ export const loops = [
       if(navigator.storage) navigator.storage.estimate = async () => ({usage: 950e6, quota: 1e9});
     });
     await f.goto();
+    await importFiles(f.page, [path.join(FIX, 'one-page.pdf')]);
     await f.page.waitForSelector('#libStorage [data-storage]', {timeout: 5000});
     const t = (await f.page.locator('#libStorage').innerText()).replace(/\s+/g, ' ');
     assert(t.includes('Storage: 950 MB used of about 1 GB.') && t.includes('The tablet is nearly full.'), 'nearly full: ' + t);
@@ -173,6 +175,8 @@ export const loops = [
   try{
     await m.context.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'storage', {get: () => undefined, configurable: true}); });
     await m.goto();
+    await importFiles(m.page, [path.join(FIX, 'one-page.pdf')]);
+    await waitSongs(m.page, 1);
     await sleep(500);
     assert(await m.page.evaluate(() => navigator.storage === undefined), 'could not remove navigator.storage');
     assert((await m.page.locator('#libStorage').innerHTML()).trim() === '', 'storage line shown without the API: ' + await m.page.locator('#libStorage').innerHTML());

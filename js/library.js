@@ -14,6 +14,7 @@ import {deleteOps} from './deleteops.js';
 import {renderDrive} from './syncui.js';
 import {copySong} from './copysong.js';
 import {tryCapo} from './capocopy.js';
+import {openPaste} from './pasteimport.js';
 import {reformatSong} from './reformat.js';
 import {renderNudge} from './nudge.js';
 import {commit, once} from './saving.js';
@@ -28,9 +29,14 @@ let q = '', showArchived = false, newVersionOf = null, nvRunning = false;
 export const newVersionRunning = () => nvRunning;
 
 export function renderLibrary(v){
-  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar libtop"><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs"><button class="pri" data-add>Add PDFs</button></div>${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
-    <label class="sw-row"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
-    <p class="hint" id="libBackupHint">A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
+  /* No song at all, live or archived (state.songs holds no deletion markers): there is nothing to search or back up, so the search row,
+     Show archived, the backup hint and the storage line are left out (hidden), and the empty screen in the list has its own Add PDFs.
+     The page holds ONE [data-add] either way. A left-over search is dropped, so it cannot hide the first song added. */
+  const none = !state.songs.length, hide = none ? ' hidden' : '';
+  if(none) q = '';
+  v.innerHTML = `${tonightHtml()}${pickerHtml()}<div class="bar libtop"${hide}><input type="search" id="q" placeholder="Search songs" value="${esc(q)}" aria-label="Search songs">${none ? '</div>' : '<button class="pri" data-add>Add PDFs</button></div>'}${readyLineHtml()}<div class="libhead"><p id="libCount" class="hint libcount" aria-live="polite"></p><label class="libsort" id="libSortRow">Sort <select id="libSort">${SORTS.map(o => `<option value="${o.id}"${o.id === libSort() ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label></div><div class="libwrap" id="libWrap"><div id="libList"></div><div id="libStrip"></div></div>
+    <label class="sw-row"${hide}><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}>Show archived</label>
+    <p class="hint" id="libBackupHint"${hide}>A backup is one .zip file with every PDF, setlist and annotation. Save it to Google Drive to keep it safe or move it to another tablet.</p>
     <div id="libDriveLine"></div>
     <div id="libSafety"><p class="hint" id="libLastBackup"></p><div id="libStorage"></div><div id="libProblems"></div></div>`;
   $('#q').oninput = e => { q = e.target.value; renderLib(); };
@@ -47,7 +53,7 @@ const moreBtn = s => `<button class="rowmore" data-songmenu="${esc(s.id)}" aria-
 const cut = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 const songItems = s => s.archived
   ? [{id: 'restore', label: 'Restore', hint: 'Bring it back into the Library'},
-     {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}]
+     {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet', danger: true}]
   : [{id: 'edit', label: 'Edit', hint: 'Change the title, artist, version or collections'},
      {id: 'addset', label: 'Add to setlist\u2026', hint: 'Put it at the end of a setlist'},
      {id: 'share', label: 'Share', hint: 'Send this song to another ChartShark user'},
@@ -56,7 +62,7 @@ const songItems = s => s.archived
      {id: 'newversion', label: 'New version', hint: 'Use a new PDF; the old chart moves to Archived'},
      {id: 'reformat', label: 'Reformat', hint: 'Read its words and chords into a clean chart; the old one moves to Archived'},
      {id: 'archive', label: 'Archive', hint: 'Hide it from the Library; it still plays in setlists'},
-     {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet'}];
+     {id: 'del', label: 'Delete', hint: 'Remove it, its PDF and its marks from this tablet', danger: true}];
 const pages = s => `${esc(s.pages)} page${s.pages == 1 ? '' : 's'}`;
 /* A row's second line: the page count, and when the list is sorted by date added, the date (none for a song without one). */
 const sub = (s, byAdded) => { const a = byAdded ? addedLabel(s) : ''; return pages(s) + (a ? ` \u00b7 ${esc(a)}` : ''); };
@@ -65,14 +71,15 @@ function renderLib(){
   const sorted = state.songs.filter(inShown).sort(songOrder());      // A to Z by song name, or newest added first (js/libsort.js), when the list is drawn (the same for Archived and search); only the collection being shown
   const live = sorted.filter(s => !s.archived), arch = sorted.filter(s => s.archived);
   const list = live.filter(matches), alist = arch.filter(matches), coll = shownColl();
-  let html = coll && !live.length
+  const none = !state.songs.length;       // nothing at all: said before a picked collection's own empty text
+  let html = none
+    ? `<div class="empty emptylib"><h2>No music yet</h2><p>Add PDF charts from your tablet's files or Drive. They're saved on this device.</p><div class="emptybtns"><button class="pri" data-add>Add PDFs</button><button data-pastechords>Paste chords</button></div></div>`
+    : coll && !live.length
     ? `<div class="empty"><h2>No songs in ${esc(coll.name)} yet</h2><p>Add songs from your library to this collection.</p><button class="pri" data-addcollsongs="${esc(coll.id)}">Add songs to ${esc(coll.name)}</button></div>`
     : live.length
     ? `<ul class="list">${list.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${sub(s, byAdded)}</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>${list.length ? '' : '<p class="empty">No songs match.</p>'}`
-    : arch.length
-    ? `<div class="empty"><h2>All your songs are archived</h2><p>${showArchived ? 'They are listed under Archived below.' : 'Tick Show archived to see them.'}</p></div>`
-    : `<div class="empty"><h2>No music yet</h2><p>Add PDF charts from your tablet's files or Drive. They're saved on this device.</p></div>`;
-  if(showArchived){
+    : `<div class="empty"><h2>All your songs are archived</h2><p>${showArchived ? 'They are listed under Archived below.' : 'Tick Show archived to see them.'}</p></div>`;       // songs, but none live
+  if(showArchived && !none){
     html += `<h2 style="margin-top:28px;font-size:26px">Archived</h2>` + (alist.length
       ? `<ul class="list">${alist.map(s => { const id = esc(s.id); return `<li class="row"><button class="main" data-open="${id}"><span class="t">${esc(s.title)}</span><span class="s">${sub(s, byAdded)} · Archived</span></button>${moreBtn(s)}</li>`; }).join('')}</ul>`
       : `<p class="hint">${arch.length ? 'No archived songs match.' : 'Nothing archived.'}</p>`);
@@ -289,13 +296,20 @@ async function deleteSong(id){
 export async function onClick(b, d){
   if('add' in d){ $('#file').click(); return true; }
   if('az' in d) return true;                                     // the A to Z strip does its own jumping (js/azstrip.js)
+  if('pastechords' in d){                                        // the empty screen's button: the box Menu -> Import -> Paste chords opens
+    b.focus();                                                   // Safari does not focus a tapped button: the box gives focus back to it
+    await openPaste();
+    /* a song added: the screen was drawn again and this button is gone */
+    if(!document.querySelector('.modal') && (!document.activeElement || document.activeElement === document.body)){ const a = $('[data-add]'); if(a) a.focus(); }
+    return true;
+  }
   if('persist' in d){ await askPersist(b); return true; }
   if('problems' in d){ showProblemLog(); return true; }
   if(d.open){ openViewer([{type:'song', id:d.open}], 0); return true; }
   if(d.songmenu){
     const id = d.songmenu, s = songById(id); if(!s) return true;
     b.focus();                                                  // Safari does not focus a button that was tapped: the box and the dialogs after it give focus back to it
-    await menuBox({title: cut(s.title), items: songItems(s), opener: b, run: act => {
+    await menuBox({title: cut(s.title), items: songItems(s), opener: b, columns: 2, run: act => {
       if(act === 'edit') return editSong(id);
       if(act === 'addset') return addToSetlist(id);
       if(act === 'share') return shareSong(id);
@@ -334,6 +348,7 @@ addEventListener('ss-problems', renderProblems);
 const size = b => b >= 1e9 ? `${+(b / 1e9).toFixed(b >= 1e10 ? 0 : 1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : 'less than 1 MB';
 async function renderStorage(){
   const el = $('#libStorage'); if(!el) return;
+  if(!state.songs.length){ el.innerHTML = ''; return; }        // an empty library has nothing to protect: no storage line
   let est = null, persisted = null;
   try{ if(navigator.storage && navigator.storage.estimate) est = await navigator.storage.estimate(); }catch(e){}
   try{ if(navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted(); }catch(e){}
