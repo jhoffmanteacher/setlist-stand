@@ -236,6 +236,44 @@ export function bestCapo(rows, key, sound){
   return {capo:best.capo, shapes:best.shapes, hard:best.shapes.filter(s => shapeCost(s) >= 2)};
 }
 
+/* ---------- a name from the first line ---------- */
+/* A whole line that is only a Capo, Key, Tuning or Tempo note: the name line may be under it. */
+const NOTE_LINES = [CAPO, NO_CAPO, /^key\s*(?:of)?\s*[:=-]?\s*[A-G](?:#|b)?\s*(?:m|min|minor|maj|major)?$/i,
+  /^(?:tuning\s*[:=].*|tuning\s*-?\s*(?:standard|drop\s*[a-g][#b]?|open\s*[a-g][#b]?|dadgad|half[- ]step(?:\s+down)?|(?:[A-G][#b]?\s*){6})|(?:standard|drop\s*[a-g][#b]?|open\s*[a-g][#b]?|dadgad)\s+tuning)\.?$/i,
+  /^(?:tempo\s*[:=].*|(?:tempo|bpm)\s*[:=-]?\s*~?\d{2,3}(?:\s*bpm)?|\d{2,3}\s*bpm)$/i];
+/* A left side that is, or starts as, such a note ("Capo 2 - G shapes", "Key: Em - slow"), never a song that merely starts with
+   the word ("Key Largo"). */
+const NOTE_START = [/^(?:no\s+capo|capo(?:$|\s*[:=]|\s*(?:(?:on|at)\s+)?(?:the\s+)?\d|\s+(?:(?:on|at)\s+)?(?:the\s+)?[ivx]{1,4}\b|\s+(?:none|off)$))/i,
+  /^key(?:$|\s*[:=]|\s+(?:of\s+)?[A-G](?:#|b)?\s*(?:m|min|minor|maj|major)?$)/i,
+  /^tune[ds]?\s+(?:down|up)(?:\s+(?:a\s+)?(?:half|whole|one|1\/2)(?:[- ]?step)?)?\s*:?$/i,   // "Tuned down - half step"
+  /^(?:tuning(?:$|\s*[:=]|\s+(?:standard|drop|open|dadgad|half)\b)|(?:standard|drop\s+[a-g][#b]?|open\s+[a-g][#b]?|dadgad|half[- ]step(?:\s+down)?)\s+tuning\b)/i,
+  /^(?:(?:tempo|bpm)(?:$|\s*[:=]|\s*~?\d)|\d+\s*bpm\b)/i];
+const SECTION_ONLY = new RegExp(`^(?:${SECTION_WORDS}|pre\\s+chorus)(?:\\s*\\d{1,2}|\\s+(?:one|two|three|four|five|six|seven|eight|nine|ten))?(?:\\s*\\(?(?:[x×]\\s?\\d{1,2}|\\d{1,2}\\s?[x×])\\)?)?\\s*:?$`, 'i');
+/* A left side that is only a field's label: "Artist - Kettle Hill", "Strumming pattern - D DU", "Words by: - Sam Reed". */
+const LABEL_ONLY = /^(?:song|title|artist|band|by|strumming(?:\s+pattern)?|time\s+signature|difficulty|(?:tabbed|transcribed|written|(?:words|music)(?:\s*(?:and|&|\/)\s*(?:words|music))?)\s+by)\s*:?$/i;
+/* "Time - 4/4" and "Level - beginner" are labels too, but "Time - Pink Floyd" is a song: the right side tells. */
+const LABEL_PAIR = /^(?:time\s*:?\s+[-–—]\s+\d{1,2}\s*\/|level\s*:?\s+[-–—]\s+(?:\d|beginner|novice|easy|intermediate|advanced|hard|expert)\b)/i;
+const ADDRESS = /:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org)\b/i;
+const DASH = /\s[-–—](?=\s)/g;                                  // a dash with a space on both sides (no lookbehind: iPadOS 16.0)
+
+/* "Lantern Song - Kettle Hill" at the top of a paste -> {song, artist, line}, or null. Only the first line that is not blank,
+   a {directive} or a note can be the name, and only with exactly one spaced dash (a dash without spaces is part of a name).
+   `line` is that line as readChart() keeps it. */
+export function nameFromFirstLine(text){
+  for(const line of cleanText(text).split('\n')){
+    const t = line.trim();
+    if(t.length > 300) return null;                              // no name, and the patterns below are slow on a very long line
+    if(!t || DIRECTIVE.test(t) || NOTE_LINES.some(re => re.test(t))) continue;
+    const dashes = t.match(DASH);
+    if(!dashes || dashes.length !== 1 || t.length > 120 || t.startsWith('[') || ADDRESS.test(t) || TAB.test(line) || SECTION.test(t) || isChordLine(t) || splitInline(t)) return null;
+    const [song, artist] = t.split(/\s[-–—]\s/).map(s => s.trim());
+    if([song, artist].some(s => !s || !/[\p{L}\p{N}]/u.test(s) || isChordLine(s))) return null;
+    if(SECTION_ONLY.test(song) || LABEL_ONLY.test(song) || LABEL_PAIR.test(t) || NOTE_START.some(re => re.test(song))) return null;
+    return {song, artist, line};
+  }
+  return null;
+}
+
 /* ---------- a name from what came with the text ---------- */
 /* A web page's title, as a browser shares it: "WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com", "Wonderwall Chords - Oasis |
    E-Chords". Gives {song, artist}; the site's name and words like "chords" or "tab" are taken off. Nothing is guessed from

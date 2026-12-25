@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25: Paste chords, side by side
+- **On a tablet held sideways, Paste chords shows the text on the left and the finished chart on the right**, so you see each change as you make it. Capo/Transpose and Reformat work the same way. Upright and on a phone it is one column, as before.
+- **It asks before throwing your text away.** If you changed the text and tap Cancel or go back, it asks "Throw away this chart?" with Keep editing or Throw away. Changing only the key, capo or size never asks.
+- **Song and Artist fill in by themselves** when the first line you paste looks like "Lantern Song - Kettle Hill". You can still type your own. That line isn't printed twice.
+
 ## 2026-12-25: A song's menu at a glance
 - **A song's ⋯ menu shows everything at once on a tablet**, in two columns, so you no longer scroll to reach Archive and Delete. A phone keeps one column. **Delete is in red.**
 - **An empty Library is simpler.** Before your first song there is just a big Add PDFs button and a Paste chords button. Search, Show archived and the rest appear with the first song.

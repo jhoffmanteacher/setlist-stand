@@ -26,7 +26,8 @@ Once ChartShark is installed on the Home Screen (Chrome menu → **Add to Home s
 in Android's Share list.
 
 - **Chords from a web page:** select the chords and words, tap **Share**, and pick **ChartShark**. The Paste chords
-  box opens with the text in it (the song and artist come from the page's title when Chrome sends it). Check them, set the key, and
+  box opens with the text in it (the song and artist come from the page's title when Chrome sends it, or from a first line like
+  "Lantern Song - Kettle Hill"). Check them, set the key, and
   tap Add to library.
 - **A whole page:** Chrome menu → Share → ChartShark sends only the page's address, and ChartShark can't open web pages,
   so the box opens empty with a note. Select the chords and share them instead.

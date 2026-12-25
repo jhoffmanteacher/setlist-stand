@@ -30,7 +30,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, openShareMenu, PDFLib, PDFDocument} from './harness.mjs';
+import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, openShareMenu, throwAway, PDFLib, PDFDocument} from './harness.mjs';
 import {cacheName, precachePaths, waitInstalled, missing404, intercept, until} from './site-copy.mjs';
 import {songAct, songDelete} from './songrow.mjs';
 
@@ -349,7 +349,8 @@ export const loops = [
         await sleep(500);
       }
       await resetWrites(page);
-      if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
+      if(edit) await throwAway(page, how);      // changed text: the box asks "Throw away this chart?"
+      else if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
       await noModal(page); await sleep(300);
       assert(!(await writes(page)).length, `${how}${edit ? ' after editing' : ''}: something was written: ` + JSON.stringify(await writes(page)));
       expectSame(before, await snapshot(page), `the library after ${how}${edit ? ' after editing' : ''}`);

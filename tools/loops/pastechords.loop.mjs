@@ -15,7 +15,7 @@
  *   ?shared off the address. The inbox is never served to a fetch.
  */
 import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, ROOT} from './harness.mjs';
-import {openShareMenu} from './harness.mjs';
+import {openShareMenu, throwAway} from './harness.mjs';
 import {songAct} from './songrow.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -124,7 +124,7 @@ That they're gonna throw it back to you`;
 const WANT = ['Wonderwall Key: F#m', 'Oasis', '[Intro]', 'F#m7 A Esus4 B7sus4', '[Verse 1]', 'F#m7 A', 'Today is gonna be the day',
   'Esus4 B7sus4', "That they're gonna throw it back to you"];
 
-const TX_PROBE = () => {
+export const TX_PROBE = () => {
   window.__tx = [];
   const tx = IDBDatabase.prototype.transaction;
   IDBDatabase.prototype.transaction = function(names, mode, ...rest){
@@ -132,9 +132,9 @@ const TX_PROBE = () => {
     return tx.call(this, names, mode, ...rest);
   };
 };
-const writes = page => page.evaluate(() => window.__tx.filter(t => t.mode === 'readwrite'));
-const songs = async page => Object.values(await idbAll(page, 'songs')).filter(s => !s.deleted);
-async function storedText(page, id){
+export const writes = page => page.evaluate(() => window.__tx.filter(t => t.mode === 'readwrite'));
+export const songs = async page => Object.values(await idbAll(page, 'songs')).filter(s => !s.deleted);
+export async function storedText(page, id){
   return page.evaluate(async id => {
     const db = await new Promise((ok, no) => { const r = indexedDB.open('setlist-stand'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
     const blob = await new Promise(ok => { const q = db.transaction('files').objectStore('files').get(id); q.onsuccess = () => ok(q.result); });
@@ -151,12 +151,12 @@ async function storedText(page, id){
     return lines;
   }, id);
 }
-async function openBox(page){
+export async function openBox(page){
   await page.click('#tLib');
   await openShareMenu(page, 'paste');
   await page.locator('.modal.pastebox').waitFor();
 }
-async function fill(page, {text, song, artist, up = 0}){
+export async function fill(page, {text, song, artist, up = 0}){
   await page.locator('.pastebox [data-text]').fill(text);
   if(song != null) await page.locator('.pastebox [data-k=song]').fill(song);
   if(artist != null) await page.locator('.pastebox [data-k=artist]').fill(artist);
@@ -177,7 +177,7 @@ async function pasteLoop(ctx){
       await openBox(page);
       await fill(page, {text: PASTED, song: 'Wonderwall', artist: 'Oasis'});
       await page.evaluate(() => { window.__tx.length = 0; });
-      if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
+      await throwAway(page, how);
       await page.locator('.modal').waitFor({state: 'detached'});
       assert(!(await writes(page)).length, `${how}: something was written`);
     }
@@ -211,7 +211,7 @@ async function pasteLoop(ctx){
     await page.click('.modal.dupask [data-dupskip]');
     assert(!(await writes(page)).length, 'Skip on the duplicate question wrote something');
     assert(await page.locator('.modal.pastebox').count() === 1, 'the Paste chords box closed after Skip (the text would be lost)');
-    await page.click('.pastebox [data-x]');
+    await throwAway(page);
 
     /* no song name: said, nothing written */
     await openBox(page);
@@ -220,7 +220,7 @@ async function pasteLoop(ctx){
     await page.click('.pastebox [data-ok]');
     await page.locator('.pastebox [data-err]:not([hidden])').waitFor();
     assert(!(await writes(page)).length, 'a chart with no name was written');
-    await page.keyboard.press('Escape');
+    await throwAway(page, 'escape');
 
     /* Easiest capo: a chart in Bb (written at "Capo 1" as A shapes) becomes Capo 3, G shapes; the stored chart says so */
     await openBox(page);
@@ -355,7 +355,7 @@ async function capoLoop(ctx){
 
 /* ---------- Share to ChartShark (the Android share target) ---------- */
 /* What Android sends: a multipart POST to share-target. Sent from the page, so the real worker answers it. */
-const share = (page, {title = '', text = '', url = '', files = []}) => page.evaluate(async ({title, text, url, files}) => {
+export const share = (page, {title = '', text = '', url = '', files = []}) => page.evaluate(async ({title, text, url, files}) => {
   const f = new FormData();
   f.append('title', title); f.append('text', text); f.append('url', url);
   for(const x of files) f.append('files', new File([Uint8Array.from(atob(x.b64), c => c.charCodeAt(0))], x.name, {type: x.type}));

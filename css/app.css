@@ -502,7 +502,7 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
 .nostart p{margin:0}
 /* ---------- end of ready for the gig ---------- */
 /* Paste chords (js/pasteimport.js): a wider box; the text in typewriter letters so the chords stay over their words;
-   the pages as they will be, under the settings. */
+   the pages as they will be, under the settings, or beside them on a wide, tall enough landscape window (below). */
 .pastebox .box{width:min(760px,100%);max-height:92vh}
 .pastetop{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .pastetext{width:100%;min-height:180px;resize:vertical;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;font:16px/1.35 ui-monospace,Menlo,Consolas,'Courier New',monospace;white-space:pre;overflow-wrap:normal;overflow:auto;-webkit-user-select:text;user-select:text}
@@ -513,9 +513,23 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
 .pastekey output{min-width:6.5em;text-align:center;font-weight:700;font-size:18px}
 .pastesize,.pastecapo{display:flex;align-items:center;gap:8px;font-weight:600}
 .pastesize select,.pastecapo select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;font:inherit}
+.pastecols,.pasteleft,.pasteright{display:flex;flex-direction:column;gap:12px}
 .pasteprev{display:flex;flex-direction:column;gap:8px;align-items:center;flex:none}
 .pasteprev canvas{display:block;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:4px}
 .pastebox .btns{position:sticky;bottom:-20px;background:var(--card);padding:8px 0 4px;margin-bottom:-4px}
+/* Two columns: the box takes the height, the settings scroll by themselves on the left, and only the pages scroll on the right,
+   under the summary; the buttons stay below both. Portrait, phones (also on their side), a narrow Split View and a window the
+   keyboard has shrunk keep one column. */
+@media(min-width:1000px) and (min-height:540px) and (orientation:landscape){
+  .pastebox .box{width:min(1240px,100%);height:92vh;max-height:92vh}
+  @supports (height:100dvh){.pastebox .box{height:92dvh;max-height:92dvh}}   /* Chrome 100 to 107: vh above (Safari has dvh since 15.4) */
+  .pastebox .pastecols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:20px;flex:1 1 0;min-height:0}
+  .pastebox .pasteleft{min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px}
+  .pastebox .pasteright{min-height:0}
+  .pasteleft>*,.pasteprev>*{flex:none}
+  .pastebox .pastetext{flex:1 0 220px;min-height:220px;resize:none}
+  .pastebox .pasteprev{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain}
+}
 .chordpanel{border:1px solid var(--line);border-radius:10px;padding:0 12px}
 .chordpanel summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
 .chordgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}

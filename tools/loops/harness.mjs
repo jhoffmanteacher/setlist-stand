@@ -286,6 +286,15 @@ export async function openShareMenu(page, item){
   if(item === 'share') await openAppMenu(page, 'share');
   else await openImport(page, item);
 }
+/* Paste chords (js/pasteimport.js): closing a box whose text was changed asks "Throw away this chart?". Cancel (or
+   Escape), the question, then Throw away, past the 400 ms in which a press there is taken for a double tap's second half. */
+export async function throwAway(page, how = 'cancel'){
+  if(how === 'cancel') await page.click('.pastebox [data-x]'); else await page.keyboard.press('Escape');
+  await page.locator('.modal.throwask').waitFor({timeout: 5000});
+  await sleep(450);
+  await page.click('.throwask [data-throw]');
+  await page.locator('.modal.pastebox').waitFor({state: 'detached', timeout: 5000});
+}
 /* An open setlist's More box (the Setlists tab, a setlist open): open it and tap one item ('gig', 'print', 'share', 'dup',
    'rename' or 'colls'). */
 export async function openSetMenu(page, item){
