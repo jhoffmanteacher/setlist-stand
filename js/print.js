@@ -1,6 +1,8 @@
 import {esc, toast, modal, fileName, saveBlob, canShareFile, shareBlob} from './util.js';
 import {get, getInk, liveStrokes, songById, cropOf} from './store.js';
 import {gigOf} from './gigdate.js';
+import {stripActive} from './songpdf.js';
+import {drawn} from './drawguard.js';
 
 /* A mark's colour for pdf-lib. One that is not #rrggbb (a damaged backup or sync) prints black: it must never fail the whole PDF. */
 const hexRgb = h => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)
@@ -63,7 +65,7 @@ async function pictureOf(doc, pn, out){
   cv.width = Math.max(1, Math.round(vp.width)); cv.height = Math.max(1, Math.round(vp.height));
   try{
     const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
-    await p.render({canvasContext:c, viewport:vp}).promise;
+    await drawn(p, p.render({canvasContext:c, viewport:vp}));
     const jpg = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('JPEG failed')), 'image/jpeg', PIC_Q));
     return {img:await out.embedJpg(await jpg.arrayBuffer()), w:v1.width, h:v1.height};
   } finally { cv.width = cv.height = 0; p.cleanup(); }
@@ -132,6 +134,9 @@ export async function buildSetPdf(ids, withInk, opts = {}){
         }
         r = {pics};
       }
+    } catch(e){
+      if(!e || !e.heavy) throw e;
+      r = {why:'heavy'};                        // left out and named; the other songs still print
     } finally { doc.destroy(); }
     if(r.why) left.push({id, why:r.why}); else { locked.push(id); lockedPages += r.pics ? r.pics.length : r.pages; }
     seen.set(id, r);
@@ -159,6 +164,7 @@ export async function buildSetPdf(ids, withInk, opts = {}){
       }
       continue;
     }
+    try{ stripActive(src); }catch(e){}          // scripts, links and attached files stay behind (js/songpdf.js); a PDF it cannot go through prints as before
     let pages;
     try{ pages = await out.copyPages(src, src.getPageIndices()); }catch(e){ leaveOut(id, 'broken'); continue; }
     for(let i = 0; i < pages.length; i++){
@@ -195,7 +201,7 @@ export function printDialog(st, ids){
   };
   const titleOf = id => songById(id)?.title || 'A song';
   const WHY = {password:'needs a password, so it can\'t be printed.', broken:'could not be read, so it can\'t be printed.',
-    missing:'has no PDF stored on this tablet, so it can\'t be printed.'};
+    missing:'has no PDF stored on this tablet, so it can\'t be printed.', heavy:'has a page with too much to draw, so it can\'t be printed.'};
   /* Protected songs: say which, and offer to print them as pictures, or the rest without them (never blank pages
      without a word). Songs pdf.js cannot open at all are named on their own lines and always left out. */
   const askLocked = (bytes, locked, left, lockedPages, withInk) => {

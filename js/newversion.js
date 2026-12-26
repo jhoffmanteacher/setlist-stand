@@ -11,7 +11,7 @@
      so the copy itself says what was erased and a sync never has to guess: js/syncapply.js), and `copyOf`, the id of the song it is the old chart of.
    opts.check: the song's op and its ink pages' ops carry ifUpdated (the whole write then fails with StaleWrite if any changed since read).
    Resolves to {ops, copy} (copy: the archived song, or null). Nothing is written here. */
-import {get, newSong, sha256, upgradeInk, inkRecord, reconcile, stamp, state, MAX_U} from './store.js';
+import {get, newSong, sha256, upgradeInk, inkRecord, reconcile, stamp, state, pageSpan, MAX_U} from './store.js';
 import {displayName} from './names.js';
 import {unique} from './util.js';
 
@@ -21,7 +21,7 @@ export const chartTime = s => Number.isFinite(s.chartAt) && s.chartAt >= 0 && s.
 
 export async function newVersionOps(s, buf, {pages:n, hash}, old, taken = allIds(), {check = false} = {}){
   const id = s.id, ops = [], pages = [], marks = new Map();
-  for(let p = 1; p <= s.pages; p++){
+  for(let p = 1, end = await pageSpan(s); p <= end; p++){
     const raw = await get('ink', id + ':' + p), rec = upgradeInk(raw).record;
     pages.push({p, raw, rec});
     marks.set(p, rec.strokes);              // as stored: live marks and the erase markers of before (the markers made below are not on the copy)
@@ -36,7 +36,7 @@ export async function newVersionOps(s, buf, {pages:n, hash}, old, taken = allIds
     const key = id + ':' + p, cur = rec.strokes;
     /* opts.check: the page must still be as read (a stroke drawn meanwhile in another tab fails the whole write, never lost) */
     const guard = check ? {ifUpdated:raw && raw.updated != null ? raw.updated : null} : {};
-    if(p > n) ops.push({store:'ink', key, delete:true, ...guard});                                       // that page no longer exists
+    if(p > n){ if(copy || p <= s.pages) ops.push({store:'ink', key, delete:true, ...guard}); }          // that page no longer exists (with no copy made, marks past the record's count stay stored)
     else if(cur.length) ops.push({store:'ink', key, value:inkRecord(reconcile(cur, []), rec), ...guard});     // keep deletion markers for the pages that remain (stamped over the marks and the page)
     else if(check) ops.push({store:'ink', key, delete:true, ...guard});           // a blank page, guarded too: a stroke drawn on it meanwhile refuses the batch
   }

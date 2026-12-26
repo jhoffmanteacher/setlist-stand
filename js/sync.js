@@ -41,7 +41,7 @@ export const LIMIT = {pdf:100e6, run:500e6, record:1e6, records:50e6,     // byt
      11 KB, so 5 MB holds some 3000 ordinary strokes, or 450 of the longest; Drive's pages read in one run count in `records` too,
      and at most `pages` of them are read (a first sync of his library reads a few hundred; each is one request). */
   page:PAGE_BYTES, pages:2000};
-const CAP = {song:20000, set:5000, coll:2000, ink:100000};      // more records of a kind (or pages of marks) than this in Drive is not this app's library: the run is refused (a restore has its own, larger LIMITS)
+const CAP = {song:20000, set:5000, coll:2000, ink:100000};      // more records of a kind (or pages of marks) than this in Drive is not this app's library: the run is refused (a restore's LIMITS in js/backup.js are the same)
 
 /* The person pressed Stop (or Cancel took the request in flight with it). `report` is what was done before. */
 export class Stopped extends Error { constructor(report){ super('stopped'); this.name = 'Stopped'; this.report = report; } }

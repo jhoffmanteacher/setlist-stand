@@ -1,5 +1,7 @@
 import {splitName, displayName, compareSongs, cutName} from './names.js';
-import {uid} from './util.js';
+import {uid, MAX_PAGES} from './util.js';
+import {MAX_U, timeOf, readTime, repairTimes} from './recdate.js';
+export {MAX_U};                      // defined in js/recdate.js
 
 /* Storage: IndexedDB `setlist-stand`, with an in-memory fallback. STORE_NAMES is the ONE list of stores: the upgrade, the
    memory fallback, backup, restore and the tests all read it, so a store added later is carried everywhere.
@@ -7,10 +9,6 @@ import {uid} from './util.js';
    missing, so a version 1 library keeps every record. */
 /* Ids end up in the page's HTML and in storage keys, so they are held to a plain set of characters (js/backup.js checks every id with it). */
 export const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
-/* The latest `updated` this tablet holds or sends: below the largest date JavaScript has; stamp() and inkRecord() never go above it.
-   What a sync takes from Drive stops at the same time (MAX_READ in js/syncink.js), so everything made here from it is taken there too.
-   js/syncink.js holds a copy of this (it loads in Node). */
-export const MAX_U = 8.64e15 - 1e6;
 export const STORE_NAMES = ['songs', 'files', 'sets', 'ink', 'colls'];
 export const DB_VERSION = 2;
 export let MEM = null;
@@ -62,7 +60,7 @@ const RECORD_STORES = new Set(['songs', 'sets', 'colls', 'ink']);
 const AHEAD = 864e5;
 function seen(u, isRecord, read){
   const now = Date.now();
-  u = Number(u) || 0;
+  u = timeOf(u);
   if(u > now){ if(read) return; if(u > now + AHEAD) u = now; }       // a date still in the future cannot be a change that already happened: reading it counts for nothing
   let moved = false;
   if(u > newest){ newest = u; moved = true; }
@@ -175,28 +173,51 @@ export async function openStore(){
 export const state = {songs:[], sets:[], colls:[]};   // live (not deleted) records only
 const now = () => Date.now();
 
-/* Fills in missing fields. Returns true when the record changed (so it should be saved). */
+/* A deletion marker whose time is not one gets time 0: it then loses to everything, which is the safe side. */
+function repairMarker(m){
+  if(m.updated === undefined || (readTime(m.updated) !== null && readTime(m.updated) === m.updated)) return false;
+  m.updated = timeOf(m.updated);
+  return true;
+}
+/* A record that had an `updated` which is no time, and has no other time, gets 1 rather than now: a damaged copy must not count
+   as newer than a good one (or than a deletion) on the other tablet. One that never had any gets now. */
+const badTime = r => r.updated !== undefined && readTime(r.updated) === null;
+/* Fills in missing fields and puts bad times right (js/recdate.js). Returns true when the record changed (so it should be saved).
+   Throws for a record that cannot be read at all (a field the screens show that cannot be turned into words): load() leaves it out. */
 export function upgradeSong(s){
-  if(s.deleted) return false;
-  const before = JSON.stringify(s);
+  if(s.deleted) return repairMarker(s);
+  const before = JSON.stringify(s), bad = badTime(s);
+  const repaired = repairTimes(s, ['added', 'chartAt', 'updated']);
+  String(s.pages);
+  if(Number(s.pages) > MAX_PAGES) s.pages = MAX_PAGES;      // no chart has more, and New version, Copy and Share go through every page
   if(typeof s.song !== 'string'){ const n = splitName(s.title || ''); s.song = cutName(n.song); s.artist = cutName(n.artist); s.version = cutName(n.version); }
   s.artist = s.artist || ''; s.version = s.version || '';
   s.archived = !!s.archived;
   s.colls = cleanColls(s.colls);
-  if(!s.updated) s.updated = s.added || now();
+  if(!s.updated) s.updated = s.added || (bad ? 1 : now());
   s.title = displayName(s);
-  return JSON.stringify(s) !== before;
+  return repaired || JSON.stringify(s) !== before;
 }
 export function upgradeSet(st){
-  if(st.deleted) return false;
-  const before = JSON.stringify(st);
+  if(st.deleted) return repairMarker(st);
+  const before = JSON.stringify(st), bad = badTime(st);
+  const repaired = repairTimes(st, ['created', 'updated']);
+  String(st.name);
   if(!Array.isArray(st.items)) st.items = (Array.isArray(st.songs) ? st.songs : []).map(id => ({type:'song', id}));
   delete st.songs;
   st.items = st.items.filter(it => it && (it.type === 'break' || (it.type === 'song' && it.id)))
     .map(it => it.type === 'break' ? {...it, type:'break', id:it.id || uid(), name:it.name || 'Break'} : {...it, type:'song', id:it.id});    // a row keeps any field this version does not know
+  for(const it of st.items) if(it.type === 'break') String(it.name);
   st.colls = cleanColls(st.colls);
-  if(!st.updated) st.updated = st.created || now();
-  return JSON.stringify(st) !== before;
+  if(!st.updated) st.updated = st.created || (bad ? 1 : now());
+  return repaired || JSON.stringify(st) !== before;
+}
+export function upgradeColl(c){
+  if(c.deleted) return repairMarker(c);
+  const bad = badTime(c), repaired = repairTimes(c, ['created', 'updated']);
+  if(c.updated) return repaired;
+  c.updated = c.created || (bad ? 1 : now());
+  return true;
 }
 /* A record's `colls`: a list of collection ids (strings, each once). Anything else (missing, not a list) is []. Ids of
    collections that are gone or unknown are left in the record (another tablet's collection may not have arrived yet) and
@@ -204,20 +225,27 @@ export function upgradeSet(st){
 export const cleanColls = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && ID_RE.test(x)))] : [];
 /* A set's items minus songs that no longer exist. Breaks always stay. */
 export const liveItems = st => st.items.filter(it => it.type === 'break' || songById(it.id));
+/* Reads the library into `state`. A record that cannot be read (an upgrade throws) is left out of `state` and left in storage as
+   it is: one damaged record must never keep the rest from opening. Resolves to the number left out (js/main.js says so). */
 export async function load(){
   const songs = await all('songs'), sets = await all('sets'), colls = await all('colls');
   /* Records that needed filling in (a library from before collections gets `colls: []` on every song and setlist) are saved
-     together in ONE transaction; `updated` is not touched, since nothing the person did changed. */
+     together in ONE transaction; `updated` is not touched unless it was missing or bad, since nothing the person did changed. */
   const ops = [];
-  for(const s of songs) if(upgradeSong(s)) ops.push({store:'songs', key:s.id, value:s});
-  for(const st of sets) if(upgradeSet(st)) ops.push({store:'sets', key:st.id, value:st});
+  let unread = 0;
+  const upgraded = (store, list, upgrade) => list.filter(r => {
+    try{ if(upgrade(r)) ops.push({store, key:r.id, value:r}); return true; }
+    catch(e){ unread++; return false; }
+  });
+  const okSongs = upgraded('songs', songs, upgradeSong), okSets = upgraded('sets', sets, upgradeSet), okColls = upgraded('colls', colls, upgradeColl);
   /* A failed write here (a full tablet) must not stop the app from starting: the records are already upgraded in memory and the
      write is tried again on the next load. */
   if(ops.length) await putAll(ops).catch(() => {});
-  state.songs = songs.filter(s => !s.deleted).sort(compareSongs);     // the lists sort again when they are drawn (compareSongs in js/names.js)
-  state.sets = sets.filter(s => !s.deleted).sort((a, b) => b.created - a.created);
-  state.colls = colls.filter(c => c && !c.deleted && typeof c.name === 'string').sort(compareColls);
-  for(const r of [...songs, ...sets, ...colls]) seenRec('songs', r, true);        // the newest change among the records read here (ink pages: initChanged)
+  state.songs = okSongs.filter(s => !s.deleted).sort(compareSongs);     // the lists sort again when they are drawn (compareSongs in js/names.js)
+  state.sets = okSets.filter(s => !s.deleted).sort((a, b) => timeOf(b.created) - timeOf(a.created));
+  state.colls = okColls.filter(c => !c.deleted && typeof c.name === 'string').sort(compareColls);
+  for(const r of [...okSongs, ...okSets, ...okColls]) seenRec('songs', r, true);        // the newest change among the records read here (ink pages: initChanged)
+  return unread;
 }
 /* Reads the ink pages' newest `updated` once at start (after the first draw: it must not slow the Library down). */
 export async function initChanged(){
@@ -230,7 +258,7 @@ export const songById = id => state.songs.find(s => s.id === id);
 /* The `updated` of an edit to a record that already exists: now, or one millisecond after the version it was made from when
    that one is later (a copy from a tablet whose clock is ahead), so an edit always beats the version it was made from.
    A brand-new record has nothing to beat (stamp(null) is now). Every edit of an existing song, setlist or collection uses it. */
-export const stamp = prev => Math.min(MAX_U, Math.max(Date.now(), (Number(prev && prev.updated) || 0) + 1));
+export const stamp = prev => Math.min(MAX_U, Math.max(Date.now(), timeOf(prev && prev.updated) + 1));
 export const saveSong = s => { s.title = displayName(s); s.updated = stamp(s); return put('songs', s.id, s); };
 /* The record for a new song whose PDF (pages, hash) is about to be saved under its id. name: {song, artist, version};
    colls: the collections it joins (joinColls() in js/collections.js; [] by default). */
@@ -268,12 +296,15 @@ export const liveStrokes = arr => (arr || []).filter(s => !s.deleted);
 /* A page record. Its `updated` is now, or later when it must be: never below the newest entry on it (a stroke stamped past now, see
    stamp()) and always above the page record it replaces (`prev`, the stored record, when there is one), so the page as a whole
    also beats the version it was made from on a tablet whose clock is behind. */
-const finiteU = x => { const u = Number(x && x.updated); return Number.isFinite(u) ? u : 0; };
+const finiteU = x => timeOf(x && x.updated);
 /* Fields of the page other than `updated` and `strokes` (a later version's) are kept from `prev`, as a sync's merge keeps them. */
 export const inkRecord = (strokes, prev) => ({...(isObj(prev) ? prev : {}), updated:Math.min(MAX_U, strokes.reduce((m, s) => Math.max(m, finiteU(s)), Math.max(Date.now(), prev ? finiteU(prev) + 1 : 0))), strokes});
 /* Older data stored a bare array of strokes with no ids. Give them ids and save once.
    Anything else that is not {updated, strokes:[...]} (a damaged or hand-made record) becomes an empty page;
-   stroke entries that are not objects are dropped and `updated` is always a number. */
+   stroke entries that are not objects are dropped, the page's `updated` is always a good time, and so is a stroke's when it
+   has one (a bad one becomes 0: any real edit or erase wins over it). */
+/* A mark whose time is there and is not a good one, with the time put right; every other mark as it is (not copied). */
+const goodTime = s => s.updated === undefined || (readTime(s.updated) !== null && readTime(s.updated) === s.updated) ? s : {...s, updated:timeOf(s.updated)};
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 /* The id an old stroke without one gets: from its place in the list and its content (FNV-1a of its JSON), so every tablet and every
    restore of the same old page gives it the SAME id (a random one would make the page double when two tablets sync it). */
@@ -282,21 +313,24 @@ export function upgradeInk(v){
   if(!v) return {record:{updated:0, strokes:[]}, changed:false};
   if(Array.isArray(v)){
     const t = now();
-    return {record:{updated:t, strokes:v.map((s, i) => [s, i]).filter(([s]) => isObj(s)).map(([s, i]) => ({...s, id:s.id || oldId(s, i), updated:s.updated || 0}))}, changed:true};      // no time: 0, the same on every tablet (any real edit or erase wins)
+    return {record:{updated:t, strokes:v.map((s, i) => [s, i]).filter(([s]) => isObj(s)).map(([s, i]) => ({...s, id:s.id || oldId(s, i), updated:timeOf(s.updated)}))}, changed:true};      // no time: 0, the same on every tablet (any real edit or erase wins)
   }
-  if(!isObj(v) || !Array.isArray(v.strokes)) return {record:{updated:Number(isObj(v) && v.updated) || 0, strokes:[]}, changed:true};
-  const strokes = v.strokes.filter(isObj), updated = Number(v.updated) || 0;
-  if(strokes.length === v.strokes.length && updated === v.updated) return {record:v, changed:false};
+  if(!isObj(v) || !Array.isArray(v.strokes)) return {record:{updated:timeOf(isObj(v) && v.updated), strokes:[]}, changed:true};
+  const list = v.strokes.filter(isObj), strokes = list.map(goodTime), updated = timeOf(v.updated);
+  if(list.length === v.strokes.length && updated === v.updated && strokes.every((s, i) => s === list[i])) return {record:v, changed:false};
   return {record:{...v, updated, strokes}, changed:true};
 }
-/* A mark that cannot be DRAWN is taken out and one whose colour is not "#rrggbb" is drawn black (the mark stays). cleanMark(s) returns
+/* A mark that cannot be DRAWN is taken out, one whose colour is not "#rrggbb" is drawn black and a line whose width is not a number
+   above 0 gets an ordinary one (the mark stays; without a width the eraser could not find it). cleanMark(s) returns
    the mark as it should be kept, or null when nothing of it can be drawn: a note needs a text string and numbers for x, y and size; a pen
    or highlighter line keeps its good points (a point is two numbers) and goes only when none is left; an erase marker is kept as it is.
    Used by restore (js/backup.js) on the backup's pages and by the restore question (js/restoreplan.js) on this tablet's, so both sides of
    the comparison are the same. */
 const finite = v => typeof v === 'number' && Number.isFinite(v);
+const PEN_WIDTH = .003, HL_WIDTH = .02;      // what js/ink.js draws a new line with (PEN_W.medium, HL_W)
 export function cleanMark(s){
   if(!isObj(s)) return null;
+  s = goodTime(s);
   if(s.deleted) return s;
   let out = s;
   if(s.t === 'text'){
@@ -306,8 +340,9 @@ export function cleanMark(s){
     const pts = s.p.filter(pt => Array.isArray(pt) && pt.length >= 2 && finite(pt[0]) && finite(pt[1]));
     if(!pts.length) return null;
     if(pts.length !== s.p.length) out = {...out, p:pts};
+    if(!(finite(s.w) && s.w > 0)) out = {...out, w:s.t === 'hl' ? HL_WIDTH : PEN_WIDTH};
   }
-  if(!/^#[0-9a-fA-F]{6}$/.test(String(s.c))) out = {...out, c:'#000000'};
+  if(typeof s.c !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(s.c)) out = {...out, c:'#000000'};      // the type first: not everything can be made into text
   return out;
 }
 export async function getInk(songId, pn){
@@ -315,6 +350,14 @@ export async function getInk(songId, pn){
   const {record, changed} = upgradeInk(v);
   if(changed) await put('ink', key, record);
   return record.strokes;
+}
+/* How far to go through a song's pages of marks: its page count, or the last page with marks stored when that is later (a record
+   with a missing or too small `pages`: the chart has more), never past MAX_PAGES. Only the keys are read, in one transaction. */
+export async function pageSpan(song){
+  const keys = MEM ? [...MEM.ink.keys()].filter(k => k.startsWith(song.id + ':')) : await tx('ink', 'readonly', s => s.getAllKeys(IDBKeyRange.bound(...inkRange(song.id))));
+  let n = Math.min(MAX_PAGES, Number(song.pages) || 0);
+  for(const k of keys){ const p = Number(String(k).slice(song.id.length + 1)); if(Number.isInteger(p) && p > n && p <= MAX_PAGES) n = p; }
+  return n;
 }
 /* The strokes of pages 1..n of a song in ONE read transaction (not n awaited reads one after another): Map page -> strokes,
    each page upgraded and saved back exactly as getInk() would (keep:false: nothing is saved back). */

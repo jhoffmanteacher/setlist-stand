@@ -6,8 +6,10 @@ import {compareSongs, songMatches} from './names.js';
    This file is imported first by every module, so the wrapper is in place before any PDF opens. */
 if(window.pdfjsLib && !window.pdfjsLib.noEval){
   const lib = window.pdfjsLib, getDocument = lib.getDocument;
-  const opts = src => typeof src === 'string' || src instanceof URL ? {url:String(src)}
-    : src instanceof ArrayBuffer || ArrayBuffer.isView(src) ? {data:src} : {...src};
+  /* maxImageSize: a picture of more pixels than this is left out instead of decoded, so no one picture can ask for all the tablet's
+     memory. An 11x17 inch page scanned at 1200 dpi is 269 million and must still draw. A caller's own value wins. */
+  const opts = src => ({maxImageSize:4e8, ...(typeof src === 'string' || src instanceof URL ? {url:String(src)}
+    : src instanceof ArrayBuffer || ArrayBuffer.isView(src) ? {data:src} : src)});
   /* pdfjsLib's exports are read-only getters, so the page gets a stand-in whose prototype is the real library. */
   window.pdfjsLib = Object.create(lib, {
     getDocument:{value:src => getDocument({...opts(src), isEvalSupported:false})},
@@ -15,6 +17,18 @@ if(window.pdfjsLib && !window.pdfjsLib.noEval){
   });
 }
 
+/* The most pages one chart may have, everywhere: a PDF is not added, played or backed up with more. */
+export const MAX_PAGES = 5000;
+/* Ends a pdf.js document (or its loading task) and its worker. destroy() asks the worker to stop and waits for the answer; a
+   worker busy with a page that never ends may not give one, so after a moment it is ended from here (pdf.js 3.11.174 keeps its
+   worker on the loading task). Resolves when destroy() does; a caller never has to wait for it. */
+export function killDoc(x){
+  const task = x.loadingTask || x, worker = task._worker;
+  const end = () => { try{ if(worker) worker.destroy(); }catch(e){} };
+  const t = setTimeout(end, 3000);
+  let p; try{ p = Promise.resolve(x.destroy()); }catch(e){ p = Promise.reject(e); }
+  return p.then(() => clearTimeout(t), () => {});
+}
 /* The number of pages pdf.js finds in PDF bytes (an ArrayBuffer or a Uint8Array). Throws if it cannot open them. */
 export async function pdfPageCount(bytes){
   const task = pdfjsLib.getDocument({data:new Uint8Array(bytes.slice(0))});

@@ -105,3 +105,14 @@ fetched again, never run. With internet this happens by itself and nothing shows
 is missing, so the app may not open until it has been online once. The fix is the same: open it WITH internet and wait a
 minute on the Library. The Library's "Problem log" button (it shows once the log has a line) names the file: a line
 "offline copy: js/....js: the stored file did not match and was not used". The line is a best effort and can be missing.
+
+## (h) The app opens but the library is empty, or it says the library could not be opened
+The music is still on the tablet. Do NOT clear the browser's data, uninstall the app or restore over it in a hurry.
+1. Read the red line at the top. "ChartShark could not open your library": close ChartShark completely, open it WITH internet,
+   wait a minute, and tap "Updated. Tap to reload" if it shows. That brings a fixed version once one is pushed: situation (a).
+2. "1 song or setlist could not be read, so it is not shown": everything else works. That one record is damaged; it is still
+   stored. Back up now (Menu (☰, top left) → "Back up everything"): the box names what could not go into the backup.
+3. No red line and an empty Library: check that the collection buttons at the top say "All" and tick "Show archived". An address
+   other than https://jhoffmanteacher.github.io/setlist-stand/, another browser or a private window has its own, empty library.
+4. Still stuck: tell Claude exactly what the line says and send the "Problem log" (the button under the Library, when it shows).
+   Restore from a backup (situation (d)) only after that.

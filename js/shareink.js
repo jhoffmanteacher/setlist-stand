@@ -2,12 +2,12 @@
    ink/<pid>.json = {pages:{"1":[mark, ...]}}. A mark carries only what is needed to draw it: a pen or highlighter line {t,c,w,p},
    a note {t,x,y,text,size,c}. Never an id, a time, an erase marker or a library id. Sending, checking on receipt and comparing
    all put a mark through the same sendable() first, so "the same marks" means the same on both tablets. Nothing here writes. */
-import {getInkPages, liveStrokes, cleanMark, inkRecord, sha256} from './store.js';
+import {get, getInkPages, pageSpan, liveStrokes, cleanMark, inkRecord, sha256} from './store.js';
 import {LIMITS} from './backup.js';
+import {pdfPageCount} from './util.js';
 import {INK_LIMITS, inkShapeProblem} from './syncink.js';
 
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
-const PEN_W_DEFAULT = .003;                          // what js/ink.js draws for a line with no width, highlighter too (PEN_W.medium)
 
 /* A new object with the drawing fields only, in one fixed order; null when nothing of it can be drawn. */
 function portable(s){
@@ -18,23 +18,26 @@ function portable(s){
   return cleanMark(m);
 }
 
-/* The one test, for sender and receiver, of what travels: the drawing fields, repaired as cleanMark() repairs them, a line with
-   no width given the width it is drawn with, and nothing a Drive sync would refuse (it must never get into a library). null
-   when the mark cannot travel. */
+/* The one test, for sender and receiver, of what travels: the drawing fields, repaired as cleanMark() repairs them (so a line
+   with no width gets an ordinary one), and nothing a Drive sync would refuse (it must never get into a library). null when the
+   mark cannot travel. */
 export function sendable(s){
   const m = portable(s);
   if(!m) return null;
-  if(m.t !== 'text' && (m.w === undefined || m.w === null || m.w === 0 || Number.isNaN(m.w))) m.w = PEN_W_DEFAULT;
   return inkShapeProblem({updated:0, strokes:[{...m, id:'m', updated:0}]}) ? null : m;
 }
 
-/* The live marks on pages 1..song.pages of a song in THIS library. One read transaction for the song; an old page record is not
+/* The live marks of a song in THIS library, on pages 1..song.pages and, when that count is too small, on the further pages its PDF
+   really has (marks past the chart's end are on no page of it and do not travel). One read transaction for the song; an old page record is not
    upgraded and saved back. {pages: Map page number -> marks that can travel (pages with none left out); failed: how many cannot;
    over: 'note' (a note too long to send), 'line' (a line of too many points) or null}. */
 export async function readMarks(song){
   const pages = new Map();
   let failed = 0, over = null;
-  for(const [pn, strokes] of await getInkPages(song.id, song.pages, {keep:false})){
+  const stored = Number(song.pages) || 0;
+  let end = await pageSpan(song);
+  if(end > stored) try{ end = Math.max(stored, Math.min(end, await pdfPageCount(await (await get('files', song.id)).arrayBuffer()))); }catch(e){}      // no PDF to ask: every page with marks
+  for(const [pn, strokes] of await getInkPages(song.id, end, {keep:false})){
     const list = [];
     for(const s of liveStrokes(strokes)){
       if(s.t === 'text' && typeof s.text === 'string' && s.text.length > INK_LIMITS.text){ over = 'note'; continue; }
@@ -53,8 +56,8 @@ function storedBytes(list){
   const t = Date.now();
   return new TextEncoder().encode(JSON.stringify(inkRecord(list.map(m => ({...m, id:STAND_IN_ID, updated:t}))))).length;
 }
-/* Is one page more than a receiver takes? */
-export const pageTooBig = (list, maxBytes) => list.length > LIMITS.strokes || storedBytes(list) > maxBytes;
+/* Is one page more than a receiver takes? `maxPoints`: its marks and their points (cost, below). */
+export const pageTooBig = (list, maxBytes, maxPoints) => list.length > LIMITS.strokes || list.reduce((n, m) => n + cost(m), 0) > maxPoints || storedBytes(list) > maxBytes;
 /* What marks count against limits.maxPoints: 1 for every mark (a note too) and 1 for each point of a line. checkMarks() charges
    the same, so a package made here is never refused there. */
 const cost = m => 1 + (Array.isArray(m && m.p) ? m.p.length : 0);
@@ -64,9 +67,9 @@ export const markCount = pages => [...pages.values()].reduce((n, l) => n + l.len
 
 /* The ink entry of a package (already parsed JSON), for a chart of `count` pages. Everything is somebody else's. `room`
    {points} is what the package may still hold (counted down here, by cost() for every entry, dropped ones too, before any
-   work on it); `maxPageBytes` the most one page may weigh stored.
+   work on it); `maxPageBytes` the most one page may weigh stored, `maxPagePoints` the most one page may count, by cost().
    {error} or {tooBig} when the whole package must be refused, else {pages:Map page -> marks rebuilt field by field, dropped}. */
-export function checkMarks(data, count, room, maxPageBytes){
+export function checkMarks(data, count, room, maxPageBytes, maxPagePoints){
   if(!isObj(data) || !isObj(data.pages)) return {error:'marks that are not a list of pages'};
   const pages = new Map();
   let dropped = 0;
@@ -85,7 +88,7 @@ export function checkMarks(data, count, room, maxPageBytes){
       const m = isObj(s) && ['pen', 'hl', 'text'].includes(s.t) ? sendable(s) : null;
       if(m) kept.push(m); else dropped++;
     }
-    if(kept.length && pageTooBig(kept, maxPageBytes)) return {tooBig:'page'};
+    if(kept.length && pageTooBig(kept, maxPageBytes, maxPagePoints)) return {tooBig:'page'};
     if(kept.length) pages.set(Number(key), kept);
   }
   return {pages, dropped};

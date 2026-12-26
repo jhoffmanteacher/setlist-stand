@@ -112,11 +112,12 @@ async function loopHostile(ctx){
     /* a "deletion" flag on a live record, and a marker with no flag, over two songs this tablet has */
     putRecordFile(g, drive, 'song', {...drive.recs.song.get(a.id), updated: a.updated + 1000}, {props: {d: '1'}});
     putRecordFile(g, drive, 'song', {id: b.id, deleted: true, updated: b.updated + 1000}, {props: {d: undefined}});
-    /* this tablet's own records with times that are not dates */
+    /* this tablet's own records with times that are not dates. (load() puts such a time right, so these also have a part load()
+       cannot read, which keeps them as they were stored.) */
     await B.page.evaluate(async () => {
       const st = await import('./js/store.js'), blob = new Blob([await (await st.get('files', st.state.songs[0].id)).arrayBuffer()], {type: 'application/pdf'}), t = Date.now();
-      await st.putAll([{store: 'files', key: 'h4lstr', value: blob}, {store: 'songs', key: 'h4lstr', value: {...st.state.songs[0], id: 'h4lstr', title: 'h4lstr', song: 'h4lstr', artist: '', version: '', colls: [], updated: 'soon'}},
-        {store: 'sets', key: 'h4lbig', value: {id: 'h4lbig', name: 'H4 local big', created: t, colls: [], items: [], updated: 9e15}}]);
+      await st.putAll([{store: 'files', key: 'h4lstr', value: blob}, {store: 'songs', key: 'h4lstr', value: {...st.state.songs[0], id: 'h4lstr', title: 'h4lstr', song: 'h4lstr', artist: {toString: 1, valueOf: 1}, version: '', colls: [], updated: 'soon'}},
+        {store: 'sets', key: 'h4lbig', value: {id: 'h4lbig', name: 'H4 local big', created: t, colls: [], items: [{type: 'break', id: 'h4lbrk', name: {toString: 1, valueOf: 1}}], updated: 9e15}}]);
       await st.load();
     });
     const before = await libraryOf(B);

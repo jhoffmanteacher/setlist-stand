@@ -19,6 +19,12 @@
    pass goes on. All the pictures together stop at TUNE.max (MAX_BYTES). `localStorage` `ss-ready` = '0' switches the whole thing off
    (a loop that measures the old behaviour, or Jonathan if it ever misbehaves).
 
+   LIMITS. A page that asks for more than the tablet can hold is ended by js/drawguard.js inside paint(), and is left out like any
+   page that will not draw. Time is a second, soft limit, so that one page cannot hold the pass for ever: a page has TUNE.limit ms
+   from paint() to its picture, and open() has TUNE.openLimit; only time in which the person is not busy counts. A page over its
+   time is left out ALONE, and the pass's own document is closed (env.drop; its worker may be stuck) and opened again for the next
+   page. A song that does not open in time is left out whole. The viewer's own documents and pages are never touched from here.
+
    This file knows nothing about pdf.js or the viewer: viewer.js hands over what it needs (configure()). */
 import {release} from './pagecache.js';
 
@@ -26,8 +32,9 @@ export const MAX_BYTES = 150 * 1024 * 1024;
 export const QUALITY = 0.92;
 /* An object so a loop can change them. idle: no work within this many milliseconds of a tap, turn or key. tick: how often a waiting
    pass looks again. kick: how long after a draw a pass is (re)started. hide: how long "All ready" stays. max: all the pictures together, in bytes.
-   gap: a rest after every page, so the tablet's own work (a tap, a turn, the pen) is never queued behind a run of pages. */
-export const TUNE = {idle: 700, tick: 200, kick: 1200, hide: 4000, max: MAX_BYTES, gap: 100};
+   gap: a rest after every page, so the tablet's own work (a tap, a turn, the pen) is never queued behind a run of pages.
+   limit, openLimit: see LIMITS above. ahead: the same for what the viewer draws or opens before the person asks for it (viewer.js). */
+export const TUNE = {idle: 700, tick: 200, kick: 1200, hide: 4000, max: MAX_BYTES, gap: 100, limit: 45000, openLimit: 30000, ahead: 45000};
 
 const snaps = new Map();           // key -> {blob, pw, ph, cw, ch, crop, bytes}
 const failed = new Set();          // keys (or 'song:<id>') that cannot be drawn: not tried again until the next reset
@@ -41,7 +48,8 @@ export const readyState = () => ({snaps: snaps.size, bytes, running, live, cance
 
 /* What viewer.js hands over:
      plan()                      the pages to keep, in play order: [{id, pn, key, ...whatever paint() needs}]; [] when nothing is to be done
-     open(id)                    Promise of an open pdf.js document for song id (it is closed with .destroy())
+     open(id, onTask)            Promise of an open pdf.js document for song id (it is closed with .destroy()); onTask gets the loading task
+     drop(docOrTask)             ends a document or loading task that went over its time, and its worker
      paint(doc, item, onTask)    Promise of {cv, cw, ch}: the page drawn exactly as a turn draws it (onTask gets the RenderTask)
      paused()                    true while the person is doing something
      progress(done, total, state)  state 'run', 'done' or 'off' */
@@ -102,6 +110,21 @@ async function calm(my){
   }
 }
 const closeDoc = d => { if(d){ try{ d.destroy(); }catch(e){} } };
+const SLOW = 'too slow';
+/* p's answer, or a rejection with SLOW once it has had `ms` of its own: time in which busy() is true is not counted, and
+   onBusy() is called then, so a page being drawn is given up for the moment instead of going on while nobody waits for it. */
+function inTime(p, ms, busy, onBusy){
+  return new Promise((ok, no) => {
+    let used = 0, last = Date.now();
+    const iv = setInterval(() => {
+      const now = Date.now(), d = Math.min(now - last, 1000); last = now;      // a timer held back (app in the background) is not one long wait
+      if(busy()){ if(onBusy) onBusy(); return; }
+      used += d;
+      if(used >= ms){ clearInterval(iv); no(SLOW); }
+    }, Math.max(20, Math.min(TUNE.tick, ms / 4)));
+    p.then(v => { clearInterval(iv); ok(v); }, e => { clearInterval(iv); no(e); });
+  });
+}
 
 async function sweep(my){
   if(!env || running || readyOff()) return;
@@ -127,28 +150,48 @@ async function sweep(my){
       }
       show(done, keys.length, 'run');
       if(!await calm(my)) return;
+      const busy = () => my === run && env.paused();       // a pass that was stopped is timed out whatever the person does
       if(docId !== item.id){
         closeDoc(doc); doc = null; docId = item.id;
-        try{ doc = await env.open(item.id); }catch(e){ doc = null; }
+        let loading = null, opened = null;
+        try{ opened = env.open(item.id, t => { loading = t; }); doc = await inTime(opened, TUNE.openLimit, busy); }
+        catch(e){
+          doc = null;
+          if(e === SLOW){
+            opened.then(late => { if(late) env.drop(late); }, () => {});
+            if(loading) env.drop(loading);
+          }
+        }
         if(my !== run){ closeDoc(doc); doc = null; return; }
         if(!doc){ failed.add('song:' + item.id); continue; }
         continue;                          // opening a big PDF takes a while: look again (plan, calm) before drawing anything
       }
-      let cv = null, cancelled = false, task = null;
+      let cv = null, cancelled = false, task = null, painted = null, gone = false;      // gone: this page went over its time
+      const stop = () => { if(task){ try{ task.cancel(); }catch(e){} } };
       try{
-        const r = await env.paint(doc, item, t => {
-          task = inflight = t;
-          /* a tap (or a stop) that came while the page was still being fetched from the document: cancel at once, nothing is waiting for it */
-          if(my !== run || Date.now() - lastTouch < TUNE.idle){ try{ t.cancel(); }catch(e){} }
+        painted = env.paint(doc, item, t => {
+          task = t;
+          if(gone){ stop(); return; }
+          inflight = t;
+          /* a tap (or a stop) that came while the page was still being fetched from the document, or the viewer starting a drawing of its
+             own meanwhile: cancel at once, nothing is waiting for this page */
+          if(my !== run || env.paused() || Date.now() - lastTouch < TUNE.idle) stop();
         });
+        const r = await inTime(painted, TUNE.limit, busy, stop);
         cv = r.cv; live++;
         if(my !== run) return;
         const blob = await new Promise(ok => { try{ cv.toBlob(ok, 'image/jpeg', QUALITY); }catch(e){ ok(null); } });
         if(!blob){ failed.add(item.key); }
         else if(my === run){ snaps.set(item.key, {blob, pw: cv.width, ph: cv.height, cw: r.cw, ch: r.ch, crop: item.crop, bytes: blob.size}); bytes += blob.size; made++; }
       }catch(e){
+        if(e === SLOW){
+          gone = true; stop();
+          painted.then(r => release(r.cv), () => {});
+          env.drop(doc); doc = null; docId = null;       // opened again for the song's next page
+          if(my === run) failed.add(item.key);
+        }
         /* pdf.js says a cancelled render by an exception named RenderingCancelledException: the person did something, the page is tried again */
-        if(e && e.name === 'RenderingCancelledException'){ cancelled = true; cancels++; } else failed.add(item.key);
+        else if(e && e.name === 'RenderingCancelledException'){ cancelled = true; cancels++; } else failed.add(item.key);
       } finally {
         if(inflight === task) inflight = null;          // only this page's own task (a pass that was stopped must not clear the next pass's)
         if(cv){ release(cv); if(cv.width === 0) live--; }          // emptied at once: only then is it let go of (live counts the canvases held, for a loop)

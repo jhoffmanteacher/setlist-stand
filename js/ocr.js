@@ -8,6 +8,7 @@
 
 import {} from './util.js';                                   // installs the pdf.js stand-in (no eval) before any PDF opens
 import {itemsToText} from './pdftext.js';
+import {drawn} from './drawguard.js';
 
 export const OCR_LIMITS = {maxPages: 12, dpi: 300, maxSide: 3300, maxPixels: 16e6};
 const DIR = 'vendor/tesseract/';
@@ -109,7 +110,7 @@ export async function scanText(bytes, {onProgress, signal, drop = null} = {}){
       try{
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await until(page.render({canvasContext: ctx, viewport: vp}).promise);
+        await until(drawn(page, page.render({canvasContext: ctx, viewport: vp})));
         blob = await until(new Promise((ok, no) => canvas.toBlob(b => (b ? ok(b) : no(new Error('This page could not be drawn to read it.'))), 'image/png')));
       }finally{ canvas.width = canvas.height = 0; page.cleanup(); }
       const ticker = setInterval(() => tell(n, pages, (n - 1 + progress) / pages, 'reading'), 400);

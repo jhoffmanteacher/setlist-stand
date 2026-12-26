@@ -1,5 +1,5 @@
 import {esc, modal, toast, hooks} from './util.js';
-import {putAll, get, load, state, songById, upgradeInk, inkRecord} from './store.js';
+import {putAll, get, load, state, songById, upgradeInk, inkRecord, pageSpan} from './store.js';
 import {displayName, cutName, compareSongs} from './names.js';
 import {explainError} from './errors.js';
 import {unique} from './shareimport.js';
@@ -62,7 +62,7 @@ export async function copySong(id){
     const ops = [{store:'files', key:copy.id, value:new Blob([bytes], {type:'application/pdf'})}, {store:'songs', key:copy.id, value:copy}];
     /* The marks of every page: the live ones only, each with a fresh id and time (a deletion marker means nothing to a new song). */
     const ids = new Set();
-    for(let p = 1; p <= cur.pages; p++){
+    for(let p = 1, end = await pageSpan(cur); p <= end; p++){
       const strokes = upgradeInk(await get('ink', id + ':' + p)).record.strokes.filter(x => !x.deleted);
       if(!strokes.length) continue;
       ops.push({store:'ink', key:copy.id + ':' + p, value:inkRecord(strokes.map(x => ({...JSON.parse(JSON.stringify(x)), id:unique(ids), updated:t})))});

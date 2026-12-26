@@ -356,12 +356,13 @@ async function loopHostile(ctx){
     /* dropped, mark by mark */
     const NOTE_HTML = '<img src=x onerror="window.__pwned=1">';
     const bad = [
-      {...LINE, p: [['NaN', 'x'], [null, 1]]}, {...LINE, p: [[99, 99]]}, {...LINE, p: 'x'}, {...LINE, w: 'thick'}, {...LINE, w: 7},
+      {...LINE, p: [['NaN', 'x'], [null, 1]]}, {...LINE, p: [[99, 99]]}, {...LINE, p: 'x'}, {...LINE, w: 7},
       {t: 'text', x: 'a', y: .1, text: 'no x', size: .018, c: '#000000'}, {t: 'text', x: .1, y: .1, text: 'x'.repeat(2001), size: .018, c: '#000000'},
       {t: 'text', x: .1, y: .1, text: 7, size: .018, c: '#000000'}, {t: 'circle', c: '#000000', w: .003, p: [[.1, .1]]}, {id: 'a', deleted: true}, null, 'mark'];
     const good = [
       {...LINE, c: 'red; drop', id: 'THEIRS', updated: 9e15, deleted: false, junk: 1},
-      {t: 'text', x: .2, y: .3, text: NOTE_HTML, size: .018, c: '#d62828', __extra: 1}];
+      {t: 'text', x: .2, y: .3, text: NOTE_HTML, size: .018, c: '#d62828', __extra: 1},
+      {...LINE, w: 'thick'}];                               // a width that is not one is given an ordinary one, as a restore does
     const raw = `{"pages":{"1":${JSON.stringify([...bad, ...good])},"0":[${JSON.stringify(LINE)}],"99":[${JSON.stringify(LINE)}],"__proto__":[${JSON.stringify(LINE)}],"constructor":[${JSON.stringify(LINE)}]}}`;
     await send(page, named(await pack(raw)));
     const d = dialog(page, 'Import share package'); await d.waitFor({timeout: 30000});
@@ -372,7 +373,7 @@ async function loopHostile(ctx){
     const [song] = await liveSongs(page), ink = await idbAll(page, 'ink');
     assert(Object.keys(ink).join() === song.id + ':1', 'ink pages: ' + Object.keys(ink));
     const strokes = ink[song.id + ':1'].strokes;
-    assert(strokes.length === 2 && strokes[0].c === '#000000' && strokes[0].id !== 'THEIRS' && strokes[0].updated < 9e15, JSON.stringify(strokes));
+    assert(strokes.length === 3 && strokes[0].c === '#000000' && strokes[0].id !== 'THEIRS' && strokes[0].updated < 9e15 && strokes[2].w === .003, JSON.stringify(strokes));
     assert(strokes.every(s => Object.keys(s).every(k => ['id', 'updated', 't', 'c', 'w', 'p', 'x', 'y', 'text', 'size'].includes(k))), 'an unknown field got in: ' + JSON.stringify(strokes));
     assert(strokes[1].text === NOTE_HTML, 'the note: ' + strokes[1].text);
     assert(!(await shapeProblems(page)).length, 'a sync would refuse: ' + await shapeProblems(page));
@@ -516,11 +517,11 @@ async function loopLimits(ctx){
     assert(named2000.n === 4000 && named2000.ms < 3000, 'numbering long versions: ' + JSON.stringify(named2000));
     await refused({maxInkPage: 50}, await pack(onPage([LINE])), /one page of "Hostile 0" has more pen marks than the app takes/);
     await lower(page, {});
-    /* a line with no width is kept at the width it is drawn with, and the same package is then known again */
+    /* a line with no width is kept at an ordinary one (pen .003, highlighter .02), and the same package is then known again */
     const thin = await pack(onPage([{...LINE, w: 0}, {t: 'hl', c: '#f2e14c', p: [[.3, .3], [.6, .3]]}]));
     await take(page, named(thin));
     const widths = Object.values(await idbAll(page, 'ink')).flatMap(v => v.strokes.map(s => s.w));
-    assert(widths.join() === '0.003,0.003', 'widths: ' + widths);
+    assert(widths.join() === '0.003,0.02', 'widths: ' + widths);
     await nothingNew(page, named(thin));
     /* a "with marks" version sent back is numbered, never tailed twice */
     for(const x of [.3, .4]) await take(page, named(await pack(onPage([{...LINE, p: [[x, x]]}]), {over: {version: 'With marks'}})));

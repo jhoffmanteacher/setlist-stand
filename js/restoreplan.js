@@ -9,7 +9,8 @@
    tablet, therefore makes no copies. A setlist changed here after the backup was made is kept as "<name> (before restore)". */
 import {all, get, inkEntries, ensureHashes, upgradeInk, cleanMark, sha256, stamp} from './store.js';
 import {canon} from './syncmerge.js';
-import {unique} from './util.js';
+import {unique, MAX_PAGES} from './util.js';
+import {timeOf} from './recdate.js';
 import {archivedCopyOps, oldVersion} from './newversion.js';
 import {mb} from './zipread.js';
 
@@ -22,7 +23,7 @@ const json = v => JSON.parse(JSON.stringify(v));
 /* One record or stroke as canonical text; null when it cannot be (never equal to anything: "not held", so it is kept). */
 const key = v => { try{ return canon(json(v)); }catch(e){ return null; } };
 const live = list => list.filter(x => !x.deleted);
-const num = v => Number(v) || 0;
+const num = timeOf;                  // a time, count or size as stored: a number, or 0 (never throws)
 const strip = (r, drop) => { const c = {...r}; for(const k of drop) delete c[k]; return c; };
 const sameRecord = (a, b, drop = ['updated']) => { const x = key(strip(a, drop)); return x !== null && x === key(strip(b, drop)); };
 /* the live strokes of a page as one text, in no particular order (null: one cannot be compared) */
@@ -46,7 +47,7 @@ export function copyName(name, n = 1){
    {hash} for every live song of the backup (the SHA-256 of its PDF, computed while checking). Resolves to the plan:
    {empty, songs:{add, back, changed:[{id, title, newer, keep}], removed:[{id, title, keep}], stay, noPdf, unreadable:[{id, title, marksOnly}]},
     sets:{add, back, changed:[{id, name, newer, keep}], removed:[{id, name}], stay}, colls:{add, back, changed, removed, stay},
-    keep:[{song, marks}], keepBytes, keepSets:[{set, name}], heldBy (Map song id -> the id of the song that holds it), here:{songs, sets, colls} (Maps of the records read), inkHere, incoming, taken}. */
+    keep:[{song, marks}], keepBytes, keepSets:[{set, name}], heldBy (Map song id -> the id of the song that holds it), here:{songs, sets, colls} (Maps of the records read), inkHere, inked (Map song id -> its stored page numbers), incoming, taken}. */
 export async function planRestore(data, incoming, {raw = null, unreadable = new Set()} = {}){
   /* the `updated` each backup record had BEFORE the upgrade (an old record with none gets "now" from the upgrade, which would make
      every change made here look older than the backup): missing counts as 0 */
@@ -58,8 +59,15 @@ export async function planRestore(data, incoming, {raw = null, unreadable = new 
   const rawHere = k => live(upgradeInk(inkHere.get(k)).record.strokes);
   const pageHere = k => rawHere(k).map(cleanMark).filter(Boolean);     // the same clean-up as the backup's pages (js/store.js cleanMark), so the two sides compare alike (a copy that is KEPT holds the marks as they are: marksRaw)
   const pageThere = k => live(upgradeInk(ink[k]).record.strokes);
-  const marksHere = t => { const m = new Map(); for(let p = 1; p <= num(t.pages); p++){ const l = pageHere(t.id + ':' + p); if(l.length) m.set(p, l); } return m; };
-  const marksRaw = t => { const m = new Map(); for(let p = 1; p <= num(t.pages); p++){ const l = rawHere(t.id + ':' + p); if(l.length) m.set(p, l); } return m; };
+  /* The pages of a song here that have a stored page of marks, in order. Walked instead of 1..pages: a song stored with a page
+     count of millions must not make the restore walk every one. */
+  const inked = new Map();
+  for(const k of inkHere.keys()){ const [id, p] = String(k).split(':'); if(!inked.has(id)) inked.set(id, []); inked.get(id).push(Number(p)); }
+  for(const list of inked.values()) list.sort((a, b) => a - b);
+  const pagesOf = t => (inked.get(t.id) || []).filter(p => p >= 1 && p <= MAX_PAGES);      // a record's count may be missing or too small: every stored page counts
+  const upTo = n => Math.min(num(n), MAX_PAGES);
+  const marksHere = t => { const m = new Map(); for(const p of pagesOf(t)){ const l = pageHere(t.id + ':' + p); if(l.length) m.set(p, l); } return m; };
+  const marksRaw = t => { const m = new Map(); for(const p of pagesOf(t)){ const l = rawHere(t.id + ':' + p); if(l.length) m.set(p, l); } return m; };
   const liveHere = (store, id) => { const r = here[store].get(id); return r && !r.deleted ? r : null; };
   /* What STAYS here as it is (the restore does not write over it): a live record whose id is not in the backup, or whose deletion in
      the backup is older than it. A chart and marks such a song holds are not lost either (an earlier "(before restore)" copy, say). */
@@ -85,8 +93,8 @@ export async function planRestore(data, incoming, {raw = null, unreadable = new 
     for(const h of [...hs.filter(h => h.id === t.id), ...hs.filter(h => h.id !== t.id)]) if(holds(h, t, marks, withCrop || h.id !== t.id) && (!h.tablet || await wholeFile(h.id))) return h.id;
     return null;
   };
-  const marksDiffer = (t, b, marks) => { for(let p = 1; p <= Math.max(num(t.pages), num(b.pages)); p++){ const a = sig(marks.get(p) || []); if(a === null || a !== sig(pageThere(b.id + ':' + p))) return true; } return false; };
-  const inkNewer = t => { for(let p = 1; p <= num(t.pages); p++){ const k = t.id + ':' + p, raw = inkHere.get(k); if(raw && num(raw.updated) > num(ink[k] && ink[k].updated)) return true; } return false; };
+  const marksDiffer = (t, b, marks) => { for(const p of new Set([...pagesOf(t), ...Array.from({length:upTo(b.pages)}, (_, i) => i + 1)])){ const a = sig(marks.get(p) || []); if(a === null || a !== sig(pageThere(b.id + ':' + p))) return true; } return false; };
+  const inkNewer = t => { for(const p of pagesOf(t)){ const k = t.id + ':' + p, raw = inkHere.get(k); if(raw && num(raw.updated) > num(ink[k] && ink[k].updated)) return true; } return false; };
 
   const songs = {add:0, back:0, changed:[], removed:[], stay:0, newerKept:0, noPdf:0, unreadable:[]}, keep = [], heldBy = new Map();
   let keepBytes = 0;
@@ -127,7 +135,7 @@ export async function planRestore(data, incoming, {raw = null, unreadable = new 
 
   /* what a setlist plays, item by item: each song as its chart and live marks here (a kept copy's items point at the archived copies,
      which hold the same chart and marks), each break by its name (a kept copy gets fresh break ids) */
-  const plays = id => { const r = liveHere('songs', id); if(!r) return 'missing:' + id; const m = []; for(let p = 1; p <= num(r.pages); p++) m.push(sig(pageHere(id + ':' + p))); return key({h:String(r.hash || '').toLowerCase(), m}); };
+  const plays = id => { const r = liveHere('songs', id); if(!r) return 'missing:' + id; const m = [], end = pagesOf(r).reduce((n, p) => pageHere(id + ':' + p).length ? Math.max(n, p) : n, upTo(r.pages)); for(let p = 1; p <= end; p++) m.push(sig(pageHere(id + ':' + p))); return key({h:String(r.hash || '').toLowerCase(), m}); };
   const itemsKey = st => key((Array.isArray(st.items) ? st.items : []).map(it => !it ? null : it.type === 'break' ? {type:'break', name:it.name, ph:it.placeholder === true} : it.type === 'song' ? {type:'song', plays:plays(it.id)} : it));
   const setNames = new Set([...here.sets.values()].filter(r => !r.deleted).map(r => r.name).concat(data.sets.filter(r => !r.deleted).map(r => r.name)));
   const sets = {add:0, back:0, changed:[], removed:[], stay:0, newerKept:0}, keepSets = [];
@@ -191,7 +199,7 @@ export async function planRestore(data, incoming, {raw = null, unreadable = new 
   const empty = ![...here.songs.values(), ...here.sets.values(), ...here.colls.values()].some(r => !r.deleted);
   /* the copies' fresh ids must not collide with a record here NOR with one the same write is about to put */
   const taken = new Set([...here.songs.keys(), ...here.sets.keys(), ...here.colls.keys(), ...data.songs.map(r => r.id), ...data.sets.map(r => r.id), ...(data.colls || []).map(r => r.id)]);
-  return {empty, songs, sets, colls, keep, keepBytes, keepSets, heldBy, staying, anyStays:anyStays || colls.stay + colls.newerKept > 0, here, inkHere, incoming, taken};
+  return {empty, songs, sets, colls, keep, keepBytes, keepSets, heldBy, staying, anyStays:anyStays || colls.stay + colls.newerKept > 0, here, inkHere, inked, incoming, taken};
 }
 
 /* The copies' ops, after the person said Restore: each lost chart's stored bytes (read now, one at a time) as a new archived song with

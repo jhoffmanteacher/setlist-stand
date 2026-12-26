@@ -57,6 +57,7 @@ const stripBullet = s => s.replace(BULLET, '').trim();
 const RULE = /^[-–—=*_~\s]{3,}$/u;
 const AROUND = /^[\s[\](){}<>\-–—=*:|]+|[\s[\](){}<>\-–—=*:|]+$/gu;
 export function breakName(s){
+  if(s.length > 2 * LIMITS.maxLine) return null;               // no break is this long, and the patterns below are slow on a very long one
   if(RULE.test(s) && /[-–—=*]{3,}|(?:[-–—=*]\s*){3,}/u.test(s)) return 'Break';
   const inner = s.replace(AROUND, '');
   if(/^(?:set\s+break|break|intermission)(?:\s*\d{1,3})?$/i.test(inner)) return inner.toLowerCase() === 'break' ? 'Break' : inner;
@@ -75,6 +76,7 @@ const titleOf = s => s.title || [s.song, s.version ? `(${s.version})` : '', s.ar
    name alone, else against "Song (version)" without the artist ("Song (Part 2)"), else, when the line has " - ", the part
    before as the song name and the part after as the artist. */
 export function matchLine(line, songs){
+  if(line.length > 2 * LIMITS.maxLine) return [];             // longer than any song name (planText never asks)
   const q = key(line); if(!q) return [];
   let hit = songs.filter(s => key(titleOf(s)) === q);
   if(!hit.length) hit = songs.filter(s => key(s.song || s.title) === q);

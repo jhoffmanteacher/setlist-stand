@@ -41,6 +41,7 @@ import {makeChartPdf, SIZES} from './chordpdf.js';
 import {clearUndo} from './undo.js';
 import {swapRows, chordsIn} from './chordswap.js';
 import {panelHtml, chordPanel} from './chordpanel.js';
+import {drawn as whenDrawn} from './drawguard.js';      // this file has a counter called drawn
 
 export const MAX_TEXT = 200000, MAX_LINES = 3000, PREVIEW_PAGES = 3;
 const SWAPS_CLEARED = 'The key or the capo changed, so the Play as boxes were cleared.';
@@ -51,7 +52,7 @@ const capoOptions = () => `<option value="0">None</option>${[1, 2, 3, 4, 5, 6, 7
 const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
 
 /* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
-const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
+const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => t.length <= 40 && isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
 
 /* The first line that named the song is the heading already: while Song and Artist still say what it says, it is not printed a
    second time (nor the blank rows that would then lead the page). Never left with nothing to print. */
@@ -190,7 +191,7 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
           const page = await doc.getPage(p), vp0 = page.getViewport({scale:1}), vp = page.getViewport({scale:width / vp0.width * dpr});
           const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
           c.style.width = width + 'px';
-          await page.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
+          await whenDrawn(page, page.render({canvasContext:c.getContext('2d'), viewport:vp}));
           cs.push(c);
           if(mine !== drawn){ cs.forEach(release); return; }
         }

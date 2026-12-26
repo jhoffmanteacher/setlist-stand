@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-26: Safer with files from other people
+- **A damaged backup or chart can no longer stop the app from opening**, and one odd PDF can no longer spoil your backups. A song or setlist that can't be read is set aside, and the app says so.
+- **Back up everything checks its own file** before it says "Backup saved". If something can't go in, it names it.
+- **Text that used to freeze Paste chords and Reformat for seconds** is now read at once.
+- **A chart with far too much on one page shows "This page could not be shown"** instead of using up the tablet's memory. The Ready check now draws every page of every chart, so it finds such a page before the gig. It also tells you which charts are slow on this tablet.
+- **Import shows how much space a shared file will take**, and refuses one that is far bigger than it looks.
+- **Printed and split PDFs leave out hidden scripts, links and attached files** that a chart may carry. The charts you stored are not changed.
+- **Share reminds you that a crop only hides the rest of the page.** The other person gets the whole page.
+- **Import chart updates leaves a chart unticked when only its name matches** a song of yours, so you decide.
+- ChartShark no longer runs inside another web page.
+- The privacy page is up to date.
+
 ## 2026-12-25: Paste chords, side by side
 - **On a tablet held sideways, Paste chords shows the text on the left and the finished chart on the right**, so you see each change as you make it. Capo/Transpose and Reformat work the same way. Upright and on a phone it is one column, as before.
 - **It asks before throwing your text away.** If you changed the text and tap Cancel or go back, it asks "Throw away this chart?" with Keep editing or Throw away. Changing only the key, capo or size never asks.

@@ -109,6 +109,7 @@ async function applyResume(){
 if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // every module loaded and ran: js/boot.js's "did not start" box stays away
 /* ---------- start ---------- */
 (async () => {
+  if(window.ssFramed) return;                  // shown inside another page: js/boot.js says so, and nothing is read, drawn or tapped (`ready` stays false)
   /* A song's history entry left from before a reload goes before anything is read or drawn; an update reload that puts the
      song back reuses it (js/backnav.js). */
   let resuming = false; try{ resuming = !!sessionStorage.getItem(RESUME); }catch(e){}
@@ -127,7 +128,20 @@ if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // ever
   if(!window.pdfjsLib) $('#warn').innerHTML += '<p class="warn">The PDF reader did not load. Reload the page.</p>';
   else pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
   initViewer(); initInk(); initCrop(); initSetlists(); initSplit(); initDesktopNote();
-  await load(); initShown(); ready = true; render();
+  /* A library that cannot be read or drawn says so in words instead of leaving a blank page. Once it is read, `ready` stays true
+     even when drawing it failed, so the menu (and Back up) still works. */
+  let unread = 0;
+  try{ unread = await load(); initShown(); ready = true; render(); }
+  catch(e){
+    logProblem('library', String(e && e.message || e), {quiet: true});
+    $('#warn').insertAdjacentHTML('beforeend', '<p class="warn" role="alert" data-noopen>ChartShark could not open your library. Your music is still stored on this tablet. Do not clear the site\'s data. Close ChartShark, open it with internet, and tap Updated if it shows.</p>');
+    return;
+  }
+  if(unread){
+    const one = unread === 1, msg = `${unread} ${one ? 'song or setlist' : 'songs or setlists'} could not be read, so ${one ? 'it is' : 'they are'} not shown. ${one ? 'It is' : 'They are'} still stored on this tablet.`;
+    $('#warn').insertAdjacentHTML('beforeend', `<p class="warn" role="alert" data-unread>${esc(msg)}</p>`);
+    logProblem('library', msg, {quiet: true});
+  }
   initChanged().catch(() => {});             // after the first draw: the newest change among the ink pages, for the backup reminder
   announceSignIn(signIn).catch(() => {});      // only when the page came back from a sign-in the person started
   await applyResume();

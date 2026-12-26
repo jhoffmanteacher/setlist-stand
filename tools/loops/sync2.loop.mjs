@@ -683,8 +683,9 @@ async function loopChecked(ctx){
     LA = await libraryOf(A);
     assert(LA.sets[gig.id].name === 'Typed on B meanwhile', 'the edit made on B during a Sync did not reach A');
 
-    /* a record here whose time is not a number: left out, and listed, never sent */
-    const odd = {id: 'soddtime', name: 'Odd time list', items: [], colls: [], created: 1, updated: 'yesterday'};
+    /* a record here whose time is not a number: left out, and listed, never sent. (load() puts such a time right, so this one also
+       has a part load() cannot read, which keeps it as it was stored.) */
+    const odd = {id: 'soddtime', name: 'Odd time list', items: [{type: 'break', id: 'soddbrk', name: {toString: 1, valueOf: 1}}], colls: [], created: 1, updated: 'yesterday'};
     await writeRecord(A, 'sets', odd);
     adopt(m, 'A', 'set', (await libraryOf(A)).sets.soddtime);
     const ro = await doSync(m, A, 'Sync A (a setlist whose time is not a date)', {invalid: new Set(['set:soddtime'])});

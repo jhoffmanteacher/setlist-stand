@@ -14,6 +14,8 @@ import {state, sha256, ensureHashes} from './store.js';
 import {compareSongs, displayName, cutName} from './names.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
 import {limits, isObj, short, mb, crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY} from './shareimport.js';
+import {unpacked} from './sharepack.js';
+import {declaredSize} from './zipread.js';
 
 export const CHART_UPDATE_VERSION = 1;
 const NOT_UPDATE = 'That file is not a ChartShark chart update file.';
@@ -65,8 +67,11 @@ export async function readChartFile(file, opts = {}){
     const problem = checkCharts(data);
     if(problem) return bad(`That file has something the app can't read (${problem}).`);
     if(!data.charts.length) return bad('That file is empty.');
+    /* as a share package: a small file may not unpack to far more than its own size (js/sharepack.js) */
+    const pdfMax = unpacked(file.size, limits.maxPdfBytes), tooBig = `That file is too big: its PDFs add up to more than ${mb(pdfMax)}.`;
+    if(declaredSize(zip, /^files\/[^/]+\.pdf$/) > pdfMax) return bad(tooBig);
     const out = [];
-    let room = limits.maxPdfBytes, n = 0;
+    let room = pdfMax, n = 0;
     for(const c of data.charts){
       if(stopped()) return {error:'stopped'};
       say(`Reading chart ${++n} of ${data.charts.length}…`);
@@ -74,7 +79,7 @@ export async function readChartFile(file, opts = {}){
       const pdf = zip.file('files/' + c.id + '.pdf');
       if(!pdf) return bad(`That file is missing the PDF for "${label}".`);
       const bytes = await readCapped(pdf, room);
-      if(!bytes) return bad(`That file is too big: its PDFs add up to more than ${mb(limits.maxPdfBytes)}.`);
+      if(!bytes) return bad(tooBig);
       room -= bytes.length;
       const hash = await sha256(bytes);
       if(hash !== c.hash.toLowerCase()) return bad(`That file is damaged ("${label}" does not match).`);

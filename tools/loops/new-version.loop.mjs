@@ -8,7 +8,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe} from './harness.mjs';
+import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, snapshot, diff, backupNow, restoreZip, wipe, download} from './harness.mjs';
+import {passMarks, closeDone} from './share-lib.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
 
 const H = Object.fromEntries(['one-page.pdf', 'two-page.pdf', 'three-page.pdf'].map(f => [f, sha256(fs.readFileSync(path.join(FIX, f)))]));
@@ -539,6 +540,50 @@ export const loops = [
     await waitToast(page, /^New version in place/);
     days.push(today());
     checkNewVersion(before, await snapshot(page), B, 'three-page.pdf', days, 'the next New version');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+{name: 'new version 7: with a page count missing or too small, Copy, Share with marks and New version take the marks of every page', async run(ctx){
+  const s = await session(ctx), {page} = s;
+  try{
+    const at = [['short', 1, 3], ['none', undefined, 2], ['zero', 0, 1]];      // id, the stored page count, the marked page
+    await inStore(page, async (S, {at, bytes, hash}) => {
+      for(const [id, pages, p] of at){
+        const song = {id, title: 'Song ' + id, song: 'Song ' + id, artist: '', version: '', archived: false, colls: [], hash, added: 1000, updated: 2000, ...(pages === undefined ? {} : {pages})};
+        await S.put('files', id, new Blob([Uint8Array.from(bytes)], {type: 'application/pdf'}));
+        await S.put('songs', id, song);
+        await S.put('ink', id + ':' + p, {updated: 60, strokes: [{id: 'm-' + id, t: 'pen', c: '#1a1a1a', w: .003, p: [[.1, .1], [.2, .2]], updated: 50}]});
+      }
+    }, {at, bytes: [...fs.readFileSync(path.join(FIX, 'three-page.pdf'))], hash: H['three-page.pdf']});
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    /* a new three-page chart of its own for each song (the same one twice would be asked about as a duplicate) */
+    const newer = async (id, width) => { const doc = await PDFDocument.create(); for(let i = 0; i < 3; i++) doc.addPage([width, 400]); const f = path.join(TMP, `newer-${id}.pdf`); fs.writeFileSync(f, await doc.save()); return f; };
+    const liveAt = (ink, key) => (ink[key]?.strokes || []).filter(x => !x.deleted);
+    for(const [id, , p] of at){
+      await page.click('#tLib');
+      await songAct(page, 'copy', id);
+      await page.fill('.modal.copyask input', 'Band two');
+      await clearToast(page);
+      await page.click('.modal.copyask [data-ok]');
+      await waitToast(page, /^Copied/);
+      const copy = Object.values(await idbAll(page, 'songs')).find(x => x.song === 'Song ' + id && x.version === 'Band two');
+      assert(liveAt(await idbAll(page, 'ink'), `${copy.id}:${p}`).length === 1, `${id}: the copy has no marks on page ${p}`);
+
+      const {file} = await download(page, async () => { await songAct(page, 'share', id); await passMarks(page, {include: true}); });
+      await closeDone(page);
+      const marks = (await JSZip.loadAsync(fs.readFileSync(file))).file('ink/s1.json');
+      assert(marks && Object.keys(JSON.parse(await marks.async('string')).pages).join() === String(p), `${id}: the package has no marks on page ${p}`);
+
+      await songAct(page, 'newversion', id);
+      await page.setInputFiles('#newVersionFile', await newer(id, 300 + p));
+      await clearToast(page);
+      await page.click('.modal.nvask [data-ok]');
+      await waitToast(page, /^New version in place/);
+      const ink = await idbAll(page, 'ink'), old = Object.values(await idbAll(page, 'songs')).find(x => x.copyOf === id);
+      for(let n = 1; n <= 3; n++) assert(!liveAt(ink, `${id}:${n}`).length, `${id}: an old mark stayed on page ${n} of the new chart`);
+      assert(old && liveAt(ink, `${old.id}:${p}`).length === 1, `${id}: the old chart in Archived has no marks on page ${p}`);
+    }
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }},

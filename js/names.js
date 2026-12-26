@@ -16,20 +16,31 @@ const S = `[${WS}]`;           // Python \s
 const D = '\\p{Nd}';           // Python \d
 const DOT = '[^\\n]';          // Python . (no DOTALL)
 const END = '(?=\\n?$)';       // Python $ (no MULTILINE)
-const STRIP_RE = new RegExp(`^${S}+|${S}+$`, 'gu');
+const LEAD_RE = new RegExp(`^${S}+`, 'u');
+const SPACE_RE = new RegExp(S, 'u');
 const SPLIT_RE = new RegExp(`${S}+`, 'u');
 
-const pyStrip = (s) => s.replace(STRIP_RE, '');
+// The end is walked back by hand: Python's `\s+$` as a pattern takes seconds on a long run of spaces inside a name.
+const pyStrip = (s) => {
+  const t = s.replace(LEAD_RE, '');
+  let n = t.length;
+  while (n && SPACE_RE.test(t[n - 1])) n--;
+  return t.slice(0, n);
+};
 const pySplit = (s) => s.split(SPLIT_RE).filter((w) => w !== '');
 const cpLen = (s) => [...s].length;
 
 const RE_PDF = new RegExp(`\\.pdf$`, 'giu');
-const RE_ONE = new RegExp(`${S}*\\(1\\)${END}`, 'gu');
-const RE_SUFFIX = new RegExp(`${S}*-${S}*(Chords|Pro|Lyrics - Chords)(${S}*${D}+)?${END}`, 'gu');
-const RE_CHORDS = new RegExp(`${S}+chords${END}`, 'giu');
-const RE_VERSION = new RegExp(`^(${DOT}*?)${S}+(OLD|updated|Lyrics|${D}+)${END}`, 'u');
-const RE_KEY = new RegExp(`^(${DOT}*?)${S}+(in [A-G](?:${S}+and${S}+[A-G])?)${END}`, 'u');
-const RE_DASH_KEY = new RegExp(`^(${DOT}*?)${S}+-${S}+([A-G])${END}`, 'u');
+// Each of these may start only at the start of the text or right after a character that is not a space (kept as $1 where
+// the match is replaced), never in the middle of a run of spaces: same answers as Python's, in time that grows with the length.
+const INK = `[^${WS}]`;
+const HEAD = `((?:${DOT}*?${INK})??)`;      // the shortest start of the line that a tail can follow
+const RE_ONE = new RegExp(`(^|${INK})${S}*\\(1\\)${END}`, 'gu');
+const RE_SUFFIX = new RegExp(`(^|${INK})${S}*-${S}*(Chords|Pro|Lyrics - Chords)(${S}*${D}+)?${END}`, 'gu');
+const RE_CHORDS = new RegExp(`(^|${INK})${S}+chords${END}`, 'giu');
+const RE_VERSION = new RegExp(`^${HEAD}${S}+(OLD|updated|Lyrics|${D}+)${END}`, 'u');
+const RE_KEY = new RegExp(`^${HEAD}${S}+(in [A-G](?:${S}+and${S}+[A-G])?)${END}`, 'u');
+const RE_DASH_KEY = new RegExp(`^${HEAD}${S}+-${S}+([A-G])${END}`, 'u');
 
 const RE_LOWER = /[\p{Lowercase}\p{Lt}]/u;
 const RE_UPPER = /\p{Uppercase}/u;
@@ -51,11 +62,11 @@ export function splitName(raw) {
   let t = pyStrip(String(raw ?? ''));
   t = t.replace(RE_PDF, '');
   let artist = ARTIST_FROM_FILE.get(t) || '';
-  t = t.replace(RE_ONE, '');
+  t = t.replace(RE_ONE, '$1');
   t = t.split('Dont ').join("Don't ");
-  t = t.replace(RE_SUFFIX, (_, g1, g2) =>
-    (g2 ? ' ' + pyStrip(g2) : '') + (g1.startsWith('Lyrics') ? ' Lyrics' : ''));
-  t = t.replace(RE_CHORDS, '');
+  t = t.replace(RE_SUFFIX, (_, before, g1, g2) =>
+    before + (g2 ? ' ' + pyStrip(g2) : '') + (g1.startsWith('Lyrics') ? ' Lyrics' : ''));
+  t = t.replace(RE_CHORDS, '$1');
   const parts = t.split(' - ').map(pyStrip);
   if (parts.length === 2 && !artist && cpLen(parts[1]) > 2) {
     [artist, t] = parts;

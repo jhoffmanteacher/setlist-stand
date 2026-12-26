@@ -8,6 +8,9 @@ export const crc32 = bytes => { let c = 0xFFFFFFFF; for(let i = 0; i < bytes.len
 
 export const NOT_PACKAGE = 'That file is not a ChartShark share package.', TOO_MANY = 'That package has too many files in it.';
 
+/* What the zip says its entries named like `re` unpack to, together. It can lie: a first, cheap refusal only, readCapped is the guard. */
+export const declaredSize = (zip, re) => Object.values(zip.files).reduce((n, e) => n + (!e.dir && re.test(e.name) && Number(e._data && e._data.uncompressedSize) || 0), 0);
+
 /* Why the zip's list of files (its "central directory") cannot be opened safely, as a plain sentence, or null when it is fine.
    JSZip builds heap for every record just to open a zip and has no limit of its own: a small file with a million records costs
    about a gigabyte. So the end-of-directory record must be the last thing in the file (padding after it is never in a real package;
