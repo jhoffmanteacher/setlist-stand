@@ -292,7 +292,9 @@ async function loopRubbish(ctx){
     google.account = ME;
     await fresh();
     google.latency = 4000;
+    const asked = () => google.requests.filter(r => r.method === 'GET' && r.path.endsWith('/about')).length, was = asked();
     await syncToBox(A, 'Syncing');
+    await waitFor(async () => asked() > was, 'the account was not asked for');      // the box opens just before the question goes out: count only once it has
     const t0 = Date.now(), n = google.requests.length;
     await press(A, 'Stop');
     const done = await waitFor(async () => { const b = await topBox(A); return b && REPORT_TITLES.test(b.title) && b; }, 'Stop did not end the wait');
