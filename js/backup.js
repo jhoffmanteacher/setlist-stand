@@ -1,7 +1,8 @@
-import {toast, saveBlob, hooks, busy} from './util.js';
+import {esc, toast, saveBlob, hooks, busy, modal, pdfPageCount, MAX_PAGES} from './util.js';
 import {explainError} from './errors.js';
 import {gigOf} from './gigdate.js';
-import {get, all, load, state, upgradeSong, upgradeSet, upgradeInk, cleanMark, oldId, ensureHashes, putAll, sha256, ID_RE} from './store.js';
+import {get, all, inkEntries, load, state, upgradeSong, upgradeSet, upgradeColl, upgradeInk, liveStrokes, cleanMark, oldId, ensureHashes, putAll, sha256, ID_RE} from './store.js';
+import {timeOf} from './recdate.js';
 import {crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY, mb} from './zipread.js';
 import {planRestore, buildKeeps, ifUpdatedOf} from './restoreplan.js';
 import {askRestore, restoredText, showRestored} from './restoreask.js';
@@ -19,33 +20,96 @@ export function backupName(t){
   const d = new Date(t), two = n => String(n).padStart(2, '0');
   return `ChartShark-backup-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.zip`;
 }
-/* A backup must always restore. Restore is strict (every live song has its PDF, and the PDF matches the recorded hash), so
-   each song's hash is computed here from the PDF actually stored, and a live song with no stored PDF is left out (and counted
-   in `skipped`) rather than written as a record without a file. Resolves to {blob, skipped}. */
+/* A backup must always restore. Restore is strict (every live song has its PDF, the PDF matches the recorded hash, and every
+   record passes the checks below), so the file is made to pass: each song's hash is computed from the PDF actually stored, a
+   live song with no stored PDF is left out (counted in `skipped`), a page count restore would refuse is written as the one the
+   PDF has, or more when there are marks further on (the record here is not changed), and anything else it would refuse is left
+   out and named in `left`, never silently. The whole is then checked as restore checks it: nothing is saved that would not restore.
+   Resolves to {blob, skipped, left:[names]}. */
 export async function makeBackup(job){
-  const zip = new JSZip(), ink = {}, out = [];
-  let skipped = 0, k = 0;
-  const songs = await all('songs'), sets = await all('sets'), colls = await all('colls'), total = songs.filter(s => !s.deleted).length;
+  const zip = new JSZip(), ink = {}, out = [], sets = [], colls = [], left = [];
+  let skipped = 0, k = 0, inkPages = 0;
+  const stored = async (st, max) => trimmed((await all(st)).filter(isObj), max);
+  const songs = await stored('songs', LIMITS.songs), total = songs.filter(s => !s.deleted).length;
+  const pages = new Map(await inkEntries());             // every page of marks in ONE read: page by page took a minute for long charts
+  const ids = new Map([[out, new Set()], [sets, new Set()], [colls, new Set()]]);
+  const inked = new Map();                               // song id -> [page number, key] of its stored pages of marks
+  for(const key of pages.keys()){ const [id, p] = String(key).split(':'); if(!inked.has(id)) inked.set(id, []); inked.get(id).push([Number(p), key]); }
+  /* puts record `r` in `list` when a restore will take it; else names it */
+  const take = (r, list, problem, what, max) => {
+    if(r.deleted && r.updated != null) r = {...r, updated:timeOf(r.updated)};          // as restore puts a marker's time right
+    if(problem(r) || sizeProblem(r, what) || ids.get(list).has(r.id) || list.length >= max){ left.push(named(r, what)); return false; }
+    ids.get(list).add(r.id); list.push(r);
+    return true;
+  };
   for(const s of songs){
     if(job && job.stopped) return null;                    // Stop: nothing is made
-    if(s.deleted){ out.push(s); continue; }
+    if(s.deleted){ take(s, out, songProblem, 'deleted song', LIMITS.songs); continue; }
     if(job) job.say(`Packing song ${++k} of ${total}…`);
+    if(!okId(s.id)){ left.push(named(s, 'song')); continue; }
     const f = await get('files', s.id);
     if(!f){ skipped++; continue; }
     const buf = await f.arrayBuffer();
-    zip.file('files/' + s.id + '.pdf', buf);
-    out.push({...s, hash:await sha256(buf)});
-    for(let p = 1; p <= s.pages; p++){
-      const key = s.id + ':' + p, {record} = upgradeInk(await get('ink', key));
-      if(record.strokes.length) ink[key] = record;
+    /* the pages that have marks on them now (only erase markers do not count) */
+    const marked = (inked.get(s.id) || []).filter(([, key]) => liveStrokes(upgradeInk(pages.get(key)).record.strokes).length).map(([p]) => p);
+    let n = s.pages;
+    /* A missing or impossible page count: ask the PDF, and never say fewer pages than have marks, or those marks would be left out */
+    if(!okPage(n)){
+      try{ n = await pdfPageCount(buf); }catch(e){ n = Math.round(timeOf(s.pages)); }      // it cannot be opened: the song and its marks still go in
+      n = Math.min(MAX_PAGES, marked.reduce((m, p) => p <= MAX_PAGES ? Math.max(m, p) : m, Math.max(1, n || 1)));
+    }else if(marked.some(p => p > n && p <= MAX_PAGES)){
+      /* marks past the count: it goes up as far as the PDF really has pages (as far as the marks when it cannot be opened) */
+      let real = MAX_PAGES;
+      try{ real = await pdfPageCount(buf); }catch(e){}
+      n = marked.reduce((m, p) => p <= Math.min(real, MAX_PAGES) ? Math.max(m, p) : m, n);
     }
+    if(!take({...s, pages:n, hash:await sha256(buf)}, out, songProblem, 'song', LIMITS.songs)) continue;
+    zip.file('files/' + s.id + '.pdf', buf);
+    for(let p = 1; p <= n; p++){
+      const key = s.id + ':' + p; if(!pages.has(key)) continue;
+      const {record} = upgradeInk(pages.get(key));
+      if(!record.strokes.length) continue;
+      if(inkProblem(key, record) || inkPages >= LIMITS.ink) left.push(`the marks on page ${p} of ${named(s, 'song')}`);
+      else { ink[key] = record; inkPages++; }
+    }
+    if(marked.some(p => p > n)) left.push(`the marks past page ${n} of ${named(s, 'song')}`);
   }
+  for(const st of await stored('sets', LIMITS.sets)) take(st, sets, setProblem, 'setlist', LIMITS.sets);
+  for(const c of await stored('colls', LIMITS.colls)) take(c, colls, collProblem, 'collection', LIMITS.colls);
   if(job && job.stopped) return null;
-  zip.file('library.json', JSON.stringify({app:'setlist-stand', version:BACKUP_VERSION, saved:new Date().toISOString(), songs:out, sets, colls, ink}));
+  const data = {app:'setlist-stand', version:BACKUP_VERSION, saved:new Date().toISOString(), songs:out, sets, colls, ink};
+  const refused = validateBackup(data);
+  if(refused) throw Object.assign(new Error(refused), {plain:`The backup could not be made, because it could not have been restored (${refused}). Nothing was saved.`});
+  zip.file('library.json', JSON.stringify(data));
   if(job) job.say('Making the backup file…');
   const blob = await zip.generateAsync({type:'blob'}, job ? m => job.say(`Making the backup file… ${Math.round(m.percent)}%`) : undefined);
   if(job && job.stopped) return null;                     // pressed during the last step, which cannot be interrupted: the file is thrown away
-  return {blob, skipped};
+  return {blob, skipped, left};
+}
+/* Restore refuses more records of a kind than LIMITS says. A deletion marker is only a note that something is gone, so the
+   oldest of those are left out first; a live record over the count is named like any other that cannot go in. */
+function trimmed(list, max){
+  if(list.length <= max) return list;
+  const markers = list.filter(r => r.deleted).sort((a, b) => timeOf(b.updated) - timeOf(a.updated));
+  const drop = new Set(markers.slice(Math.max(0, max - (list.length - markers.length))));
+  return list.filter(r => !drop.has(r));
+}
+/* How a record left out of a backup is named: a song by its title in quotes, another kind with what it is. */
+function named(r, what){
+  const t = [r.title, r.song, r.name].find(v => typeof v === 'string' && v);
+  if(!t) return `a ${what} with no name`;
+  return (what === 'song' ? '' : `the ${what} `) + `"${t.length > 60 ? t.slice(0, 60) + '…' : t}"`;
+}
+/* What could not go into a backup is said in a box that stays until OK. */
+function showLeft(left){
+  const one = left.length === 1, songs = left.every(n => n.startsWith('"'));
+  const count = one ? `1 ${songs ? 'song' : 'thing'}` : `${left.length} ${songs ? 'songs' : 'things'}`;
+  const m = modal(`<h2>Not everything is in this backup</h2><p>Backup saved, but ${count} could not be put in it:</p>
+    <ul class="duplist">${left.slice(0, 12).map(n => `<li>${esc(n)}</li>`).join('')}${left.length > 12 ? `<li>and ${left.length - 12} more</li>` : ''}</ul>
+    <p>${one ? 'It is' : 'They are'} still on this tablet. For a song or its marks: add its PDF again with Add PDFs, check the new copy, then back up again.</p>
+    <div class="btns"><button class="pri" data-x>OK</button></div>`);
+  m.classList.add('backupleft');
+  m.querySelector('[data-x]').onclick = () => m.remove();
 }
 
 /* Back up: a box says what it is doing ("Packing song 12 of 74…", then the percentage of the file) and has Stop, which
@@ -61,10 +125,11 @@ export async function backupNow(b){
     job.close();
     if(!made) toast('Backup stopped. Nothing was saved.');
     else if(saveBlob(made.blob, backupName(Date.now()))){
-      const {skipped} = made;
+      const {skipped, left} = made;
       saved = true;
       toast(skipped ? `Backup saved. ${skipped == 1 ? '1 song had' : skipped + ' songs had'} no PDF and ${skipped == 1 ? 'was' : 'were'} left out.` : 'Backup saved');
       try{ localStorage.setItem(LAST_BACKUP, String(Date.now())); }catch(e){}
+      if(left.length) showLeft(left);
     }
   }
   catch(err){ job.close(); toast(explainError(err, 'Backup failed. Nothing was lost.')); }
@@ -124,16 +189,22 @@ export async function restoreFrom(f, render, {drive = false} = {}){
     return stop(/crc|corrupt/i.test(String(err && err.message)) ? 'That backup is damaged. Nothing was changed.' : 'That file is not a ChartShark backup');
   }
   if(wasStopped()) return;
-  if(Number(data.version) > BACKUP_VERSION) return stop('That backup was made by a newer version of ChartShark. Update the app, then try again. Nothing was changed.');
-  const bad = validateBackup(data);
-  if(bad) return stop(`That backup has something the app can't read (${bad}). Nothing was changed.`);
-  const droppedMarks = cleanInk(data);                 // marks that cannot be drawn are left out (counted), the rest of the backup restores as it is
-  let n = 0, sets = 0, k = 0, badGig = 0, plan, keep;
-  const total = data.songs.filter(s => !s.deleted).length, room0 = room, incoming = new Map();     // incoming: song id -> {blob, hash}
+  /* From here on everything stays inside a try: whatever a file holds, the box closes with a message. */
+  let n = 0, sets = 0, k = 0, badGig = 0, droppedMarks = 0, total = 0, plan, keep;
+  const room0 = room, incoming = new Map();     // incoming: song id -> {blob, hash}
   /* each backup record's own `updated`, read before the upgrade fills a missing one with "now" (missing: 0): the plan compares with it */
   const raw = {songs:new Map(), sets:new Map(), colls:new Map()};
-  for(const [store, list] of [['songs', data.songs], ['sets', data.sets], ['colls', data.colls || []]]) for(const r of list) raw[store].set(r.id, Number(r.updated) || 0);
   try{
+    const v = data.version;
+    if(v !== undefined && typeof v !== 'number' && !(typeof v === 'string' && v.trim() && Number.isFinite(Number(v)))) return stop('That file is not a ChartShark backup');
+    if(Number(v) > BACKUP_VERSION) return stop('That backup was made by a newer version of ChartShark. Update the app, then try again. Nothing was changed.');
+    /* a deletion marker's time that is not one becomes 0 (it then deletes nothing newer), before the check that refuses it from Drive */
+    for(const s of data.songs) if(isObj(s) && s.deleted && s.updated != null) s.updated = timeOf(s.updated);
+    const bad = validateBackup(data);
+    if(bad) return stop(`That backup has something the app can't read (${bad}). Nothing was changed.`);
+    droppedMarks = cleanInk(data);                 // marks that cannot be drawn are left out (counted), the rest of the backup restores as it is
+    total = data.songs.filter(s => !s.deleted).length;
+    for(const [store, list] of [['songs', data.songs], ['sets', data.sets], ['colls', data.colls || []]]) for(const r of list) raw[store].set(r.id, timeOf(r.updated));
     for(const s of data.songs){
       if(wasStopped()) return;
       if(s.deleted) continue;
@@ -158,6 +229,7 @@ export async function restoreFrom(f, render, {drive = false} = {}){
       if(st.gig != null && !gigOf(st)){ delete st.gig; badGig++; }
       upgradeSet(st);
     }
+    for(const c of data.colls || []) if(!c.deleted) upgradeColl(c);
     if(wasStopped()) return;
     job.say('Comparing with this tablet…');
     plan = await planRestore(data, incoming, {raw});
@@ -172,7 +244,8 @@ export async function restoreFrom(f, render, {drive = false} = {}){
   for(;;){
     if(!plan.empty){
       job.close();
-      answer = await askRestore(plan, data.saved, drive);
+      try{ answer = await askRestore(plan, data.saved, drive); }
+      catch(err){ toast(explainError(err, 'Could not restore that backup. Nothing was changed.')); return; }
       if(!answer){ toast('Restore cancelled. Nothing was changed.'); return; }
       job = busy('Restoring a backup', 'Getting ready…');
     }
@@ -196,16 +269,16 @@ export async function restoreFrom(f, render, {drive = false} = {}){
        exactly that; anything else (an object, NaN) cannot be compared once read again, so it is written over unguarded, as before. */
     const check = ifUpdatedOf;
     const guard = (store, id) => { const r = here[store].get(id); return r ? check(r.updated) : {ifUpdated:null}; };
-    const newerHere = (store, m) => { const r = here[store].get(m.id); return !!r && !r.deleted && (Number(r.updated) || 0) > (Number(m.updated) || 0); };
+    const newerHere = (store, m) => { const r = here[store].get(m.id); return !!r && !r.deleted && timeOf(r.updated) > timeOf(m.updated); };
     /* the pages of a live song here that the restore writes over or deletes: one guarded delete per page (a stroke drawn meanwhile,
        even on a blank page, makes the write stale), then {deleteInkFor} for any stray page */
     const inkGuards = id => {
       const t = here.songs.get(id), out = [];
       if(!t || t.deleted) return out;
-      for(let p = 1; p <= (Number(t.pages) || 0); p++){
-        const key = id + ':' + p, raw = plan.inkHere.get(key);
-        out.push({store:'ink', key, delete:true, ...(raw == null ? {ifUpdated:null} : check(raw.updated))});
-      }
+      const n = Math.min(timeOf(t.pages), MAX_PAGES);
+      const guarded = p => { const key = id + ':' + p, raw = plan.inkHere.get(key); out.push({store:'ink', key, delete:true, ...(raw == null ? {ifUpdated:null} : check(raw.updated))}); };
+      for(let p = 1; p <= n; p++) guarded(p);
+      for(const p of plan.inked.get(id) || []) if(p > n && p <= MAX_PAGES) guarded(p);      // stored pages past the record's count
       return out;
     };
     for(const s of data.songs){
@@ -251,18 +324,24 @@ export async function restoreFrom(f, render, {drive = false} = {}){
   job.close();
 }
 
-const marker = r => ({id:r.id, deleted:true, updated:Number(r.updated) || 0});
+const marker = r => ({id:r.id, deleted:true, updated:timeOf(r.updated)});
 
 /* ---------- what a backup may hold ----------
    Checked before anything is written. Returns null when the backup is fine, else a short reason (shown to the user).
    Ids end up in the page's HTML and in storage keys, so they are held to a plain set of characters. */
 export {ID_RE};                  // defined in js/store.js (cleanColls needs it too)
-export const LIMITS = {songs:100000, sets:100000, colls:10000, collRefs:1000, items:20000, text:2000, pages:5000, strokes:50000, points:200000};
+/* songs, sets, colls and ink (pages of marks) are no more than a sync takes (CAP in js/sync.js), so a restored library can always
+   sync; `record` is the longest one song, setlist or collection may be, written as text. */
+export const LIMITS = {songs:20000, sets:5000, colls:2000, ink:100000, record:1e6, collRefs:1000, items:20000, text:2000, pages:MAX_PAGES, strokes:50000, points:200000};
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 export const okId = id => typeof id === 'string' && ID_RE.test(id);
 export const okText = v => v === undefined || v === null || (typeof v === 'string' && v.length <= LIMITS.text);
 export const okPage = p => Number.isInteger(p) && p >= 1 && p <= LIMITS.pages;
-const cut = v => JSON.stringify(String(v)).slice(0, 40);
+const cut = v => { try{ return JSON.stringify(String(v)).slice(0, 40); }catch(e){ return 'of an odd kind'; } };     // some values cannot even be turned into words
+function sizeProblem(r, what){
+  try{ return JSON.stringify(r).length > LIMITS.record ? `a ${what} of more than ${LIMITS.record} characters` : null; }
+  catch(e){ return `a ${what} nested too deep`; }
+}
 /* A song's or setlist's `colls`: absent is fine (older backups); otherwise a list of plain ids. An id of a collection that is not in
    the backup is allowed (it is ignored when a list is drawn). Returns a reason, or null. */
 function badColls(r, who){
@@ -280,7 +359,7 @@ export function songProblem(s){
   if(!okId(s.id)) return 'a song id ' + cut(s.id);
   if(s.deleted){
     if(s.deleted !== true) return 'a deleted song marked ' + cut(s.deleted);
-    if(s.updated != null && !Number.isFinite(Number(s.updated))) return 'a deleted song with time ' + cut(s.updated);
+    if(s.updated != null && !((typeof s.updated === 'number' || typeof s.updated === 'string') && Number.isFinite(Number(s.updated)))) return 'a deleted song with time ' + cut(s.updated);
     return null;
   }
   if(!okPage(s.pages)) return `song ${s.id} has ${cut(s.pages)} pages`;
@@ -332,6 +411,7 @@ export function validateBackup(data){
   if(data.songs.length > LIMITS.songs) return `more than ${LIMITS.songs} songs`;
   if(data.sets.length > LIMITS.sets) return `more than ${LIMITS.sets} setlists`;
   if(data.ink != null && !isObj(data.ink)) return 'the annotations are not a list of pages';
+  if(data.ink && Object.keys(data.ink).length > LIMITS.ink) return `more than ${LIMITS.ink} pages of marks`;
   if(data.colls != null){                                  // a version 1 or 2 backup has none
     if(!Array.isArray(data.colls)) return 'the collections are not a list';
     if(data.colls.length > LIMITS.colls) return `more than ${LIMITS.colls} collections`;
@@ -340,8 +420,8 @@ export function validateBackup(data){
     const seen = new Set();
     for(const r of list){ if(isObj(r) && okId(r.id)){ if(seen.has(r.id)) return `the ${what} id ${r.id} twice`; seen.add(r.id); } }
   }
-  for(const [list, problem] of [[data.songs, songProblem], [data.sets, setProblem], [data.colls || [], collProblem]])
-    for(const r of list){ const bad = problem(r); if(bad) return bad; }
+  for(const [list, problem, what] of [[data.songs, songProblem, 'song'], [data.sets, setProblem, 'setlist'], [data.colls || [], collProblem, 'collection']])
+    for(const r of list){ const bad = problem(r) || sizeProblem(r, what); if(bad) return bad; }
   for(const [k, v] of Object.entries(data.ink || {})){ const bad = inkProblem(k, v); if(bad) return bad; }
   return null;
 }

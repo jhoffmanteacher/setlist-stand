@@ -19,6 +19,7 @@ import {isChord, isChordLine, cleanText} from './chordtext.js';
    with anything after it but a number ("am", "em", "bb") stays as it is. Only a name that passes isChord is given. */
 export function repairChord(token){
   const tok = String(token ?? '');
+  if(tok.length > 40) return null;                               // never a chord (js/chordtext.js), and the marks below are slow on a long one
   if(isChord(tok)) return tok;                                   // already a chord: never changed
   const t = tok.replace(/^[=~'"`.,:;_\-|!]+/, '').replace(/[=~'"`,:;_|!]+$/, '');
   const m = /^([A-Ga-g])(.*)$/.exec(t);
@@ -47,6 +48,7 @@ export function repairChordLine(line){
     if(isChordLine(t)) strict++;
     else if(isChordLine(i === 0 ? t + ' G' : 'G ' + t)) { /* a bar line, a repeat mark, or a label like "Intro:" first */ }
     else{
+      if(t.length > 40) return null;                             // never a chord
       const p = split(t), name = p.core && repairChord(p.core);
       if(!name) return null;
       fixed++;
@@ -57,7 +59,7 @@ export function repairChordLine(line){
     out += put;
   }
   if(!(strict > 0 || (fixed > 0 && shortOnly))) return null;
-  out = out.replace(/\s+$/, '');
+  out = out.trimEnd();
   return isChordLine(out) ? {line:out, fixed} : null;
 }
 

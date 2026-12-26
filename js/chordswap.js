@@ -11,7 +11,7 @@ import {isChord} from './chordtext.js';
 /* "(G)" or "G," on a chord line: the brackets and marks are kept round the new name. */
 const WRAP = /^([([{|]*)(.*?)([)\]},.|]*)$/;
 const parts = t => { const m = t.match(WRAP); return [m[1], m[2], m[3]]; };
-const chordCore = t => { const c = parts(t)[1]; return c && isChord(c) ? c : ''; };
+const chordCore = t => { if(t.length > 40) return ''; const c = parts(t)[1]; return c && isChord(c) ? c : ''; };   // longer is never a chord
 
 export function chordsIn(rows){
   const seen = new Set();
@@ -20,6 +20,7 @@ export function chordsIn(rows){
 }
 
 export function simplifyChord(name){
+  if(String(name).length > 40) return null;
   const m = String(name).replace(/\*+$/, '').match(/^([A-G][#b♯♭]?)(.*?)(?:\/[A-G][#b♯♭]?)?$/);
   if(!m || !isChord(name)) return null;
   const rest = m[2];
@@ -34,7 +35,7 @@ export function simplifyChord(name){
 function swapLine(line, map){
   let out = '';
   for(const m of line.matchAll(/\S+/g)){
-    const [pre, core, post] = parts(m[0]);
+    const [pre, core, post] = m[0].length > 40 ? ['', '', ''] : parts(m[0]);
     const t = core && isChord(core) && Object.hasOwn(map, core) ? pre + map[core] + post : m[0];
     if(out.length < m.index) out = out.padEnd(m.index);
     else if(out.length) out += ' ';

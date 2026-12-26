@@ -10,6 +10,7 @@ import {readBookmarks, draftRows, sortRows, newRow, endOf, clampPage} from './so
 import {makeSongPdf, usesLayerRules, budgetFor} from './songpdf.js';
 import {clearUndo} from './undo.js';
 import {packageInPdf} from './sharepdf.js';
+import {drawn} from './drawguard.js';
 
 const THUMB_PX = 320, THUMB_Q = .72;      // page pictures: width in pixels, JPEG quality (about 20 KB each)
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
@@ -186,7 +187,7 @@ async function thumb(mine, pn){
     const cv = mine.cv || (mine.cv = document.createElement('canvas'));
     cv.width = Math.max(1, Math.round(vp.width)); cv.height = Math.max(1, Math.round(vp.height));
     const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
-    await page.render({canvasContext:c, viewport:vp}).promise;
+    await drawn(page, page.render({canvasContext:c, viewport:vp}));
     const jpg = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('no picture')), 'image/jpeg', THUMB_Q));
     if(mine !== S) return;
     const url = URL.createObjectURL(jpg); mine.urls.push(url);

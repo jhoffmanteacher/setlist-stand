@@ -40,10 +40,19 @@ function setNumber(text){
 /* A page number ("Page 2", "Page 2 of 3", "2 of 3", "- 2 -", "2/3", or the page's own number alone): never a song. Any other bare number is kept ("1999" is a song). */
 const PAGE_NO = /^(?:page\s*\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?|\d{1,3}\s*(?:of|\/)\s*\d{1,3}|[-–—]\s*\d{1,3}\s*[-–—])$/i;
 /* A line that is only a tempo note ("(120)", "[6/8 160]"), set apart from its song name: never a song. */
-const NOTE_ONLY = /^[([][^()[\]]*\d[^()[\]]*[)\]]$/;
+const BRACKETED = /^[([][^()[\]]*[)\]]$/;
+const noteOnly = t => BRACKETED.test(t) && /\d/.test(t);
 /* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. "Song (Part 2)" stays whole. */
 const WHICH = /\b(?:parts?|pts?|take|vol|volume|no\.?\s*\d+|number\s*\d+|act|movement|mvt|version|ver|v\d+|mix|chapter|(?:19|20)\d\d)\b|^\s*\d\s*$/i;
-export const stripNote = s => s.replace(/\s*[([]([^()[\]]*\d[^()[\]]*)[)\]]\s*$/, (all, note) => WHICH.test(note) ? all : '').trim() || s;
+/* By hand, not one pattern: the pattern takes seconds on a long line. */
+export const stripNote = s => {
+  const u = s.trimEnd();
+  let i = u.length - 2;
+  while(i >= 0 && !'()[]'.includes(u[i])) i--;                   // the bracket that opens the note at the end
+  const note = u.slice(i + 1, -1);
+  const cut = i >= 0 && '(['.includes(u[i]) && ')]'.includes(u[u.length - 1]) && /\d/.test(note) && !WHICH.test(note);
+  return (cut ? u.slice(0, i) : s).trim() || s;
+};
 
 /* The pieces of one page ({str, x, y, w, size}: x and y of the baseline's start, y DOWN the page) as lines ({text, x, y, w, size}),
    top to bottom, left to right. Pieces on the same baseline join when the gap between them is under one font size, with a space
@@ -110,7 +119,7 @@ export function layout(pages){
       body = secs;
     }
     for(const s of body){
-      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=') && !NOTE_ONLY.test(t)).map(stripNote);
+      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=') && !noteOnly(t)).map(stripNote);
       if(!s.h && !names.length) continue;
       if(s.h && sections++) out.push('Set break');
       out.push(...names);

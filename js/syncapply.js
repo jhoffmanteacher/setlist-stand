@@ -6,7 +6,7 @@
    it is on Drive, PDF and record; a file that holds no chart goes to the Drive bin instead. A song that comes down brings its
    pages of marks in the same write (js/syncmarks.js reads and merges them). Everything a run shares (the report, the listings, the
    counters, what was written and sent) is in the run's `ctx` (see js/sync.js). */
-import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending} from './store.js';
+import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending, pageSpan} from './store.js';
 import {unique} from './shareimport.js';
 import {KINDS} from './syncmerge.js';
 import {downloadBlob, putFile, patchFile, trashFile, fileProps, recordFileName, pdfFileName, recordProps, pdfProps, TooBig} from './driveops.js';
@@ -111,7 +111,7 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   const was = raw => raw == null ? null : typeof raw.updated === 'number' ? raw.updated : raw.updated == null ? null : undefined;
   const ink = (key, value, w) => ops.push({store:'ink', key, value, ...(w === undefined ? {} : {ifUpdated:w})});
   const pages = [];
-  for(let p = 1; p <= here.pages; p++){
+  for(let p = 1, end = await pageSpan(here); p <= end; p++){
     const key = here.id + ':' + p, raw = await get('ink', key), rec0 = upgradeInk(raw).record, cur = rec0.strokes;
     const drive = ((incoming.get(p) || {}).remote || {strokes:[]}).strokes;
     pages.push({p, key, rec0, cur, marks:cur.filter(x => !x.deleted), was:was(raw), drive, ids:new Set([...cur, ...drive].map(x => x.id))});

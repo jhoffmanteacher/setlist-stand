@@ -323,7 +323,7 @@ export const CASES = [
   {kind: 'song', name: 'a short hash', rec: song({hash: 'abc'}), want: 'song s1 has hash "abc"'},
   {kind: 'song', name: 'a hash that is a number', rec: song({hash: 12}), want: 'song s1 has hash "12"'},
   {kind: 'song', name: 'a marker without deleted:true', rec: {id: 's1', deleted: 'yes', updated: 5}, want: 'a deleted song marked "yes"'},
-  {kind: 'song', name: 'a marker with a bad time', rec: {id: 's1', deleted: true, updated: 'soon'}, want: 'a deleted song with time "soon"'},
+  {kind: 'song', name: 'a marker with a bad time', rec: {id: 's1', deleted: true, updated: 'soon'}, want: 'a deleted song with time "soon"', repaired: true},      // Restore puts such a time right first (recdates a)
   {kind: 'song', name: 'a marker with a bad id', rec: {id: 'a/b', deleted: true, updated: 5}, want: 'a song id "a/b"'},
   {kind: 'song', name: 'a marker missing `deleted` (only id and time)', rec: {id: 's1', updated: 5}, want: 'song s1 has "undefined" pages'},
   {kind: 'set', name: 'a full setlist with unknown fields', rec: set({future: true, notes: {a: 1}})},
@@ -383,7 +383,7 @@ async function loopValidators(ctx){
     await page.waitForSelector('#libList [data-open]', {timeout: 15000});
     const before = await snapshot(page);
     let n = 0;
-    for(const c of CASES.filter(x => x.want)){
+    for(const c of CASES.filter(x => x.want && !x.repaired)){
       const z = new JSZip();
       z.file('library.json', JSON.stringify(wrap(c)));
       const f = path.join(TMP, `syncdata-${++n}.zip`);

@@ -33,7 +33,7 @@ const isChordish = t => isChordLine(t) || repairChordLine(t) !== null;
 
 /* ---------- what is a line of words ---------- */
 const SEC_WORDS = 'intro|verse|pre-?chorus|chorus|post-?chorus|bridge|outro|interlude|guitar solo|solo|refrain|instrumental|coda|tag|hook|ending|riff|breakdown|break';
-const SEC_ALONE = new RegExp(`^\\s*(?:${SEC_WORDS})(?:\\s*\\d+)?\\s*:?\\s*(?:\\(.{0,20}\\))?\\s*$`, 'i');
+const SEC_ALONE = new RegExp(`^(?:${SEC_WORDS})(?:\\s*\\d+)?(?:\\s*:)?(?:\\s*\\(.{0,20}\\))?$`, 'i');   // tried on a trimmed line
 const SEC_CHORDS = new RegExp(`^\\s*(?:${SEC_WORDS})(?:\\s*\\d+)?\\s*:\\s*(.+)$`, 'i');
 const KEY_PIECE = /^Key:\s*([A-G](?:#|b|♯|♭)?m?)(?:\s*[·•]\s*Capo\s*(\d{1,2}))?$/;
 const CAPO_PIECE = /^Capo\s*(\d{1,2})$/;
@@ -42,13 +42,13 @@ function isTabLine(s){
   const t = s.trim();
   if(t.length < 6) return false;
   const dashes = (t.match(/-/g) || []).length;
-  return dashes >= 4 && dashes / t.length > 0.3 && /^[A-Ga-g]?[#b]?\s*[|:]?[-0-9|hpbrsxX/\\~()^.*\s=<>]+$/.test(t);
+  return dashes >= 4 && dashes / t.length > 0.3 && /^[A-Ga-g]?[#b]?(?:\s*:)?[-0-9|hpbrsxX/\\~()^.*\s=<>]+$/.test(t);
 }
 /* Words that a chord line may sit over: not chords, a section name, a tab, a capo note or junk. */
 function isLyricish(line){
   if(!line || !line.trim()) return false;
   if(isChordish(line) || isTabLine(line) || CAPO.test(line) || isJunkLine(line)) return false;
-  if(/^\s*\[[^\]]{1,40}\]/.test(line) || SEC_ALONE.test(line)) return false;
+  if(/^\s*\[[^\]]{1,40}\]/.test(line) || SEC_ALONE.test(line.trim())) return false;
   const m = SEC_CHORDS.exec(line);
   return !(m && isChordish(m[1]));
 }
@@ -68,6 +68,11 @@ function groupLines(items){
   return lines;
 }
 
+/* How far a gap, a margin or a chord's place may push text: a width or a position in the PDF is never a count to loop on as it is
+   (words billions of points apart would fill the memory). Past LINE_MAX columns a line's gaps are one space. */
+const GAP_MAX = 400, LINE_MAX = 2000;
+const cols = (n, len = 0) => Math.min(len < LINE_MAX ? GAP_MAX : 1, Math.max(0, Math.round(n) || 0));
+
 /* One line as text with one x position per character (xs), so a chord's column can be matched to a letter of the words under it. */
 function buildLine(L, cw){
   let text = '', end = null;
@@ -76,6 +81,7 @@ function buildLine(L, cw){
     if(/^\s+$/.test(it.s)){                                      // pdf.js often folds a run of spaces into one wide space piece
       let ns = Math.max(1, Math.round((it.w > 0 ? it.w : cw) / cw));
       if(end !== null && it.x - end > cw * 0.35) ns += Math.round((it.x - end) / cw);
+      ns = Math.max(1, cols(ns, text.length));
       for(let q = 0; q < ns; q++){ text += ' '; xs.push(it.x + q * ((it.w > 0 ? it.w : cw) / ns)); }
       end = it.x + (it.w > 0 ? it.w : cw);
       continue;
@@ -83,7 +89,7 @@ function buildLine(L, cw){
     if(end !== null){
       const gap = it.x - end;
       if(gap > cw * 0.35){
-        const n = Math.max(1, Math.round(gap / cw));
+        const n = Math.max(1, cols(gap / cw, text.length));
         for(let k = 0; k < n; k++){ text += ' '; xs.push(end + k * (gap / n)); }
       }
     }
@@ -92,7 +98,7 @@ function buildLine(L, cw){
     for(let j = 0; j < it.s.length; j++){ text += it.s[j]; xs.push(it.x + j * per); }
     end = it.x + (it.w > 0 ? it.w : it.s.length * per);
   }
-  L.text = text.replace(/\s+$/, '');
+  L.text = text.trimEnd();
   L.xs = xs.slice(0, L.text.length);
   L.x0 = L.items[0].x;
 }
@@ -123,7 +129,7 @@ function pageLines(items, first, head){
   const minX = body.length ? Math.min(...body) : 0;
   const pitch = median(lines.slice(1).map((L, i) => lines[i].y - L.y).filter(d => d > 0)) || 12;
   lines.forEach((L, i) => {
-    L.pad = Math.max(0, Math.round((L.x0 - minX) / cw));
+    L.pad = cols((L.x0 - minX) / cw);
     L.cw = cw; L.minX = minX;
     L.blankBefore = i > 0 && (lines[i - 1].y - L.y) > pitch * 1.6;
   });
@@ -150,12 +156,15 @@ function serialize(all){
       let lxs = [];                                              // the x of every column of the words line
       for(let a = 0; a < N.pad; a++) lxs.push(N.minX + a * N.cw);
       lxs = lxs.concat(N.xs.slice(lead0));
+      const reach = [];                                          // the furthest right up to each column: halved below, not searched through
+      for(const v of lxs) reach.push(reach.length && reach[reach.length - 1] >= v ? reach[reach.length - 1] : v);
       const lastX = lxs.length ? lxs[lxs.length - 1] : N.minX;
       let s = '';
       for(const m of L.text.matchAll(/\S+/g)){
         const x = L.xs[m.index];
-        let col = lxs.findIndex(v => v >= x - N.cw * 0.45);      // the first letter at or just left of the chord's start
-        if(col < 0) col = lyr.length + Math.max(0, Math.round((x - lastX - N.cw) / N.cw));
+        let col = 0, hi = reach.length;                          // the first letter at or just left of the chord's start
+        while(col < hi){ const mid = (col + hi) >> 1; if(reach[mid] >= x - N.cw * 0.45) hi = mid; else col = mid + 1; }
+        if(col === reach.length) col = lyr.length + cols((x - lastX - N.cw) / N.cw, s.length);
         if(s.length && col < s.length + 1) col = s.length + 1;   // never touching the chord before it
         s = s.padEnd(col) + m[0];
       }
@@ -165,7 +174,18 @@ function serialize(all){
     }
     out.push(' '.repeat(L.pad) + L.text.replace(/^\s+/, ''));
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n';   // not trim(): a first line may start with spaces
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').trimEnd() + '\n';   // not trim(): a first line may start with spaces
+}
+
+/* The text without the "(...)" it ends with, closed or cut short (by hand: the patterns take seconds on a long line). */
+function noTail(t){
+  const u = t.trimEnd();
+  if(u.endsWith(')')){
+    const open = u.indexOf('(', u.lastIndexOf(')', u.length - 2) + 1);
+    if(open >= 0) t = u.slice(0, open).trimEnd();
+  }
+  const cut = t.indexOf('(', t.lastIndexOf(')') + 1);
+  return cut >= 0 ? t.slice(0, cut).trimEnd() : t;
 }
 
 /* Lines the chart's own heading prints again, when drop = [song, artist] is given. */
@@ -174,7 +194,7 @@ function dropLines(all, drop){
   const song = flat(drop[0]), artist = flat(drop[1]);
   const same = t => flat(t) && drop.some(d => flat(d) === flat(t));
   const titleOk = t => {                                         // "Song", "Song (Version)", "Song Artist", "Song by Artist"
-    const f = flat(t.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*\([^)]*$/, ''));     // "(version)", or one js/chordpdf.js cut short with "..."
+    const f = flat(noTail(t));                                   // "(version)", or one js/chordpdf.js cut short with "..."
     return !!song && [song, song + artist, song + 'by' + artist].includes(f);
   };
   /* Only page 1's heading can repeat the names: its first lines, up to the first chord line (at most 4). A chorus that sings the

@@ -28,6 +28,50 @@ function cleanPage(page, allAnnots){
   }
 }
 
+/* What Download PDF and Split leave out of a chart: whatever does something (scripts, buttons' and pages' actions, links) or
+   carries a file or a player. Every visible mark stays: notes, stamps, shapes, form fields and their looks. Things are told apart
+   by what they ARE (an action, a file, a kind of annotation), not by the key that holds them, so the names a page gives its own
+   fonts and pictures are never mistaken for them. Changes the document in memory only, once. */
+const ACTIONS = new Set(['/JavaScript', '/Launch', '/URI', '/SubmitForm', '/ImportData', '/ResetForm', '/GoToR', '/GoToE', '/Thread',
+  '/Rendition', '/Movie', '/Sound', '/RichMediaExecute', '/GoTo3DView', '/Hide', '/SetOCGState', '/Named']);
+const LEFT_OUT = new Set(['/FileAttachment', '/Movie', '/Sound', '/Screen', '/RichMedia', '/3D']);
+const stripped = new WeakSet();
+export function stripActive(doc){
+  if(stripped.has(doc)) return;
+  const {PDFDict, PDFArray, PDFName, PDFStream} = PDFLib, ctx = doc.context, key = k => PDFName.of(k);
+  const dictOf = o => { const v = ctx.lookup(o); return v instanceof PDFDict ? v : v && v.dict instanceof PDFDict ? v.dict : null; };
+  const nameOf = (d, k) => { const v = ctx.lookup(d.get(key(k))); return v instanceof PDFName ? v.toString() : ''; };
+  const isArray = (d, k) => ctx.lookup(d.get(key(k))) instanceof PDFArray;
+  /* true for a value that goes altogether, wherever it is pointed at from */
+  const goes = o => {
+    const d = dictOf(o); if(!d) return false;
+    const type = nameOf(d, 'Type');
+    if(type === '/Filespec' || type === '/EmbeddedFile' || type === '/Action' || ACTIONS.has(nameOf(d, 'S'))) return true;
+    const ef = ctx.lookup(d.get(key('EF')));          // a file's entry need not say /Type: its EF dictionary holds the stream
+    if(ef instanceof PDFDict && ['F', 'UF'].some(k => ctx.lookup(ef.get(key(k))) instanceof PDFStream)) return true;
+    if(!isArray(d, 'Rect')) return false;
+    const sub = nameOf(d, 'Subtype');
+    return LEFT_OUT.has(sub) || (sub === '/Link' && !d.get(key('AP')));      // a link with no picture of its own shows nothing
+  };
+  const clean = (o, depth) => {
+    if(depth > 200) return;
+    const inner = v => v instanceof PDFDict || v instanceof PDFArray;
+    if(o instanceof PDFArray){
+      for(let i = o.size() - 1; i >= 0; i--){ const v = o.get(i); if(goes(v)) o.remove(i); else if(inner(v)) clean(v, depth + 1); }
+      return;
+    }
+    const d = o instanceof PDFDict ? o : o && o.dict instanceof PDFDict ? o.dict : null;
+    if(!d) return;
+    const type = nameOf(d, 'Type'), annot = isArray(d, 'Rect') && !!nameOf(d, 'Subtype'), field = !!nameOf(d, 'FT') || isArray(d, 'Kids');
+    if(annot || field) for(const k of ['A', 'AA', 'PA']) d.delete(key(k));      // an annotation's or a form field's actions, whatever they are
+    if(type === '/Page') d.delete(key('AA'));
+    if(annot || type === '/Page' || type === '/XObject') d.delete(key('AF'));   // files attached to a part of the page
+    for(const [k, v] of d.entries()){ if(goes(v)) d.delete(k); else if(inner(v)) clean(v, depth + 1); }
+  };
+  for(const [, o] of ctx.enumerateIndirectObjects()) clean(o, 0);
+  stripped.add(doc);
+}
+
 /* Some books make every song as heavy as the whole book (one list of every picture for all pages, a shared appearance
    stream...): a 100 MB book cut into 100 songs would write 10 GB. Nothing is taken out of a page to fix that (a song must
    never lose part of a chart). Instead a run has a space budget: the songs it writes may add up to the larger of `floor`
@@ -57,6 +101,7 @@ function pageObjects(doc){
    The retry takes the notes off the song only: the book keeps them for the next song that shares a page. */
 export async function makeSongPdf(src, from, to, room = Infinity){
   const {PDFName} = PDFLib, idx = [], key = PDFName.of('Annots');
+  try{ stripActive(src); }catch(e){}          // a book it cannot go through is cut as before
   for(let i = from - 1; i <= to - 1; i++) idx.push(i);
   for(const allAnnots of [false, true]){
     const own = idx.map(i => src.getPage(i).node.get(key));

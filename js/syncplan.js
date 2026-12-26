@@ -4,7 +4,7 @@
    is js/syncapply.js. A song whose chart and details are newer on different sides becomes a download of the two together
    (mixSong() in js/synckeep.js), unless this run found that chart's file in Drive damaged (ctx.badChart): then the newer record wins
    whole. Everything a run shares (the report, the listings, the counters) is in the run's `ctx` (see js/sync.js). */
-import {all, get, upgradeSong, upgradeSet, upgradeInk, stamp, MAX_U} from './store.js';
+import {all, get, upgradeSong, upgradeSet, upgradeColl, upgradeInk, stamp, MAX_U} from './store.js';
 import {KINDS, canon, digest, indexOf, plan, breakTie} from './syncmerge.js';
 import {songProblem, setProblem, collProblem} from './backup.js';
 import {MAX_READ} from './syncink.js';
@@ -17,13 +17,13 @@ const PROBLEM = {coll:collProblem, song:songProblem, set:setProblem};
 const NAME = {coll:r => r.name, song:r => r.title || r.song, set:r => r.name};
 export const nameOf = (kind, rec) => String((rec && NAME[kind](rec)) || (rec && rec.id) || '').slice(0, 120);
 /* Drive's record made the way this app keeps its own: the same upgrade load() applies (a derived title, `colls` cleaned, `archived`
-   a boolean, setlist rows tidied). Nothing else is changed: a record is kept WHOLE, every field, so both tablets hold the same
+   a boolean, setlist rows tidied, bad times put right). Nothing else is changed: a record is kept WHOLE, every field, so both tablets hold the same
    record (a damaged crop is not cleaned here: cropOf() in store.js ignores a damaged rectangle). The listing's hash is of what Drive
    holds; THIS is what is compared with this tablet's record and what is written, so an upgrade that load() does later changes
    nothing (otherwise the same `updated` with other content would look like a new tie at every sync). */
 export function normalize(kind, rec){
   const r = structuredClone(rec);
-  if(kind === 'song') upgradeSong(r); else if(kind === 'set') upgradeSet(r);
+  if(kind === 'song') upgradeSong(r); else if(kind === 'set') upgradeSet(r); else upgradeColl(r);
   return r;
 }
 /* An error about ONE file (Google would not give or take it) skips that file; an error about the whole run (the sign-in, the

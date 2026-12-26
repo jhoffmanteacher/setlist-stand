@@ -174,8 +174,11 @@ async function loopDamaged(ctx){
     const ra = await syncRead(A);
     finished(ra, 'Sync A (damaged pages here)');
     const D = readMarks(g, {except: new Set([...g.files.values()].filter(f => f.appProperties.id === hs[0]).map(f => f.id))});
-    for(const p of [1, 2, 3]) assert(!D.pages.has(hs[1] + ':' + p) && ![...g.files.values()].some(f => !f.trashed && f.appProperties.k === 'ink' && f.appProperties.id === hs[1] && f.appProperties.p === String(p)), `A uploaded its damaged page ${p} of "${T(hs[1])}"`);
-    const notListed = [1, 2, 3].filter(p => !skippedPage(ra.items, T(hs[1]), p));
+    for(const p of [1, 2]) assert(!D.pages.has(hs[1] + ':' + p) && ![...g.files.values()].some(f => !f.trashed && f.appProperties.k === 'ink' && f.appProperties.id === hs[1] && f.appProperties.p === String(p)), `A uploaded its damaged page ${p} of "${T(hs[1])}"`);
+    /* page 3 only had a time past the last date: that is put right when the page is read, and the page is sent like any other */
+    const p3 = D.pages.get(hs[1] + ':3');
+    assert(p3 && JSON.stringify(p3).indexOf(String(MAX_U + 5)) < 0 && !skippedPage(ra.items, T(hs[1]), 3), `A did not send its page 3 of "${T(hs[1])}" with its time put right: ${JSON.stringify(p3)}`);
+    const notListed = [1, 2].filter(p => !skippedPage(ra.items, T(hs[1]), p));
     assert(!notListed.length, `A does not list its damaged page(s) ${notListed.join(', ')} of "${T(hs[1])}" as skipped: ${JSON.stringify(ra.items).slice(0, 700)}`);
     assert(!hostileIn(await libraryOf(B)).length, hostileIn(await libraryOf(B)).join(' | '));
     noErrors(A, B);
@@ -324,7 +327,7 @@ export const loops = [
   {name: loopName('q', 'a mark B made on the old chart never lands on the new chart A put on Drive before hearing of it; A does not count it as got; after both sync, the old marks (B\'s too) are on the archived copy on both'), run: loopOtherChart},
   {name: loopName('r', 'New version whose RECORD upload is refused (the PDF went): none of that song\'s marks reach Drive, the other tablet keeps its marks; once the record goes everything settles'), run: loopRecordRefused},
   {name: loopName('s', 'a mark erased on one tablet before the other tablet\'s New version reached it stays erased on the archived copy, on both'), run: loopErasedStays},
-  {name: loopName('t', 'a mark with no usable colour is refused from Drive with a plain reason; damaged pages here (no colour, 50001 entries, a time past the last date) are never uploaded and are listed'), run: loopDamaged},
+  {name: loopName('t', 'a mark with no usable colour is refused from Drive with a plain reason; damaged pages here (no colour, 50001 entries) are never uploaded and are listed; a page time past the last date is put right and sent'), run: loopDamaged},
   {name: loopName('u', 'Drive full with marks to send and pages and a song waiting: everything that only needs receiving comes down first, then the plain "full" sentence'), run: loopFullReceive},
   {name: loopName('v', 'a page send refused or cut off: the sync reminder stays on and the backup reminder is as it was; a finished sync that sent everything clears the sync reminder'), run: loopReminders},
   {name: loopName('w', 'a stroke saved from another tab while a sync replaces the chart is not written over and ends on the archived copy on both tablets'), run: loopOtherTab},

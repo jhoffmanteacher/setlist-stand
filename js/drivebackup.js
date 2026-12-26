@@ -50,7 +50,7 @@ async function prune(folder, keepId, signal){
 const whyNot = e => e && e.kind === 'offline' ? 'the connection was lost' : e && e.kind === 'auth' ? 'the Google sign-in ran out' : e && e.kind === 'busy' ? 'Google is busy'
   : e && e.kind === 'denied' ? 'Google did not give this app permission' : e && e.kind === 'big' ? "the browser could not read Google's upload address" : 'something went wrong';
 
-/* -> {state:'notdue'} | {state:'saved', name, mb, skipped, removed} (removed: -1 = the tidy-up failed) | {state:'stopped'} | {state:'full'}
+/* -> {state:'notdue'} | {state:'saved', name, mb, skipped, left, removed} (removed: -1 = the tidy-up failed) | {state:'stopped'} | {state:'full'}
       | {state:'toobig', mb} | {state:'failed', why}. `ctx`: the sync's shared object (layout, say, signal); `stopped`: () => the person pressed Stop. */
 export async function driveBackup(ctx, stopped){
   try{
@@ -76,7 +76,7 @@ export async function driveBackup(ctx, stopped){
     try{ if(!(lastBackup() >= began)) localStorage.setItem(LAST_BACKUP, String(began)); }catch(e){}      // lastBackup(): a stored time far in the future counts as never, and is replaced
     let removed = 0;
     try{ removed = await prune(dir, sent.id, signal); }catch(e){ removed = -1; }
-    return {state:'saved', name:copyName(began), mb:mb(made.blob.size), skipped:made.skipped, removed};
+    return {state:'saved', name:copyName(began), mb:mb(made.blob.size), skipped:made.skipped, left:made.left, removed};
   }catch(e){
     if(stopped() || (e && e.name === 'AbortError')) return {state:'stopped'};
     if(e && e.kind === 'full') return {state:'full'};

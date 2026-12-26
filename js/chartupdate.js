@@ -1,13 +1,14 @@
 /* Import chart updates (Menu -> Import): one file of cleaned-up charts (js/chartfile.js reads and checks it), each applied as
    the NEW VERSION of its song, the way the New version button does it (the records are built by newVersionOps() in js/newversion.js,
-   which both use). The person sees a list first (every update ticked, a chart that matches no song offered as a new song, unticked)
-   and can untick any. Then ONE putAll() writes the whole batch: every ticked update and every ticked new song, or nothing.
+   which both use). The person sees a list first (an update matched by the song's id ticked; one matched by name only unticked, with
+   the reason in words; a chart that matches no song offered as a new song, unticked) and can change any tick. Then ONE putAll()
+   writes the whole batch: every ticked update and every ticked new song, or nothing.
    Nothing outside the batch is touched: no setlist is written (a song keeps its id), no other song, mark, collection or PDF. */
 import {esc, toast, modal, busy, hooks} from './util.js';
 import {get, putAll, load, newSong, songById} from './store.js';
 import {explainError} from './errors.js';
 import {joinColls} from './collections.js';
-import {unique, importRunning, limits} from './shareimport.js';
+import {unique, importRunning, limits, mb} from './shareimport.js';
 import {newVersionRunning} from './library.js';
 import {newVersionOps, allIds} from './newversion.js';
 import {readChartFile, matchCharts} from './chartfile.js';
@@ -54,7 +55,7 @@ async function run(file){
 }
 
 const noteOf = r => r.kind === 'twice' ? (r.song ? 'Same song twice in this file: only the first one is used' : 'Same PDF twice in this file: only the first one is used')
-  : r.kind === 'current' ? 'Already up to date' : r.kind === 'new' ? 'Not in your library' : r.by === 'name' ? 'Matched by name' : '';
+  : r.kind === 'current' ? 'Already up to date' : r.kind === 'new' ? 'Not in your library' : r.by === 'name' ? 'Matched by its name only: tick it if it is the right song' : '';
 
 /* The list. Resolves to the set of row numbers ticked, or null for Cancel. */
 function review(rows){
@@ -65,10 +66,11 @@ function review(rows){
         r.also && r.kind !== 'current' ? `This PDF is also in your library as ${r.also}` : ''].filter(Boolean);
       const body = `<span class="pt">${r.kind === 'new' ? 'Add as a new song: ' : ''}${esc(title)}</span>${notes.map(n => `<span class="cu-n">${esc(n)}</span>`).join('')}`;
       return r.kind === 'update' || r.kind === 'new'
-        ? `<label class="cu-row"><input type="checkbox" data-i="${i}" ${r.kind === 'update' ? 'checked' : ''}><span class="cu-b">${body}</span></label>`
+        ? `<label class="cu-row"><input type="checkbox" data-i="${i}" ${r.kind === 'update' && r.by === 'id' ? 'checked' : ''}><span class="cu-b">${body}</span></label>`
         : `<div class="cu-row cu-off"><span class="cu-b">${body}</span></div>`;
     }).join('');
-    const m = modal(`<h2>Chart updates</h2><p class="hint">${plural(rows.length, 'chart')} in this file. Untick any you do not want.</p>
+    const size = mb(Math.max(1000, rows.reduce((n, r) => n + r.chart.bytes.length, 0)));
+    const m = modal(`<h2>Chart updates</h2><p class="hint">${plural(rows.length, 'chart')} in this file (${size}). Only the ticked ones are used.</p>
       <div class="pick cu-list">${html}</div>
       <p class="hint">Each song keeps its place in your setlists. The old chart and its marks go to Archived.</p>
       <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Apply</button></div>`);

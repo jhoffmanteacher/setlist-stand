@@ -1,4 +1,4 @@
-import {$, esc, toast, form, hooks, modal, busy, pdfPageCount} from './util.js';
+import {$, esc, toast, form, hooks, modal, busy, pdfPageCount, MAX_PAGES} from './util.js';
 import {putAll, get, load, state, songById, saveSong, newSong, sha256, ensureHashes} from './store.js';
 import {parseFileName} from './importname.js';
 import {songMatches, cutName} from './names.js';
@@ -96,10 +96,15 @@ function renderLib(){
   if(strip) fitStrip();
 }
 
-/* Reads one PDF: page count and hash. Throws if pdf.js cannot open it. */
+/* Reads one PDF: page count and hash. Throws if pdf.js cannot open it, and, with the reason in words (`plain`), for a page count
+   the app does not take: a song stored with one could not be played or restored from a backup. */
 async function inspect(file){
   const buf = await file.arrayBuffer();
   const n = await pdfPageCount(buf);
+  if(!(n >= 1 && n <= MAX_PAGES)){
+    const why = `${file.name} ${n > MAX_PAGES ? `has ${n} pages, more than ChartShark takes (${MAX_PAGES})` : 'has no pages'}`;
+    throw Object.assign(new Error(why), {plain:why});
+  }
   return {buf, pages:n, hash:await sha256(buf)};
 }
 
@@ -129,15 +134,15 @@ async function addPdfs(fs){
   let skipped = 0;
   if(dups.length && !(await askDuplicates(dups.map(x => x.f.name)))){ skipped = dups.length; }
   let ok = 0, failed = 0;
-  const unread = [];
+  const unread = [], refused = [];
   for(const {f, dup} of items){
     if(dup && skipped) continue;
     let r;
-    try{ r = await inspect(f); }catch(err){ unread.push(f.name); continue; }
+    try{ r = await inspect(f); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
     const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
     try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
     catch(err){
-      failed = items.filter(x => !(x.dup && skipped)).length - ok - unread.length;
+      failed = items.filter(x => !(x.dup && skipped)).length - ok - unread.length - refused.length;
       await load(); hooks.render();
       toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
         : explainError(err));
@@ -149,6 +154,7 @@ async function addPdfs(fs){
   if(ok) parts.push(`Added ${plural(ok, 'song')}`);
   if(skipped) parts.push(`Skipped ${skipped} already in your library`);
   if(unread.length) parts.push(`Could not read ${unread.join(', ')}`);
+  parts.push(...refused.map(why => `${why}, so it was not added`));
   if(parts.length) toast(parts.join('. ') + (parts.length > 1 ? '.' : ''));
 }
 
@@ -197,7 +203,7 @@ async function runNewVersion(file, id, s){
   const job = busy('New version', 'Reading ' + file.name + '…');
   try{
     if(await packageInPdf(file)){ toast('That is a share package, not a chart. Use Import a share package. Nothing was changed.'); return; }
-    try{ r = await inspect(file); }catch(err){ toast('Could not read ' + file.name); return; }
+    try{ r = await inspect(file); }catch(err){ toast(err && err.plain ? err.plain + '. Nothing was changed.' : 'Could not read ' + file.name); return; }
     if(job.stopped) return;
     await ensureHashes().catch(() => {});
     const dup = state.songs.some(x => x.hash === r.hash);

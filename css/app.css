@@ -496,8 +496,8 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
 .readyline{margin:0 0 10px}
 .rclist .row{flex-direction:column;align-items:flex-start;gap:0;padding:8px 0}
 .rclist .row .s{font-size:15px}
-.rclist .rc-missing .s,.rclist .rc-bad .s{color:var(--ink);font-weight:700}
-.rclist .rc-missing .s::before,.rclist .rc-bad .s::before{content:"\26A0\FE0E  "}
+.rclist .rc-missing .s,.rclist .rc-bad .s,.rclist .rc-heavy .s,.rclist .rc-slow .s{color:var(--ink);font-weight:700}
+.rclist .rc-missing .s::before,.rclist .rc-bad .s::before,.rclist .rc-heavy .s::before,.rclist .rc-slow .s::before{content:"\26A0\FE0E  "}
 .nostart{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:8px 0 12px;padding:10px 10px 10px 14px;border:1px solid var(--acc);border-left-width:6px;border-radius:10px;background:var(--card);color:var(--ink);font-weight:600}
 .nostart p{margin:0}
 /* ---------- end of ready for the gig ---------- */
@@ -551,3 +551,8 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
   .top h1{font-size:24px}
   .app .top .tabs button{padding:0 8px;font-size:17px}
 }
+
+/* Shown inside another page (js/boot.js): only the message and the link, nothing of the app. */
+body.framed > :not(.framedmsg){display:none !important}
+.framedmsg{padding:40px 20px;text-align:center;font-size:18px}
+.framedmsg a{color:var(--ink);font-weight:700;display:inline-block;padding:12px}

@@ -1,14 +1,15 @@
-import {$, toast, hooks, disarm} from './util.js';
+import {$, toast, hooks, disarm, killDoc, MAX_PAGES} from './util.js';
 import {get, getInkPages, songById, cropOf} from './store.js';
 import {openCropper} from './crop.js';
 import {awakeOpen, awakeClose, initAwake} from './awake.js';
 import {PageCache, release} from './pagecache.js';
-import {configure as configureReady, kick as kickReady, touch as touchReady, stopReady, snapKey, snapOf, snapCanvas, readyOff} from './prerender.js';
+import {configure as configureReady, kick as kickReady, touch as touchReady, stopReady, snapKey, snapOf, snapCanvas, readyOff, TUNE as READY} from './prerender.js';
 import {initBackNav, sync as syncHistory} from './backnav.js';
 import {paint, setAnnot, widthMenu, inkBusy, inkReset, inkPointerDown, inkPointerMove, inkPointerUp, inkPointerCancel} from './ink.js';
 import {jumpList} from './songjump.js';
 import {menuBox} from './menubox.js';
 import {isPhone} from './device.js';
+import {drawn} from './drawguard.js';
 import {keyOf, turnOf, tabbing, pedalBox} from './pedal.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
 
@@ -27,6 +28,7 @@ try{ V.two = localStorage.getItem('ss-two') !== '0'; }catch(e){}
 export async function openViewer(entries, qi, page = 1){
   if(!entries.some(e => e.type === 'song')) return;
   stopReady();                                // pages kept for an earlier queue go
+  heavy.clear(); slow.clear(); stuck.clear();
   prune([]); V.queue = entries; V.hist = [];
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
@@ -51,8 +53,9 @@ export function closeViewer(){
   viewer.classList.remove('on');
   V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null;
   zoomReset(false);
-  if(V.doc){ V.doc.destroy(); V.doc = null; }
+  if(V.doc){ killDoc(V.doc); V.doc = null; }
   prune([]);                                  // songs prepared for a turn that never came: closed, their pages released
+  heavy.clear(); slow.clear(); stuck.clear();
   stopReady();                                // the pages drawn ahead for the setlist (js/prerender.js) go too
   V.cache.clear(); setStage();
   document.body.style.overflow = '';
@@ -130,12 +133,18 @@ function takeDoc(qi, id){
   if(e){ V.prep.delete(qi); if(e.id === id) return e.p; dropDoc(e); }
   return openDoc(id);
 }
-async function openDoc(id){
+async function openDoc(id, onTask){
   const blob = await get('files', id);
   if(!blob) return null;
   const task = pdfjsLib.getDocument({data:new Uint8Array(await blob.arrayBuffer())});
-  try{ return await task.promise; }
-  catch(err){ try{ task.destroy(); }catch(e){} throw err; }     // a PDF that will not open: its pdf.js worker is closed too, not left running
+  if(onTask) onTask(task);
+  try{
+    const doc = await task.promise;
+    /* no pages, or more than any chart has: it counts as a PDF that will not open (the number is only what the file claims) */
+    if(!(doc.numPages >= 1 && doc.numPages <= MAX_PAGES)) throw new Error('a page count no chart has');
+    return doc;
+  }
+  catch(err){ killDoc(task); throw err; }     // a PDF that will not open: its pdf.js worker is closed too, not left running
 }
 /* A chart that cannot be shown (no stored PDF, a PDF that will not open, its marks unreadable) becomes ONE placeholder page
    that says so: the song counts as shown, so Next and Previous move on past it either way, and nothing can be drawn on
@@ -143,6 +152,7 @@ async function openDoc(id){
 async function loadSong(qi, page){
   const tok = ++V.tok; const id = V.queue[qi].id;
   let doc = null, ink = null;
+  stuck.delete(id); opening = id;             // a song opened to be shown is readied again, and its opening has no time limit
   try{
     doc = await takeDoc(qi, id);
     if(doc) ink = await getInkPages(id, doc.numPages);     // one read for every page, not one awaited read per page
@@ -150,6 +160,7 @@ async function loadSong(qi, page){
     if(doc) dropDoc({p:Promise.resolve(doc)});           // opened but never shown (the marks read failed): close it, or its worker and bytes leak
     doc = null;
   }
+  if(opening === id) opening = null;          // V takes the song over below, with no await before it is the one looked at
   if(tok !== V.tok){ if(doc) dropDoc({p:Promise.resolve(doc)}); return; }
   retire(qi);
   if(!doc){
@@ -198,9 +209,13 @@ const lastStart = () => lastStartFor(V.n, V.per);
 const nextSong = qi => { for(let i = qi + 1; i < V.queue.length; i++) if(V.queue[i].type === 'song') return i; return -1; };
 const prevSong = qi => { for(let i = qi - 1; i >= 0; i--) if(V.queue[i].type === 'song') return i; return -1; };
 const around = qi => [prevSong(qi), nextSong(qi)];
-const dropDoc = e => e.p.then(d => { if(d){ V.cache.dropPrefix(tagOf(d) + ':'); d.destroy(); } }, () => {});
+const dropDoc = e => e.p.then(d => { if(d){ V.cache.dropPrefix(tagOf(d) + ':'); killDoc(d); } }, () => {});
 function prune(keep){
   for(const [qi, e] of [...V.prep]) if(!keep.includes(qi)){ V.prep.delete(qi); dropDoc(e); }
+}
+/* Every prepared entry that holds this document goes, and the document is closed. A turn onto the song opens it afresh. */
+function giveUp(doc){
+  for(const [qi, e] of [...V.prep]) e.p.then(d => { if(d === doc && V.prep.get(qi) === e){ V.prep.delete(qi); dropDoc(e); } }, () => {});
 }
 /* The song on screen is about to be replaced (by qi): its document goes to the prepared set, and prune() decides whether it stays. */
 function retire(toQi){
@@ -209,16 +224,48 @@ function retire(toQi){
   const old = V.prep.get(V.qi); if(old) dropDoc(old);
   if(V.id && V.queue[V.qi] && V.qi !== toQi) V.prep.set(V.qi, {id:V.id, p:Promise.resolve(doc)}); else dropDoc({p:Promise.resolve(doc)});
 }
+/* ---------- what is not drawn (again) ----------
+   A page that asks for more than the tablet can hold (js/drawguard.js) is remembered and not drawn again: its placeholder stands at
+   once. A time limit is separate and soft: a page drawn while nobody is looking at it, and a song opened for a turn, has READY.ahead
+   ms (js/prerender.js TUNE). Over it that drawing (or opening) ends, and a document that is not the one on screen is closed. The page the person IS looking
+   at has no time limit: a slow old tablet must still get its page. All three are by song id, forgotten when the viewer closes. */
+const heavy = new Set();          // 'id:page' with too much to draw
+const slow = new Set();           // 'id:page' over its time while nobody looked: not drawn ahead again
+const stuck = new Set();          // ids of songs that did not open in time: not readied again until they are opened
+const tooMuch = (e, id, pn) => { if(e && e.heavy) heavy.add(id + ':' + pn); };
+let opening = null;               // id of the song being opened to be shown
+const looking = (doc, id, pn) => id === opening || !$('#cropper').hidden || (V.doc === doc && !V.brk && pn >= V.page && pn < V.page + V.per);
+/* Calls over() once p has been unsettled for READY.ahead ms while waiting() was true and the app was on screen. */
+function timeLimit(p, waiting, over){
+  let used = 0, last = Date.now();
+  const iv = setInterval(() => {
+    const now = Date.now(), d = Math.min(now - last, 1000); last = now;
+    if(!waiting()){ used = 0; return; }                 // the person turned to it (and may turn away again): the time starts anew
+    if(!document.hidden) used += d;                     // pdf.js draws nothing while the app is off screen
+    if(used >= READY.ahead){ clearInterval(iv); over(); }
+  }, Math.max(50, Math.min(500, READY.ahead / 8)));
+  const stop = () => clearInterval(iv);
+  p.then(stop, stop);
+}
 /* Gets queue entry qi ready: its PDF open and the spread a turn lands on ('first' going forward, 'last' going back) drawn. */
 function prepare(qi, which){
-  const e = V.queue[qi]; if(qi < 0 || !e || e.type !== 'song' || qi === V.qi) return;
+  const e = V.queue[qi]; if(qi < 0 || !e || e.type !== 'song' || qi === V.qi || stuck.has(e.id)) return;
   let ent = V.prep.get(qi);
-  if(!ent){ ent = {id:e.id, p:openDoc(e.id), opening:true}; V.prep.set(qi, ent); }   // a PDF that will not open stays a rejection: the turn into it says so
+  if(!ent){
+    let task = null;
+    ent = {id:e.id, p:openDoc(e.id, t => { task = t; }), opening:true}; V.prep.set(qi, ent);   // a PDF that will not open stays a rejection: the turn into it says so
+    const mine = ent;
+    timeLimit(mine.p, () => V.prep.get(qi) === mine && opening !== mine.id, () => {
+      stuck.add(mine.id);
+      for(const [q, x] of [...V.prep]) if(x.id === mine.id){ V.prep.delete(q); dropDoc(x); }      // the song can be in the queue twice
+      if(task) killDoc(task);
+    });
+  }
   ent.p.then(doc => {
     try{
       if(!doc || V.prep.get(qi) !== ent) return;         // missing, or taken or closed meanwhile
       const n = doc.numPages, per = perFor(n), start = which === 'last' ? lastStartFor(n, per) : 1, {W, H} = stageSize(per), song = songById(e.id);
-      for(let i = 0; i < per && start + i <= n; i++) renderPage(start + i, W, H, cropOf(song, start + i), {doc, id:e.id}).catch(() => {});
+      for(let i = 0; i < per && start + i <= n; i++) if(!slow.has(e.id + ':' + (start + i))) renderPage(start + i, W, H, cropOf(song, start + i), {doc, id:e.id}).catch(() => {});
     } finally { ent.opening = false; }                   // only now: the pages above are in the cache, where readyPaused() sees them
   }, () => { ent.opening = false; });                    // not opened: nothing to draw; a turn into it will show the error
 }
@@ -284,7 +331,7 @@ export async function paintPage(doc, pn, W, H, cr, onTask, cleanup){
   try{
     const task = pg.render({canvasContext:cv.getContext('2d'), viewport:vp, transform:[1, 0, 0, 1, -cr.x * vp.width, -cr.y * vp.height]});
     if(onTask) onTask(task);
-    await task.promise;
+    await drawn(pg, task);
   }
   catch(err){ release(cv); throw err; }
   if(cleanup){ try{ pg.cleanup(); }catch(e){} }          // the background pass lets go of what pdf.js keeps of a big scan (decoded images) at once
@@ -295,7 +342,10 @@ export function renderPage(pn, W, H, crop, src = V){
   const hit = V.cache.hit(key);
   if(hit) return hit;
   const doc = src.doc, id = src.id;          // taken now: V.doc moves on when a turn changes song, and a late page must never be drawn from the next song's PDF
+  if(heavy.has(id + ':' + pn)) return Promise.reject(Object.assign(new Error('This page has too much to draw.'), {heavy:true}));
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  let task = null, late = false;               // late: over its time before pdf.js had a task to cancel
+  const stop = () => { if(task) try{ task.cancel(); }catch(e){} };
   const pr = (async () => {
     /* a page the background pass has already drawn and kept (js/prerender.js) comes back from its picture; any trouble with that and it is drawn as before */
     const snap = id ? snapOf(snapKey(id, pn, W, H, dpr, cr)) : null;
@@ -303,10 +353,19 @@ export function renderPage(pn, W, H, crop, src = V){
       const cv = await snapCanvas(snap);
       if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};
     }
-    const p = await paintPage(doc, pn, W, H, cr);
+    const p = await paintPage(doc, pn, W, H, cr, t => { task = t; if(late) stop(); }).catch(e => { tooMuch(e, id, pn); throw e; });
     return {cv:p.cv, cw:p.cw, ch:p.ch, crop};
   })();
   V.cache.put(key, pr, W * H * dpr * dpr);
+  /* a page nobody is looking at (the spread ahead, a readied song, one turned away from before it was done) has a time limit:
+     this drawing ends; the document on screen (or being opened) and its other pages stay */
+  timeLimit(pr, () => !looking(doc, id, pn), () => {
+    slow.add(id + ':' + pn);
+    if(V.cache.get(key) === pr) V.cache.drop(key);
+    late = true; stop();
+    /* a document that is not on screen may have its worker stuck and still filling memory: cancelling alone keeps it, so it is closed */
+    if(V.doc !== doc && id !== opening) giveUp(doc);
+  });
   return pr;
 }
 /* ---------- the whole setlist, ready (js/prerender.js) ----------
@@ -319,9 +378,10 @@ function readyPlan(){
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5), out = [];
   const song = qi => { const e = V.queue[qi]; return e && e.type === 'song' ? songById(e.id) : null; };
   const add = (qi, pns) => {
-    const e = V.queue[qi], s = song(qi); if(!s) return;
-    const n = qi === V.qi && V.n ? V.n : Math.max(1, s.pages || 1), per = perFor(n), {W, H} = stageSize(per);
-    for(const pn of pns(n)){ const crop = cropOf(s, pn), cr = crop || FULL_CROP; out.push({id:e.id, pn, W, H, cr, crop, key:snapKey(e.id, pn, W, H, dpr, cr)}); }
+    const e = V.queue[qi], s = song(qi); if(!s || stuck.has(s.id)) return;
+    /* s.pages is only a number in a record: never more pages than a chart can have */
+    const n = qi === V.qi && V.n ? V.n : Math.min(MAX_PAGES, Math.max(1, +s.pages || 1)), per = perFor(n), {W, H} = stageSize(per);
+    for(const pn of pns(n)){ if(heavy.has(s.id + ':' + pn)) continue; const crop = cropOf(s, pn), cr = crop || FULL_CROP; out.push({id:e.id, pn, W, H, cr, crop, key:snapKey(e.id, pn, W, H, dpr, cr)}); }
   };
   const up = (a, b) => { const r = []; for(let i = a; i <= b; i++) r.push(i); return r; };          // a, a+1 ... b (none when a > b)
   const down = (a, b) => { const r = []; for(let i = a; i >= b; i--) r.push(i); return r; };        // a, a-1 ... b (none when a < b)
@@ -346,7 +406,8 @@ function readyShow(done, total, state){
   el.hidden = false;
   el.textContent = state === 'done' && done >= total ? 'All ready' : `Ready ${done} of ${total}`;
 }
-configureReady({plan: readyPlan, open: openDoc, paint: (doc, it, onTask) => paintPage(doc, it.pn, it.W, it.H, it.cr, onTask, true), paused: readyPaused, progress: readyShow});
+configureReady({plan: readyPlan, open: openDoc, paused: readyPaused, progress: readyShow, drop: killDoc,
+  paint: (doc, it, onTask) => paintPage(doc, it.pn, it.W, it.H, it.cr, onTask, true).catch(e => { tooMuch(e, it.id, it.pn); throw e; })});
 function drawBreak(){
   const nx = V.queue.slice(V.qi + 1).find(e => e.type === 'song'), el = document.createElement('div');
   el.className = V.brk.placeholder ? 'breakpage ph' : 'breakpage';
@@ -405,7 +466,7 @@ export async function draw(){
   } finally { free(); }
   updateChrome();
   /* Ready the spreads either side, so a turn either way needs no wait; then the songs either side at the ends. */
-  const ahead = (start) => { for(let i = 0; i < V.per; i++){ const p = start + i; if(p >= 1 && p <= V.n) renderPage(p, W, H, cropOf(V.song, p)).catch(() => {}); } };
+  const ahead = (start) => { for(let i = 0; i < V.per; i++){ const p = start + i; if(p >= 1 && p <= V.n && !slow.has(V.id + ':' + p)) renderPage(p, W, H, cropOf(V.song, p)).catch(() => {}); } };
   ahead(V.page + V.per);
   if(V.page > 1) ahead(Math.max(1, V.page - V.per));
   if(V.page + 2 * V.per > V.n) prepare(nextSong(V.qi), 'first');     // from the spread BEFORE the last (see "Songs next to this one")

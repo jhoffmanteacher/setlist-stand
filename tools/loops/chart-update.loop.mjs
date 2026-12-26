@@ -173,17 +173,19 @@ async function loopClosed(ctx){
     const rows = await rowsOf(page);
     assert(rows.length === 7, `${rows.length} rows, expected 7: ` + JSON.stringify(rows));
     const R = (i, tests) => { for(const [re, want] of tests) assert(re.test(rows[i].text) === want, `row ${i + 1} (${rows[i].text}) ${want ? 'lacks' : 'must not have'} ${re}`); };
-    R(0, [[/Alpha \(in G\) - Band/, true], [/Matched by name|also in your library|Not in your library|Already|twice/, false]]);
+    R(0, [[/Alpha \(in G\) - Band/, true], [/Matched by|also in your library|Not in your library|Already|twice/, false]]);
     assert(rows[0].box === true, 'Alpha (matched by id) is not ticked');
-    R(1, [[/Bravo - Band/, true], [/Matched by name/, true]]); assert(rows[1].box === true, 'Bravo (matched by name) is not ticked');
+    R(1, [[/Bravo - Band/, true], [/Matched by its name only: tick it if it is the right song/, true]]); assert(rows[1].box === false, 'Bravo (matched by name only) must not arrive ticked');
     R(2, [[/Charlie - Band/, true], [/Already up to date/, true]]); assert(rows[2].box === null, 'a song that is already current has a tick box');
     R(3, [[/Delta - Band/, true], [/This PDF is also in your library as Echo - Band/, true]]); assert(rows[3].box === true, 'Delta (its PDF is also Echo\'s) is not ticked');
     R(4, [[/Add as a new song: Foxtrot - Band/, true], [/Not in your library/, true]]); assert(rows[4].box === false, 'a chart for an ARCHIVED song must not be ticked (never updated)');
     R(5, [[/Add as a new song: Golf - Band/, true], [/Not in your library/, true]]); assert(rows[5].box === false, 'a new song starts unticked');
     R(6, [[/Alpha \(in G\) - Band/, true], [/Same song twice in this file/, true]]); assert(rows[6].box === null, 'the second chart for one song has a tick box');
-    assert(await applyLabel(page) === 'Apply 3', 'the button says ' + await applyLabel(page));
+    assert(await applyLabel(page) === 'Apply 2', 'the button says ' + await applyLabel(page));
     await page.locator('.modal .cu-row', {hasText: 'Golf'}).locator('input').check();
-    assert(await applyLabel(page) === 'Apply 4', 'after ticking Golf the button says ' + await applyLabel(page));
+    assert(await applyLabel(page) === 'Apply 3', 'after ticking Golf the button says ' + await applyLabel(page));
+    await page.locator('.modal .cu-row', {hasText: 'Bravo'}).locator('input').check();
+    assert(await applyLabel(page) === 'Apply 4', 'after ticking Bravo the button says ' + await applyLabel(page));
     assert(!(await page.locator('.modal [data-ok]').isDisabled()), 'Apply is off with 4 ticked');
     await page.evaluate(() => { window.__tx.length = 0; });
     await page.click('.modal [data-ok]');
@@ -368,6 +370,8 @@ async function loopHostile(ctx){
 }
 
 /* ---------- chart update 3: all or nothing, one at a time ---------- */
+/* Bravo is matched by name only, so it arrives unticked: these cases tick it, to apply all three songs. */
+const tickByName = page => page.locator('.modal .cu-row', {hasText: 'Bravo'}).locator('input').check();
 async function loopAtomic(ctx){
   const s = await session(ctx);
   try{
@@ -390,7 +394,7 @@ async function loopAtomic(ctx){
     await page.click('.modal [data-x]'); await noModal(page); await same('nothing ticked');
 
     /* a full tablet part-way: nothing changes (Bravo's PDF is the second one written) */
-    await sendFile(page, file); await rowsOf(page);
+    await sendFile(page, file); await rowsOf(page); await tickByName(page);
     await page.evaluate(id => { window.__fail = {store: 'files', key: id}; }, lib.Bravo);
     await page.click('.modal [data-ok]');
     const d = await dialog(page, 'Nothing was changed'); const text = (await d.textContent()).replace(/\s+/g, ' ');
@@ -401,7 +405,7 @@ async function loopAtomic(ctx){
     await page.reload(); await page.waitForSelector('#libList [data-open]'); await same('a reload after the failed write');
 
     /* a song edited in another tab while the list is open: skipped and listed, the rest applied, in ONE write */
-    await sendFile(page, file); await rowsOf(page);
+    await sendFile(page, file); await rowsOf(page); await tickByName(page);
     const p2 = await s.context.newPage();
     await p2.goto(s.base + 'index.html'); await p2.waitForSelector('#libList, #view');
     await p2.evaluate(async id => { const st = await import('./js/store.js'); const x = await st.get('songs', id); x.artist = 'Band 2'; await st.saveSong(x); }, lib.Bravo);
@@ -450,7 +454,7 @@ async function loopAtomic(ctx){
 
     /* the old charts together over the cap: refused, nothing changed */
     const pre = normalise(await snapshot(page));
-    await sendFile(page, file); await rowsOf(page);
+    await sendFile(page, file); await rowsOf(page); await tickByName(page);
     /* the cap sits between the biggest single old chart and the three together: only a sum can refuse it */
     const cap = await page.evaluate(async ids => { const st = await import('./js/store.js'); const sz = []; for(const id of ids) sz.push((await st.get('files', id)).size);
       const c = Math.max(...sz) + 1; (await import('./js/shareimport.js')).limits.maxPdfBytes = c; return {c, sum: sz.reduce((a, b) => a + b, 0)}; }, [lib.Alpha, lib.Bravo, lib.Delta]);
@@ -462,7 +466,7 @@ async function loopAtomic(ctx){
     expectSame(pre, normalise(await snapshot(page)), 'the cap refusal changed the library');
 
     /* a stroke drawn in another tab while the charts are being got ready: the whole batch is refused, the stroke is kept */
-    await sendFile(page, file); await rowsOf(page);
+    await sendFile(page, file); await rowsOf(page); await tickByName(page);
     await page.evaluate(() => { window.__slowHash = 1500; });
     await page.click('.modal [data-ok]');
     await page.locator('.modal [role=dialog]', {hasText: 'chart 2 of'}).waitFor({timeout: 20000});      // Alpha (chart 1) has been read: its page changes after

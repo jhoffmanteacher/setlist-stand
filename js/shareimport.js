@@ -15,8 +15,8 @@ import {readMarks, checkMarks, marksPrint} from './shareink.js';
 import {explainError} from './errors.js';
 import {joinColls} from './collections.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
-import {SHARE_VERSION, limits} from './sharepack.js';
-import {crc32, readCapped, mb, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
+import {SHARE_VERSION, limits, unpacked} from './sharepack.js';
+import {crc32, readCapped, mb, declaredSize, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
 import {clearUndo} from './undo.js';
 import {packageInPdf} from './sharepdf.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
@@ -94,6 +94,11 @@ export async function readPackage(file, isStopped = () => false){
     const problem = checkShare(data);
     if(problem) return bad(`That package has something the app can't read (${problem}).`);
     if(!data.songs.length && !data.setlist) return bad('That package is empty.');
+    /* a small file stays small: what it may unpack to depends on its own size too (js/sharepack.js) */
+    const pdfMax = unpacked(file.size, limits.maxPdfBytes), inkMax = unpacked(file.size, limits.maxInk);
+    const tooBigPdfs = `That package is too big: its PDFs add up to more than ${mb(pdfMax)}.`, tooBigInk = `That package is too big: its pen marks add up to more than ${mb(inkMax)}.`;
+    if(declaredSize(zip, /^files\/[^/]+\.pdf$/) > pdfMax) return bad(tooBigPdfs);
+    if(declaredSize(zip, /^ink\/[^/]+\.json$/) > inkMax) return bad(tooBigInk);
     await ensureHashes().catch(() => {});
     const known = new Map();                              // SHA-256 -> the songs of this library that hold that chart
     for(const s of state.songs) if(s.hash){ if(!known.has(s.hash)) known.set(s.hash, []); known.get(s.hash).push(s); }
@@ -101,7 +106,7 @@ export async function readPackage(file, isStopped = () => false){
     const printOf = async s => { if(!prints.has(s.id)) prints.set(s.id, await marksPrint((await readMarks(s)).pages)); return prints.get(s.id); };
     const markedHashes = new Set(data.songs.filter(s => s.marks).map(s => s.hash.toLowerCase()));
     const fresh = [], byKey = new Map(), target = new Map(), matchedIds = new Set();
-    let room = limits.maxPdfBytes, inkRoom = limits.maxInk, dropped = 0, droppedMarks = 0;
+    let room = pdfMax, inkRoom = inkMax, dropped = 0, droppedMarks = 0;
     const markRoom = {points:limits.maxPoints}, namer = markedNamer(state.songs);
     for(const ps of data.songs){
       if(isStopped()) return {error:'stopped'};                // Cancel was tapped: stop reading, so a retry does not hold two packages
@@ -109,11 +114,11 @@ export async function readPackage(file, isStopped = () => false){
       const pdf = zip.file('files/' + ps.id + '.pdf');
       if(!pdf) return bad(`That package is missing the PDF for "${label}".`);
       const bytes = await readCapped(pdf, room);
-      if(!bytes) return bad(`That package is too big: its PDFs add up to more than ${mb(limits.maxPdfBytes)}.`);
+      if(!bytes) return bad(tooBigPdfs);
       room -= bytes.length;
       const hash = await sha256(bytes);
       if(hash !== ps.hash.toLowerCase()) return bad(`That package is damaged ("${label}" does not match).`);
-      let pages = null, marks = null, print = '', lost = 0;
+      let pages = null, marks = null, print = '', lost = 0, inkSize = 0;
       const countPages = async () => {
         try{ pages = await pdfPageCount(bytes); }catch(err){ return `"${label}" in that package is not a PDF this app can open.`; }
         if(!(pages >= 1)) return `"${label}" in that package has no pages.`;
@@ -124,12 +129,12 @@ export async function readPackage(file, isStopped = () => false){
         const ink = zip.file('ink/' + ps.id + '.json');
         if(!ink) return bad(`That package is missing the pen marks for "${label}".`);
         const raw = await readCapped(ink, inkRoom);
-        if(!raw) return bad(`That package is too big: its pen marks add up to more than ${mb(limits.maxInk)}.`);
-        inkRoom -= raw.length;
+        if(!raw) return bad(tooBigInk);
+        inkRoom -= raw.length; inkSize = raw.length;
         if(!crcOk(ink, raw)) return bad('That package is damaged.');
         let parsed;
         try{ parsed = JSON.parse(new TextDecoder().decode(raw)); }catch(err){ return bad(`That package is damaged (the pen marks of "${label}").`); }
-        const got = checkMarks(parsed, pages, markRoom, limits.maxInkPage);
+        const got = checkMarks(parsed, pages, markRoom, limits.maxInkPage, limits.maxPagePoints);
         if(got.tooBig) return bad(got.tooBig === 'points' ? 'That package is too big: it has too many pen marks.'
           : `That package is too big: one page of "${label}" has more pen marks than the app takes.`);
         if(got.error) return bad(`That package has something the app can't read (${got.error}).`);
@@ -165,7 +170,7 @@ export async function readPackage(file, isStopped = () => false){
       const song = cutName(ps.song.trim()), artist = cutName(String(ps.artist || '').trim());
       const version = second ? namer.next(song, artist, ps.version) : String(ps.version || '').trim();
       namer.add(song, artist, version);
-      fresh.push({ps, bytes, hash, pages, crop, marks, second, version,
+      fresh.push({ps, bytes, hash, pages, crop, marks, second, version, size:bytes.length + (marks ? inkSize : 0),
         title:second ? displayName({song, artist, version}) : label});
     }
     return {fresh, matched:matchedIds.size, dropped, droppedMarks, setlist:data.setlist || null, target};
@@ -185,7 +190,8 @@ export function freeSetName(setlist){
 function confirmDialog(plan){
   return new Promise(res => {
     const shown = plan.fresh.slice(0, 8).map(f => `<li>${esc(f.title)}</li>`).join('') + (plan.fresh.length > 8 ? `<li>and ${plan.fresh.length - 8} more</li>` : '');
-    const lines = [plan.fresh.length ? `${plural(plan.fresh.length, 'new song')} will be added` : 'No new songs',
+    const size = plan.fresh.reduce((n, f) => n + f.size, 0);
+    const lines = [plan.fresh.length ? `${plural(plan.fresh.length, 'new song')} will be added (${mb(Math.max(1000, size))})` : 'No new songs',
       plan.matched ? `${plural(plan.matched, 'song')} already in your library will stay as they are` : ''].filter(Boolean);
     const set = plan.setlist ? `<p>It also adds the setlist <b>${esc(freeSetName(plan.setlist))}</b>, as a new setlist.</p>` : '';
     const crops = plan.dropped ? `<p class="hint">${plural(plan.dropped, 'crop')} in the package could not be used and ${plan.dropped == 1 ? 'was' : 'were'} left out.</p>` : '';

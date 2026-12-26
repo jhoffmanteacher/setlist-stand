@@ -25,9 +25,25 @@
    happened STARTED_MS after this file ran, a plain box (#nostart, plain DOM: no module of the app is there to draw a
    dialog) says "ChartShark did not start. Your music is safe." with a Reload button; it goes away by itself if the
    app starts after all (a slow network). It sits in the page, not over it: the "Updated. Tap to reload" banner for the
-   fix stays on top and tappable. This part works even without a service worker. */
+   fix stays on top and tappable. This part works even without a service worker.
+   Inside another page: none of the above; only a plain message with a link to the app itself (body.framed in css/app.css). */
 (function(){
   'use strict';
+  /* Inside another page's frame the app does not run at all (no worker, no library, no "did not start" box): a tap meant for that
+     page must never land on a button here. js/main.js returns early on ssFramed; the ssBoot stand-in keeps it from registering the
+     worker itself. */
+  if(window.top !== window.self){
+    window.ssFramed = true;
+    window.ssBoot = Object.freeze({beforeReload(){}, offline: () => null, started(){}});
+    const box = document.createElement('div'), say = document.createElement('p'), open = document.createElement('a');
+    box.className = 'framedmsg';
+    say.textContent = 'ChartShark does not run inside another page.';
+    open.textContent = 'Open ChartShark'; open.target = '_top'; open.rel = 'noopener'; open.href = new URL('./', location.href).href;
+    box.append(say, open);
+    document.body.classList.add('framed');
+    document.body.append(box);
+    return;
+  }
   const STARTED_MS = 8000;
   let started = false;
   function noStart(){

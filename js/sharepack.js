@@ -4,7 +4,7 @@
    each song's title parts, page count and crop, and for a setlist its order and breaks. When the sender ticks the box it also
    carries pen marks and notes as ink/<id>.json (js/shareink.js), and the song's record says how many (`marks`). It never carries
    archive flags, timestamps or this library's ids (songs are numbered s1, s2... inside the package). */
-import {get, songById, liveItems, sha256} from './store.js';
+import {get, songById, liveItems, sha256, cleanCrop} from './store.js';
 import {cutName} from './names.js';
 import {readMarks, pageTooBig, pointCount, marksBytes, markCount} from './shareink.js';
 import {LIMITS} from './backup.js';
@@ -14,9 +14,16 @@ export const SHARE_VERSION = 1;
 
 /* What one package may hold: ONE list, read by the sender here and by the receiver (js/shareimport.js), so a package made here
    is never refused there. maxPdfBytes: its PDFs together; maxJson: share.json; maxInk: all its pen marks and notes together;
-   maxPoints: its pen marks, 1 for each mark plus 1 for each point of a line (pointCount); maxInkPage: one page's marks as stored (under what a Drive sync takes); maxSongs;
-   maxDirectory: the zip's list of files, in bytes (a real package needs a few hundred KB). Changeable by the tests. */
-export const limits = {maxPdfBytes:500e6, maxJson:20e6, maxInk:30e6, maxPoints:1e6, maxInkPage:PAGE_BYTES * .8, maxSongs:5000, maxDirectory:2e6};
+   maxPoints: its pen marks, 1 for each mark plus 1 for each point of a line (pointCount); maxInkPage: one page's marks as stored (under what a Drive sync takes);
+   maxPagePoints: one page's marks counted as for maxPoints (more makes every turn to the page slow; about what the 4 MB of
+   maxInkPage holds, so nothing drawn by hand is refused and packages from older versions are still taken); maxSongs;
+   maxDirectory: the zip's list of files, in bytes (a real package needs a few hundred KB). ratio, slack: the PDFs together, and the pen marks together,
+   may also unpack to no more than the file's own size times `ratio` plus `slack` (the PDFs are stored as they are, so ours never
+   come near it; `slack` is restoreLimits' in js/backup.js, for a package someone re-zipped on a computer, which can shrink a lot).
+   Changeable by the tests. */
+export const limits = {maxPdfBytes:500e6, maxJson:20e6, maxInk:30e6, maxPoints:1e6, maxInkPage:PAGE_BYTES * .8, maxPagePoints:2.5e5, maxSongs:5000, maxDirectory:2e6, ratio:10, slack:100e6};
+/* The most that may be unpacked from a file of this size, under the fixed cap `max` (js/shareimport.js, js/chartfile.js and the sender below). */
+export const unpacked = (size, max) => Math.min(max, size * limits.ratio + limits.slack);
 
 /* A crop with something in it, copied; null when there is none (a song with {all:null, pages:{}} has no crop). Only
    rectangles with four finite numbers go in, and only those four numbers: a damaged crop in this library (a restore does
@@ -44,12 +51,12 @@ export function songIdsOf(set){
    opts.marks: put the songs' pen marks and notes in too.
    Over one of `limits` nothing is made: resolves to {blob:null, tooMuch:{why, title}}, why 'note' or 'song' (that song's marks),
    'marks' (all of them together) or 'package' (the songs themselves).
-   Else {blob, count, skipped, marked, failed}: skipped songs had no stored PDF and are left out (a setlist then lacks them too);
+   Else {blob, count, skipped, marked, failed, cropped}: cropped: a song went with a crop that hides part of a page; skipped songs had no stored PDF and are left out (a setlist then lacks them too);
    marked songs went with marks; failed marks could not be sent. */
 export async function makePackage(songIds, set, opts = {}){
   const zip = new JSZip(), songs = [], local = new Map();
   const tooMuch = (why, song) => ({blob:null, tooMuch:{why, title:song ? song.title : ''}});
-  let skipped = 0, marked = 0, failed = 0, pdfRoom = limits.maxPdfBytes, inkRoom = limits.maxInk, points = limits.maxPoints;
+  let skipped = 0, marked = 0, failed = 0, cropped = false, pdfRoom = limits.maxPdfBytes, inkRoom = limits.maxInk, points = limits.maxPoints;
   if(new Set(songIds).size > limits.maxSongs) return tooMuch('package');
   for(const id of songIds){
     if(opts.cancelled && opts.cancelled()) return {blob:null, cancelled:true};
@@ -60,12 +67,12 @@ export async function makePackage(songIds, set, opts = {}){
     if((pdfRoom -= buf.byteLength) < 0) return tooMuch('package');
     zip.file('files/' + pid + '.pdf', buf, {createFolders:false});       // no "files/" folder entry: the zip holds only share.json and the PDFs
     const rec = {id:pid, song:cutName(s.song), artist:cutName(s.artist), version:cutName(s.version), pages:s.pages, hash:await sha256(buf)};
-    const crop = cropOf(s); if(crop) rec.crop = crop;
+    const crop = cropOf(s); if(crop){ rec.crop = crop; cropped = cropped || !!cleanCrop(crop, s.pages).crop; }
     if(opts.marks){
       const got = await readMarks(s), pages = got.pages;
       failed += got.failed;
       if(got.over === 'note') return tooMuch('note', s);
-      if(got.over || [...pages.values()].some(list => pageTooBig(list, limits.maxInkPage))) return tooMuch('song', s);
+      if(got.over || [...pages.values()].some(list => pageTooBig(list, limits.maxInkPage, limits.maxPagePoints))) return tooMuch('song', s);
       if(pages.size){
         const bytes = marksBytes(pages);
         inkRoom -= bytes.length; points -= pointCount(pages);
@@ -83,5 +90,9 @@ export async function makePackage(songIds, set, opts = {}){
   const manifest = JSON.stringify({app:'setlist-stand', kind:'share', version:SHARE_VERSION, saved:new Date().toISOString(), songs, setlist});
   if(new TextEncoder().encode(manifest).length > limits.maxJson) return tooMuch('package');
   zip.file('share.json', manifest);
-  return {blob:await zip.generateAsync({type:'blob'}), count:songs.length, skipped, marked, failed};
+  const blob = await zip.generateAsync({type:'blob'});
+  /* the receiver's size rule, on the file as made: marks are compressed, so a very repetitive set could pass it */
+  if(limits.maxInk - inkRoom > unpacked(blob.size, limits.maxInk)) return tooMuch('marks');
+  if(limits.maxPdfBytes - pdfRoom > unpacked(blob.size, limits.maxPdfBytes)) return tooMuch('package');
+  return {blob, count:songs.length, skipped, marked, failed, cropped};
 }

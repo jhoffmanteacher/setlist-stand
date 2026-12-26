@@ -78,7 +78,9 @@ async function sharePackage(ids, set, label){
   box.remove();
   if(r.tooMuch){ tooMuchDialog(r.tooMuch); return; }
   if(!r.count){ toast('None of those songs has a PDF to share'); return; }
-  const left = (r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '')
+  /* a crop only hides on screen: the PDF goes as it is stored, whole pages */
+  const left = (r.cropped ? '<p class="hint">Crops travel with the charts, but the whole page is in the file: the other person can see what you cropped away.</p>' : '')
+    + (r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '')
     + (r.failed ? `<p class="hint">${plural(r.failed, 'mark')} could not be sent.</p>` : '');
   if(send){ readyDialog(r.count, r.marked, left, send); return; }
   const name = base + '.zip';
