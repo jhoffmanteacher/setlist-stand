@@ -12,6 +12,7 @@ import {isPhone} from './device.js';
 import {drawn} from './drawguard.js';
 import {keyOf, turnOf, tabbing, pedalBox} from './pedal.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
+import {resetNext, placeNext, nextAgain} from './nextlabel.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
 /* cache: rendered pages (js/pagecache.js). prep: queue index -> {id, p: Promise of an open pdf.js document} for the songs
@@ -487,6 +488,7 @@ export async function draw(){
     }));
   } finally { free(); }
   updateChrome();
+  placeNext();                                      // the "Next: ..." label off the music (js/nextlabel.js)
   /* Ready the spreads either side, so a turn either way needs no wait; then the songs either side at the ends. */
   const ahead = (start) => { for(let i = 0; i < V.per; i++){ const p = start + i; if(p >= 1 && p <= V.n && !slow.has(V.id + ':' + p)) renderPage(p, W, H, cropOf(V.song, p)).catch(() => {}); } };
   ahead(V.page + V.per);
@@ -498,6 +500,7 @@ const entryLabel = e => e.type === 'break' ? e.name : (songById(e.id)?.title || 
 function updateChrome(){
   const nu = $('#nextup'), songs = V.queue.filter(e => e.type === 'song');
   const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
+  resetNext();
   $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
   twoFit();
   if(V.brk){
@@ -591,7 +594,7 @@ stage.addEventListener('pointerup', e => {
   if(sideways){ tuck(); dx < 0 ? next() : prev(); return; }
   if(Math.hypot(dx, dy) < 12 && held < TAP_MS){
     const f = e.clientX / innerWidth;
-    if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot) viewer.classList.toggle('hide');
+    if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot){ viewer.classList.toggle('hide'); nextAgain(); }
     /* A finger is ignored while annotating unless "Finger draws" is on (the stylus only, so a resting palm marks nothing):
        with Text chosen, a tap in the middle of the page would otherwise seem to do nothing. Tell the player what to press. */
     else if(V.tool === 'text' && !V.finger && e.pointerType === 'touch') toast('To add a note with your finger, tap "Finger draws" first');

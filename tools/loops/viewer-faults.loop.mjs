@@ -7,6 +7,7 @@
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
  * 10 to 13 (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast, the Crop screen turned,
  * quick turns through a long chart.
+ * 14: the "Next: ..." label and music under it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -785,6 +786,69 @@ export const loops = [
     await settled();
     const drawnNow = await page.evaluate(() => window.__asked.map(r => r.pn).sort((a, b) => a - b));
     assert(!drawnNow.includes(9) && !drawnNow.includes(10) && drawnNow.includes(12), 'pages passed by while pdf.js was busy were drawn all the same: ' + JSON.stringify(drawnNow));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 14: "Next: ..." never lies over music: bottom right, else bottom left, else bottom middle; with all three under music it fades after 6 seconds and a tap in the middle brings it back', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    /* pages of about the stage's shape, so the label lies over them; words where `lines` says (points from the page's foot) */
+    const sheet = async (name, pages, size = [1264, 732]) => {
+      const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.HelveticaBold);
+      for(const lines of pages){
+        const pg = doc.addPage(size);
+        pg.drawText(name, {x: 60, y: size[1] - 80, size: 36, font, color: rgb(0, 0, 0)});
+        for(const [x, text] of lines) pg.drawText(text, {x, y: 14, size: 24, font, color: rgb(0, 0, 0)});
+      }
+      const f = path.join(TMP, `vf-${name}.pdf`); fs.writeFileSync(f, await doc.save()); return f;
+    };
+    const R = [1060, 'the last bar'], L = [20, 'first of all'], M = [560, 'and between'];
+    const c = await importFiles(page, [await sheet('Top', [[]]), await sheet('Right', [[R]]), await sheet('Sides', [[L, R]]),
+      await sheet('Full', [[[10, 'la di da dum da di '.repeat(8)]]]), await sheet('Marked', [[]]), await sheet('Pair', [[], [[430, 'the last bar']]], [612, 732]), await sheet('Last', [[R]])]);
+    const now = Date.now();
+    await idbPut(page, 'ink', c.Marked.id + ':1', {updated: now, strokes: [{id: 's1', t: 'pen', c: '#d62828', w: .006, p: [[.86, .97], [.98, .97]], updated: now}]});
+    await playNewSet(page, 'vf14', [c.Top.id, c.Right.id, c.Sides.id, c.Full.id, c.Marked.id, c.Pair.id, c.Last.id]);
+    const label = () => page.evaluate(() => { const n = document.querySelector('#nextup'), r = n.getBoundingClientRect(), sh = [...document.querySelectorAll('#stage .sheet')];
+      return {text: n.hidden ? null : n.textContent, place: n.classList.contains('left') ? 'left' : n.classList.contains('mid') ? 'middle' : 'right', opacity: +getComputedStyle(n).opacity,
+        over: sh.some(e => { const b = e.getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; }), box: [Math.round(r.left), Math.round(r.right), innerWidth]}; });
+    const settledAt = async (place, what, opacity = 1) => waitFor(async () => { const l = await label(); return l.text && l.place === place && l.opacity === opacity; },
+      async () => `${what}: want the label at the bottom ${place}${opacity ? '' : ' and faded'}, it is ${fmt(await label())}`, 4000);
+    const next = async t => { await page.keyboard.press('ArrowRight'); await showing(page, t, [1], 'Next'); };
+    await showing(page, c.Top.title, [1], 'setup: the set');
+    await settledAt('right', 'a page with nothing at its foot');
+    assert((await label()).over, 'setup: the label does not lie over the page, so nothing is proved: ' + fmt(await label()));
+    await next(c.Right.title); await settledAt('left', 'music under the bottom right');
+    await next(c.Sides.title); await settledAt('middle', 'music under both corners');
+    const m = await label();
+    assert(Math.abs((m.box[0] + m.box[1]) / 2 - m.box[2] / 2) < 3, 'the label is not in the middle: ' + fmt(m));
+    /* turned upright the sheet is small and the label is below it: off the page is free; back again it moves off the music again */
+    await page.setViewportSize(UPRIGHT); await settledAt('right', 'below the sheet');
+    assert(!(await label()).over, 'setup: upright, the label still lies over the page: ' + fmt(await label()));
+    await page.setViewportSize(SIDEWAYS); await settledAt('middle', 'turned back');
+    /* music under all three places */
+    assert(await page.evaluate(async () => (await import('./js/nextlabel.js')).SHOW.ms) === 6000, 'the label is not shown for 6 seconds');
+    await page.evaluate(async () => { (await import('./js/nextlabel.js')).SHOW.ms = 1200; });
+    await next(c.Full.title);
+    await settledAt('right', 'music under all three');
+    await settledAt('right', 'music under all three, a while later', 0);
+    const tap = () => page.mouse.click(640, 400);
+    await tap(); await settledAt('right', 'after a tap in the middle of the page');
+    await settledAt('right', 'a while after the tap', 0);
+    await tap(); await settledAt('right', 'after a second tap');
+    /* the next page starts afresh, and a pen mark is in the way like print is */
+    await next(c.Marked.title); await settledAt('left', 'a pen mark under the bottom right');
+    await sleep(1600);
+    assert((await label()).opacity === 1, 'a label with a free place faded away: ' + fmt(await label()));
+    /* two pages side by side: the right page's foot has words */
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Pair.title, [1, 2], 'the two pages');
+    await settledAt('left', 'music under the right page\'s corner');
+    /* a chart alone from the Library has no label, and none of the last one's place */
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Right.id}"]`);
+    await showing(page, c.Right.title, [1], 'the single chart'); await sleep(300);
+    assert((await label()).text === null && (await label()).place === 'right', 'a single chart shows a label: ' + fmt(await label()));
     noErrors(s);
   } finally { await s.close(); }
 }},

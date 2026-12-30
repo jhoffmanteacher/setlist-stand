@@ -169,6 +169,12 @@ button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 #vAwake[data-state=dim]::after{content:"!";position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:#e0a800;color:#1a1a1a;font-size:13px;font-weight:700;line-height:18px;text-align:center}
 #nextup{position:absolute;right:12px;bottom:12px;background:rgba(20,21,25,.88);color:#eeeae2;padding:8px 12px;border-radius:10px;font-size:15px;pointer-events:none}
 #viewer.annot #nextup{display:none}
+/* js/nextlabel.js moves it off the music: bottom left, bottom middle, or away after a while */
+#nextup.left{right:auto;left:calc(12px + env(safe-area-inset-left))}
+#nextup.mid{left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100% - 24px)}
+#nextup.placing{opacity:0}
+#nextup.faded{opacity:0;transition:opacity .6s}
+#viewer.zoomed #nextup{left:auto;right:calc(12px + env(safe-area-inset-right));margin:0;width:auto}      /* #vFit is bottom left */
 /* pinch to zoom on a phone (js/zoom.js): the stage is scaled from its top left corner; Fit page shows the whole page again */
 #stage{transform-origin:0 0}
 #viewer{overflow:hidden}
