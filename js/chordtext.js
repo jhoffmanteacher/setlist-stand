@@ -19,7 +19,9 @@
    transposeRows(rows, steps, how) moves every chord by `steps` semitones and keeps each chord over the column it sat at; `how`
    says how the moved notes are named: speller(key, steps), or true for flats and false for sharps.
    A line of chords may start with a label ("[Intro]", "Verse 1:"), which is never moved, and may hold chords written together
-   ("G-D-Em-C", "|G|D|", "G///"): chordPieces() cuts those, so every reader here sees the same chords.
+   ("G-D-Em-C", "|G|D|", "G///"): chordPieces() cuts those, so every reader here sees the same chords. A lone letter after a
+   section's name with no colon names the section ("Verse A"), guitar tab with muted strings ("B|--X--X--|") and a line that
+   is a tuning ("D-A-D-G-A-D") are not chords. A "Key:" line under the first chords does not name the chart's key.
    shapeCost(chord) says how hard a chord shape is to play (0 open, 3 a barre or an odd chord) and bestCapo(rows, key, sound)
    tries the capo at 0 to CAPO_MAX and gives the one whose shapes are easiest while the song sounds the same. */
 
@@ -68,13 +70,24 @@ export function splitChord(t){
   return null;
 }
 
+/* Guitar tab and tunings hold chord letters and must never be moved. One string of tab starts with its name, a bar line and a
+   dash ("E|---------|"). Open strings written together are a tuning only when they are one of the usual ones: "G-D-C-G-D-G"
+   is a riff. REPEAT: "x2" and "2x" are marks, any other digits and x between dashes are frets and muted strings. */
+const TAB_STRING = /^[A-Ga-g][#b]?[|:]+-/;
+const TUNING = /^\(?((?:[A-G][#b]?-){5}[A-G][#b]?)\)?[.,]?$/;
+const TUNINGS = new Set(['EADGBE', 'DADGAD', 'DADGBE', 'DGDGBD', 'DADF#AD', 'EBEG#BE', 'EAEAC#E', 'CGCGCE', 'EbAbDbGbBbEb']);
+const isTuning = t => { const m = TUNING.exec(t); return !!m && TUNINGS.has(m[1].replace(/-/g, '')); };
+/* A line that is only a tuning, with or without "Tuning:". Trimmed and short first: the pattern is slow on a long run of spaces. */
+const isTuningLine = line => { const t = line.trim(); return t.length <= MAX_CHORD && isTuning(t.replace(/^tuning\s*[:=-]?\s*/i, '')); };
+const FRETS = /^[\dxX×]+$/, REPEAT = /^(?:[x×]\d{1,2}|\d{1,2}[x×])$/i;
+
 /* What can glue chords into one token: bar lines (with repeat dots), dashes, arrows, "~", and slashes (two or more, or one
    at the end; "G/B" stays one chord). */
 const GLUE = /(:*\|[|:]*|->|-|~|\/{2,}|\/$)/;
 /* The pieces of one token of a chord line, in order: [{text, chord}], which put together are the token. null when it holds no
    chord or holds something that is neither a chord nor a mark. A token that is a chord as it stands is one piece. */
 export function chordPieces(t){
-  if(t.length > MAX_CHORD) return null;
+  if(t.length > MAX_CHORD || TAB_STRING.test(t)) return null;
   if(splitChord(t)) return [{text:t, chord:true}];
   const cut = t.split(GLUE);                                     // the glue is at the odd places
   if(cut.length < 2) return null;
@@ -85,8 +98,8 @@ export function chordPieces(t){
     while(cut[i + 1] === '-' && /^\d/.test(cut[i + 2]) && splitChord(`${p}-${cut[i + 2]}`)){ p += '-' + cut[i + 2]; i += 2; }   // "D-7" stays D minor 7
     if(p){
       const chord = !!splitChord(p);
-      /* a bare number between dashes is guitar tab ("E|-3-|"), not chords */
-      if(!chord && (!DECOR.test(p) || (/^\d+$/.test(p) && (cut[i - 1] === '-' || cut[i + 1] === '-')))) return null;
+      /* a bare number or x between dashes is guitar tab ("|--3--X--|"), not chords */
+      if(!chord && (!DECOR.test(p) || (FRETS.test(p) && !REPEAT.test(p) && (cut[i - 1] === '-' || cut[i + 1] === '-')))) return null;
       out.push({text:p, chord});
       any = any || chord;
     }
@@ -95,12 +108,23 @@ export function chordPieces(t){
   return any ? out : null;
 }
 
-/* How many characters at the start of a line are its label (0: none). */
+/* How many characters at the start of a line are its label (0: none; a tuning line is all label). A section's name with no
+   colon or bracket is a label only in front of two chords, or of one that is more than a letter: "Verse A" and "Chorus (B)"
+   name the section, "Intro Em7" plays. */
 function labelEnd(line){
+  if(isTuningLine(line)) return line.length;
   const b = line.match(BRACKET_LABEL);
   if(b && !onlyChords(b[1])) return b[0].length;                // "[G D]" is chords, "[Verse A]" a label
   const s = line.match(SECTION_LABEL);
-  return s ? s[0].length : 0;
+  if(!s) return 0;
+  const end = s[0].length;
+  if(s[0].endsWith(':')) return end;
+  const names = [];
+  for(const m of line.slice(end).matchAll(/\S+/g)){
+    for(const p of chordPieces(m[0]) || []) if(p.chord) names.push(splitChord(p.text)[1]);
+    if(names.length > 1) return end;
+  }
+  return names.length && !/^[A-G]$/.test(names[0]) ? end : 0;
 }
 
 /* The chord names on one chord line, in order: no label, brackets or marks. */
@@ -149,17 +173,20 @@ function onlyChords(text){
 export const isChordLine = line => onlyChords(line.slice(labelEnd(line)));
 
 /* A words line that looks like chords with something else on it, so a move of the key leaves it behind: two chords or more, or
-   one that is at least half the line. A chord the app cannot read counts ("Cmaj13x9"). "A" and "Am" alone are words. */
+   one that is at least half the line. A chord the app cannot read counts ("Cmaj13x9"). "A" and "Am" alone are words, and so is
+   one lone letter that is not first on the line ("Part B", "Drop D"). Tab and tunings are never moved, so they are not said. */
 const UNKNOWN = /^[A-G][#b]?[^\s\d]{0,6}\d.{0,12}$/;
 export function looksLikeChords(line){
   const toks = line.trim().split(/\s+/), hits = [];
-  for(const t of toks){
-    if(t.length > MAX_CHORD) continue;
+  let first = false;                                             // the first thing on the line is a chord
+  for(const [i, t] of toks.entries()){
+    if(t.length > MAX_CHORD || TAB_STRING.test(t) || isTuning(t)) continue;
     const pieces = chordPieces(t);
-    if(pieces){ for(const p of pieces) if(p.chord) hits.push(splitChord(p.text)[1]); }
+    if(pieces){ for(const p of pieces) if(p.chord){ hits.push(splitChord(p.text)[1]); first ||= i === 0; } }
     else if(UNKNOWN.test(t.replace(/^[([{|]+/, ''))) hits.push(t);
   }
   if(!hits.some(h => h !== 'A' && h !== 'Am')) return new Set(hits).size > 1;
+  if(hits.length === 1 && !first && /^[A-G]$/.test(hits[0])) return false;
   return hits.length > 1 || toks.length <= 2;
 }
 
@@ -205,16 +232,16 @@ const MAX_HEAD = 500;                                            // a {title} or
 
 export function readChart(text){
   const out = {title:'', artist:'', key:'', capo:0, rows:[]};
-  let capoSeen = false, named = null;                            // the first capo found wins; named: the first key the chart names
+  let capoSeen = false, named = null, chorded = false;           // the first capo found wins; named: the key said above the chords
   /* the PDF's letters have no triangle, so a triangle chord is written out ("CΔ7" -> "Cmaj7", "CΔ" -> "Cmaj7") */
   const plain = t => /[△Δ]/.test(t) ? mapChords(t, c => c.replace(/[△Δ](?=\d)/, 'maj').replace(/[△Δ]/, 'maj7')) : t;
-  const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:kind === 'chords' ? plain(t) : t});
-  /* The first key is the chart's; a later one is kept in its place (dropped below when it says the same key again). `sounds`:
-     a plain "Key:" line names the key that sounds, a {key: } directive the key of the shapes. */
+  const rows = out.rows, push = (kind, t = '') => { chorded ||= kind === 'chords'; rows.push({kind, text:kind === 'chords' ? plain(t) : t}); };
+  /* The first key above the chords is the chart's; any other is kept in its place (dropped below when it says the key that is
+     on already). `sounds`: a plain "Key:" line names the key that sounds, a {key: } directive the key of the shapes. */
   const sayKey = (v, sounds) => {
     const key = normKey(v);
     if(!key) return;
-    if(!named) named = {key, sounds}; else rows.push({kind:'key', key, sounds});
+    if(!named && !chorded) named = {key, sounds}; else rows.push({kind:'key', key, sounds});
   };
   const sayCapo = (n, line) => {                                 // a second capo that says another fret stays as words
     if(!capoSeen){ out.capo = n; capoSeen = true; }
@@ -253,7 +280,7 @@ export function readChart(text){
   /* "Key: Bb" with "Capo 3" is the sound: the shapes are in G. Compared only now, when the capo is known. */
   const sounding = k => k.sounds ? k.key : moveKey(k.key, out.capo), shapes = k => k.sounds ? moveKey(k.key, -out.capo) : k.key;
   const same = k => `${noteIndex(k.replace(/m$/, ''))}${k.endsWith('m') ? 'm' : ''}`;   // "A#" and "Bb" are one key
-  let now = named && same(sounding(named));
+  let now = same(sounding(named || {key:firstKey(rows), sounds:false}));   // no key on top: the one the first chord gives
   const said = rows.flatMap(r => {
     if(r.kind !== 'key') return [r];
     const to = sounding(r), was = now;
