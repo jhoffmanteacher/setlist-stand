@@ -194,7 +194,7 @@ async function download(ctx, a){
   const {rep, lib, local, signal, skip, unskip, wrote, limitedIds} = ctx, LIMIT = ctx.limit;
   const here = local.byId[a.kind].get(a.id) || null, ifUpdated = here && here.updated != null ? here.updated : null;
   const r = a.rec ? {rec:a.rec} : await fetchRecord(ctx, a.kind, a.id);
-  if(r.skip){ skip(a.kind, here || {id:a.id}, r.skip); return; }
+  if(r.skip){ if(!a.ghost) skip(a.kind, here || {id:a.id}, r.skip); return; }       // a ghost row's marker is asked for again next time
   const rec = normalize(a.kind, r.rec), ops = [];
   let archivedCopy = false, moved = false, incoming = null;
   /* A deletion marker is only ever written over nothing or another marker here: over a live record it is a deletion, which is
@@ -243,8 +243,8 @@ async function download(ctx, a){
   }
   ops.push({store:STORE[a.kind], key:a.id, value:rec, ifUpdated});
   const marks = incoming ? mergeIncoming(ctx, rec, incoming, ops) : {got:0, up:false};        // its pages of marks go in the same write (with ifUpdated)
-  try{ await putAll(ops, archivedCopy ? undefined : {fromSync:true}); wrote.add(a.kind + ':' + a.id); rep.got[a.kind]++; if(archivedCopy){ rep.archived++; (rep.archivedNames = rep.archivedNames || []).push(nameOf('song', rec)); } unskip(a.kind, a.id); }
-  catch(err){ if(err && err.name === 'StaleWrite'){ rep.changedMeanwhile++; return; } throw err; }       // edited in another tab meanwhile: the next sync decides again
+  try{ await putAll(ops, archivedCopy ? undefined : {fromSync:true}); wrote.add(a.kind + ':' + a.id); if(!a.ghost) rep.got[a.kind]++; if(archivedCopy){ rep.archived++; (rep.archivedNames = rep.archivedNames || []).push(nameOf('song', rec)); } unskip(a.kind, a.id); }
+  catch(err){ if(err && err.name === 'StaleWrite'){ if(!a.ghost) rep.changedMeanwhile++; return; } throw err; }       // edited in another tab meanwhile: the next sync decides again
   /* Drive's version is here now. A mixed song took it in too and goes back up below: that is not a change on both (it was said as `mixed`). */
   ctx.agree(a.kind, a.id, lib.records[a.kind].get(a.id).u); if(a.clash) rep.both.push(a.clash);
   if(a.kind === 'song' && !here && !rec.deleted) ctx.arrived.add(a.id);          // a new song from Drive, written by this run

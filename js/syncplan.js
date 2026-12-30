@@ -72,8 +72,19 @@ function changedOnBoth(ctx, key, li, ri, loser){
   return !!ctx.synced && loser > ctx.synced && loser <= ctx.startedAt + 864e5;
 }
 
-/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?, mixed?, clash?}], asks: [{kind, id, name, marker, here, marks}]}.
+/* Songs a setlist here names that were deleted elsewhere before this tablet ever had them. A deletion is not otherwise brought to a
+   tablet without the song, so the row would wait for it for ever (setRows() in js/store.js). The marker is brought: nothing here is
+   deleted, and once it is here it is not asked for again. A song record here that cannot be read is left alone. */
+function ghostRows(local, lib){
+  const bad = new Set(local.bad.filter(b => b.kind === 'song').map(b => b.rec.id));
+  const rows = [...local.byId.set.values()].flatMap(st => !st.deleted && Array.isArray(st.items) ? st.items : []);
+  return new Set(rows.filter(it => it && it.type === 'song' && !local.byId.song.has(it.id) && !bad.has(it.id)
+    && (lib.records.song.get(it.id) || {}).d).map(it => it.id));
+}
+
+/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?, mixed?, clash?, ghost?}], asks: [{kind, id, name, marker, here, marks}]}.
    `mixed` ('here' | 'there'): `rec` is one side's record with the other's chart, which is from the side named.
+   `ghost`: a deletion marker brought only to clear a setlist row (ghostRows); it is not counted and not in the report.
    `clash`: the line for rep.both, added by the apply half only once this item is really written.
    It sets ctx.startedAt, ctx.lib and ctx.local (what the apply half then works from), and notes in ctx.agreed every record
    both sides hold as it is. */
@@ -148,6 +159,7 @@ export async function survey(ctx, deferred){
       else work.push({op:'down', kind:a.kind, id:a.id, rec:r.rec, clash});
     }
   }
+  for(const id of ghostRows(local, lib)) work.push({op:'down', kind:'song', id, ghost:true});
   ctx.saveAgreed();
   return {work, asks, skips, survived, local, lib, holdOff};
 }

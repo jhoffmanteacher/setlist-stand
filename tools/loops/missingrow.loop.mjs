@@ -9,13 +9,15 @@
  *  missingrow 3  the ready check says how many songs are not here, never just "All N charts are ready."
  *  missingrow 4  two tablets and the Drive stand-in: a sync brings a setlist without one song, the setlist is edited there, the
  *                next sync fills the row in, and the other tablet still has the song.
+ *  missingrow 5  a song deleted elsewhere BEFORE this tablet ever had it: the sync that finds a row naming it brings the deletion,
+ *                the row goes, nothing is asked or counted and the setlist is not written.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, restoreZip} from './harness.mjs';
 import {openItemMenu, itemAct} from './itemrow.mjs';
-import {songAct} from './songrow.mjs';
+import {songAct, songDelete} from './songrow.mjs';
 import {openTablet, syncTap, readDrive} from './sync-two.mjs';
 
 const T = 1700000000000;
@@ -373,9 +375,73 @@ async function loopSync(ctx){
   } finally { await A.close(); if(B) await B.close(); }
 }
 
+/* ---------- 5: a row whose song was deleted before it ever got here ---------- */
+async function loopGhost(ctx){
+  const A = await openTablet(ctx, {name: 'A', fixtures: true});
+  let B = null, C = null;
+  try{
+    const ids = await A.page.evaluate(async () => {
+      const st = await import('./js/store.js');
+      await st.load();
+      const ids = ['one', 'two', 'three'].map(w => st.state.songs.find(s => s.title.toLowerCase().startsWith(w)).id);
+      await st.saveSet({id: 'gig', name: 'Saturday gig', items: ids.map(id => ({type: 'song', id})), colls: [], created: Date.now()});
+      return ids;
+    });
+    const fin = async (t, what) => { const r = await syncTap(t); assert(r.state === 'finished' && !r.asked.length, `${what}: ${r.title}: ${r.asked.length} asked: ${r.text.slice(0, 300)}`); return r; };
+    const songOn = async t => (await idbAll(t.page, 'songs'))[ids[1]];
+    const rows = async t => { await openSet(t.page, 'gig'); return (await screen(t.page)).map(r => r[1]); };
+    await fin(A, 'A');
+    /* B gets the setlist and not the second song */
+    B = await openTablet(ctx, {name: 'B', share: A});
+    let broken = true;
+    const file = readDrive(A.google).pdfs.get(ids[1]).fileId;
+    B.google.failNext(403, {reason: 'cannotDownloadFile', times: 99, match: e => broken && e.by === 'B' && e.kind === 'download' && e.path.endsWith('/' + file)});
+    await fin(B, 'B without one song');
+    broken = false;
+    /* it is deleted on A (with the real button), then B edits the setlist, so B's rows win */
+    await A.page.reload(); await A.page.waitForSelector('#libList [data-open]');
+    await songDelete(A.page, ids[1]);
+    await sleep(500);
+    await openSet(B.page, 'gig');
+    await B.page.click('#view [data-addbreak]');
+    await B.page.waitForFunction(() => document.querySelectorAll('#items > li').length === 4, null, {timeout: 6000});
+    await fin(A, 'A sends the deletion');
+    const before = (await idbAll(B.page, 'sets')).gig;
+    const r = await fin(B, 'B');
+    assert(!/Got 1 song|Got \d+ songs|Skipped/.test(r.text), 'the marker is counted or listed in the report: ' + r.text);
+    assert((await songOn(B))?.deleted === true, 'the deletion did not come to B');
+    same(await rows(B), ['One-page', 'Three-page', 'Break'], 'B: the row that waited for ever');
+    same((await idbAll(B.page, 'sets')).gig, before, 'the setlist was written on B');
+    /* once it is here it is not asked for again */
+    const marker = [...B.google.files.values()].find(f => !f.trashed && f.appProperties.k === 'song' && f.appProperties.id === ids[1]).id;
+    const reads = () => B.google.requests.filter(e => e.kind === 'download' && e.path.endsWith('/' + marker)).length;
+    const had = reads();
+    await fin(B, 'B again');
+    assert(reads() === had, 'the marker was read again');
+
+    /* a new tablet gets the setlist and the marker in one sync; a marker it cannot read is only passed over */
+    C = await openTablet(ctx, {name: 'C', share: A});
+    let refuse = true;
+    C.google.failNext(403, {reason: 'cannotDownloadFile', times: 99, match: e => refuse && e.by === 'C' && e.kind === 'download' && e.path.endsWith('/' + marker)});
+    const c1 = await fin(C, 'C, the marker refused');
+    assert(!/Skipped/.test(c1.text), 'a marker that could not be read is listed: ' + c1.text);
+    assert(!(await songOn(C)), 'a marker was written though it could not be read');
+    refuse = false;
+    await fin(C, 'C again');
+    assert((await songOn(C))?.deleted === true, 'the next sync did not bring the marker');
+    same(await rows(C), ['One-page', 'Three-page', 'Break'], 'C');
+    await C.close();
+    C = await openTablet(ctx, {name: 'D', share: A});
+    await fin(C, 'D, a new tablet');
+    assert((await songOn(C))?.deleted === true, 'a new tablet: the marker did not come in the run that brought the setlist');
+    same(await rows(C), ['One-page', 'Three-page', 'Break'], 'a new tablet');
+  } finally { await A.close(); if(B) await B.close(); if(C) await C.close(); }
+}
+
 export const loops = [
   {name: 'missingrow 1: a setlist row whose song has not arrived is shown and keeps its place through every edit; Play starts at the tapped song', run: loopEdits},
   {name: 'missingrow 2: Remove takes it off on purpose; only missing songs; a deleted song is dropped at the next edit; an unreadable one is kept', run: loopRemoveAndDeleted},
   {name: 'missingrow 3: the ready check says how many songs of the setlist are not on this tablet', run: loopReady},
   {name: 'missingrow 4: a sync without one song, an edit, the next sync: the song is back in its place on both tablets', run: loopSync},
+  {name: 'missingrow 5: a row for a song deleted before this tablet ever had it goes at the next sync, with nothing asked and the setlist not written', run: loopGhost},
 ];
