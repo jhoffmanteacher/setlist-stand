@@ -1,0 +1,31 @@
+rules_version = '2';
+// ChartShark drop-off: who may do what. A delivery is one small header (drops/ID) and its scrambled pieces (parts).
+// ID comes from the sender's code, so only someone with the code can ask for a delivery, or delete it. Nothing stored is ever edited.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function dayOld(t) { return t < request.time - duration.value(24, 'h'); }
+
+    match /drops/{id} {
+      allow get: if resource == null || !dayOld(resource.data.made);
+      allow list: if dayOld(resource.data.made) && request.query.limit <= 20;
+      allow create: if id.matches('[0-9a-f]{32}')
+        && request.resource.data.keys().hasOnly(['v', 'made', 'parts'])
+        && request.resource.data.made == request.time
+        && request.resource.data.v is int && request.resource.data.v >= 1 && request.resource.data.v <= 99
+        && request.resource.data.parts is int && request.resource.data.parts >= 1 && request.resource.data.parts <= 100;
+      allow delete: if !existsAfter(/databases/$(db)/documents/drops/$(id)/parts/$('0'));
+
+      match /parts/{n} {
+        function drop() { return get(/databases/$(db)/documents/drops/$(id)).data; }
+        allow get: if !dayOld(drop().made);
+        allow create: if n.matches('0|[1-9][0-9]?') && int(n) < drop().parts
+          && (n == '0' || existsAfter(/databases/$(db)/documents/drops/$(id)/parts/$(string(int(n) - 1))))
+          && request.time < drop().made + duration.value(2, 'h')
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() >= 1 && request.resource.data.data.size() <= 1000000;
+        allow delete: if !existsAfter(/databases/$(db)/documents/drops/$(id)/parts/$(string(int(n) + 1)));
+      }
+    }
+  }
+}

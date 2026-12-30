@@ -19,7 +19,8 @@ import {installFakeGoogle} from './fake-google.mjs';
 const CLIENT_ID = '553752641676-d3mb2enmv622rpl2bjlfvqpfe7922h18.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
-const POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/';   // the drop-off: written out, once in this file
+const POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ " + DROP_SOURCE + "; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const FOLDER = 'application/vnd.google-apps.folder';
 const toGoogle = u => /^https:\/\/(accounts\.google\.com|www\.googleapis\.com)([/?#]|$)/.test(u);
 const until = (fn, what, ms, step) => untilRaw(async () => fn(), what, ms, step);      // site-copy's until() wants a promise from fn
@@ -633,7 +634,7 @@ async function loopCsp(ctx){
     const served = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content);
     assert(served === POLICY, 'the Content-Security-Policy is not the agreed one:\n  served  ' + served + '\n  agreed  ' + POLICY);
     const cs = served.split(';').map(x => x.trim()).find(x => x.startsWith('connect-src'));
-    assert(cs === "connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/", 'connect-src is ' + cs);
+    assert(cs === "connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ " + DROP_SOURCE, 'connect-src is ' + cs);
     /* the browser really enforces it: Drive's address is allowed, the sign-in address and any other host are not */
     const tryFetch = url => page.evaluate(async url => {
       let blocked = false; const on = e => { blocked = true; };
@@ -655,7 +656,9 @@ async function loopCsp(ctx){
     const text = f => f === 'index.html' ? html : fs.readFileSync(path.join(root, f), 'utf8');
     for(const f of [...files, 'index.html']){
       if(f === 'js/driveconfig.js') continue;
-      const t = text(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      let t = text(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      if(f === 'js/dropconfig.js') t = t.replace(`'${DROP_SOURCE}'`, "''");          // that one address, once; anything else of Google's there still fails
+      else assert(!t.includes('firestore.') && !t.includes('chartshark-dropoff'), `${f} spells the drop-off's address (it lives in js/dropconfig.js only)`);
       assert(!/googleapis\.com|accounts\.google\.com|googleusercontent\.com|553752641676/.test(t), `${f} holds a Google address or the Client ID (they live in js/driveconfig.js only)`);
     }
     const SECRET = new RegExp(['client' + '_secret', 'GOCSPX' + '-'].join('|'));       // built in pieces so this file does not trip the repo check for the same words

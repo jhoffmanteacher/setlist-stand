@@ -1,7 +1,6 @@
 /* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, ask about pen marks when there are some,
-   make the package, then send it from the share sheet
-   (the zip inside a one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself) or, where nothing can be shared,
-   save the zip. */
+   make the package, then hand it on: with a code the other person types (js/dropui.js), from the share sheet (the zip inside a
+   one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself), or saved as a file. */
 import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';
 import {state, songById} from './store.js';
 import {explainError} from './errors.js';
@@ -9,6 +8,8 @@ import {makePackage, songIdsOf} from './sharepack.js';
 import {wrapPackage} from './sharepdf.js';
 import {readMarks} from './shareink.js';
 import {INK_LIMITS} from './syncink.js';
+import {MAX_DROP} from './dropcode.js';
+import {sendByCode} from './dropui.js';
 
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 
@@ -16,25 +17,25 @@ const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
 export async function shareSongs(){
   if(!state.songs.length){ toast('Add some songs first'); return; }
   const ids = await pick(state.songs.map(s => ({id:s.id, title:s.title, archived:s.archived, song:s.song, artist:s.artist, version:s.version})), {title:'Share songs', button:'Share', needOne:true});
-  if(ids.length) await sharePackage(ids, null, 'Songs');
+  if(ids.length) await sharePackage(ids, null, 'Songs', null);
 }
 
 /* One song, from its menu in the Library. */
 export async function shareSong(id){
-  const s = songById(id); if(s) await sharePackage([id], null, s.title);
+  const s = songById(id); if(s) await sharePackage([id], null, s.title, s.title);
 }
 
 /* Setlist: every song it uses once, with its order and breaks. */
 export async function shareSet(set){
   const ids = songIdsOf(set);
   if(!ids.length){ toast('This setlist has no songs to share'); return; }
-  await sharePackage(ids, set, set.name);
+  await sharePackage(ids, set, set.name, set.name);
 }
 
 /* A share sheet refuses files over 50 MB in Chrome, and canShare() does not say so. The PDF wrapper is a second copy of the zip plus
    a page, so above this it is not built and the zip is offered instead (an iPad can send it; where Chrome refuses, the toast says
-   to use Save file). An object so a test can lower it. */
-export const limits = {maxZipShare:45 * 1024 * 1024};
+   to use Save file). maxDrop: the biggest package a code can carry. An object so a test can lower them. */
+export const limits = {maxZipShare:45 * 1024 * 1024, maxDrop:MAX_DROP};
 
 /* What to hand the share sheet: the zip inside a PDF, else the zip, else null. PDF first on every device: Chrome's canShare() never
    looks at the type, so it says yes to a zip that share() then rejects. The wrapper is only built when a small dummy PDF says a
@@ -49,7 +50,8 @@ async function shareable(r, base, set){
   return canShareFile(r.blob, base + '.zip') ? {blob:r.blob, name:base + '.zip'} : null;
 }
 
-async function sharePackage(ids, set, label){
+/* codeLabel: what the code is called in its message and in "Codes you sent"; null: "N songs". */
+async function sharePackage(ids, set, label, codeLabel){
   const base = fileName(label) + ' - ChartShark share';
   let stopped = false;
   const m = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
@@ -82,12 +84,7 @@ async function sharePackage(ids, set, label){
   const left = (r.cropped ? '<p class="hint">Crops travel with the charts, but the whole page is in the file: the other person can see what you cropped away.</p>' : '')
     + (r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '')
     + (r.failed ? `<p class="hint">${plural(r.failed, 'mark')} could not be sent.</p>` : '');
-  if(send){ readyDialog(r.count, r.marked, left, send); return; }
-  const name = base + '.zip';
-  saveBlob(r.blob, name);
-  const done = modal(`<h2>Package saved</h2><p>${esc(plural(r.count, 'song'))} ${r.count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${r.marked ? '<p>Your pen marks and notes are in it.</p>' : ''}${left}
-    <div class="btns"><button class="pri" data-x>Done</button></div>`);
-  done.querySelector('[data-x]').onclick = () => done.remove();
+  readyDialog(r, left, send, base + '.zip', codeLabel || plural(r.count, 'song'));
 }
 
 /* Asked only when a chosen song has marks, and never remembered. Resolves to true or false (the box), or null for Cancel. */
@@ -110,21 +107,35 @@ function tooMuchDialog({why, title}){
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 
-function readyDialog(count, marked, left, {blob, name}){
+/* send: what the share sheet takes, or null (then there is no Send file button and Save file saves the zip, `zipName`). */
+function readyDialog({count, marked, blob}, left, send, zipName, label){
+  const code = blob.size <= limits.maxDrop;
   const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, ${marked ? 'with your pen marks and notes' : 'without your pen marks and notes'}.</p>${left}
-    <div class="btns"><button data-x>Cancel</button><button data-save>Save file</button><button class="pri" data-send>Send…</button></div>`);
+    <p class="hint">${code ? '<b>Get a code</b>: the charts wait online for up to 24 hours, scrambled, and the other person types the code in their ChartShark to get them. You both need the internet.' : 'Too big for a code (over 100 MB).'}</p>
+    <div class="btns"><button data-x>Cancel</button><button${code || send ? '' : ' class="pri"'} data-save>Save file</button>${send ? `<button${code ? '' : ' class="pri"'} data-send>Send file…</button>` : ''}${code ? '<button class="pri" data-getcode>Get a code</button>' : ''}</div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
-  m.querySelector('[data-save]').onclick = () => { saveBlob(blob, name); m.remove(); toast('Saved ' + name); };
+  m.querySelector('[data-save]').onclick = () => {
+    if(send){ saveBlob(send.blob, send.name); m.remove(); toast('Saved ' + send.name); return; }
+    saveBlob(blob, zipName); m.remove();
+    savedDialog(count, marked, left, zipName);
+  };
+  if(code) m.querySelector('[data-getcode]').onclick = async () => { if(await sendByCode(blob, label, () => m.remove())) m.remove(); };
+  if(!send) return;
   let sending = false;                                   // share() throws while a share sheet is already open
   m.querySelector('[data-send]').onclick = () => {
     if(sending) return;
     sending = true;
     let p;                                               // called in the tap itself, with no wait before it: the browser insists
-    try{ p = navigator.share({files:[new File([blob], name, {type:blob.type})], title:name}); }
+    try{ p = navigator.share({files:[new File([send.blob], send.name, {type:send.blob.type})], title:send.name}); }
     catch(e){ p = Promise.reject(e); }
     p.then(() => m.remove(), e => {
       sending = false;
       if(m.isConnected && (!e || e.name !== 'AbortError')) toast("Couldn't send it from here. Tap Save file, then attach it to a message.");
     });
   };
+}
+function savedDialog(count, marked, left, name){
+  const done = modal(`<h2>Package saved</h2><p>${esc(plural(count, 'song'))} ${count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${marked ? '<p>Your pen marks and notes are in it.</p>' : ''}${left}
+    <div class="btns"><button class="pri" data-x>Done</button></div>`);
+  done.querySelector('[data-x]').onclick = () => done.remove();
 }

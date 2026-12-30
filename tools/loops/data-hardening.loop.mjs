@@ -12,7 +12,7 @@ import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {FIX, TMP, ROOT, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, download, openShareMenu, answerRestore, closeRestored, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
-import {readPackage} from './share-lib.mjs';
+import {readPackage, passMarks} from './share-lib.mjs';
 
 const ONE = fs.readFileSync(path.join(FIX, 'one-page.pdf')), H1 = sha256(ONE);
 const CRAFTED = '" style="position:fixed;inset:0;opacity:0" data-del="ms123';
@@ -790,7 +790,7 @@ print(json.dumps(out))`;
     await page.click('#tLib');
     await openShareMenu(page, 'share');
     await page.locator('.modal .pick label', {hasText: 'Long xxxxxxxxxx'}).locator('input').check();
-    pkg = (await download(page, () => page.click('.modal [data-ok]'))).file;
+    pkg = (await download(page, async () => { await page.click('.modal [data-ok]'); await passMarks(page); })).file;
     await page.waitForSelector('.modal [data-x]'); await page.click('.modal [data-x]'); await page.waitForFunction(() => !document.querySelector('.modal'));
     const made = await readPackage(pkg);
     assert(made.share.songs.length === 1 && made.share.songs[0].song === LONG.slice(0, 200), 'the package holds a song name of ' + made.share.songs[0].song.length + ' characters');

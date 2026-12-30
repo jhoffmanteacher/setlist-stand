@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-26-1';
+const VERSION = '2026-12-30-3';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -38,6 +38,11 @@ const PRECACHE = [
   'js/store.js',
   'js/recdate.js',
   'js/drawguard.js',
+  'js/drop.js',
+  'js/dropcode.js',
+  'js/dropconfig.js',
+  'js/dropsend.js',
+  'js/dropui.js',
   'js/library.js',
   'js/newversion.js',
   'js/chartfile.js',
@@ -138,14 +143,14 @@ const PRECACHE = [
    (VERSION and this table together); never edit by hand. tools/checks.mjs fails when it is not exactly right. Keyed by the
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
-  './': 'dd6aa14c50ca5541b82e03e5b583dea85da184567b2b272dddb3888fd61304ad',
-  'css/app.css': '345a12ecb7259daae72908ea1e8c76e10bfb133b5db3f155233fceadcec3d545',
+  './': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
+  'css/app.css': '244ce0346c888e87b7c154a2a236c28d75539a576562d4800fe8e98b0eae0c23',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
-  'index.html': 'dd6aa14c50ca5541b82e03e5b583dea85da184567b2b272dddb3888fd61304ad',
-  'js/appmenu.js': '74210c6c4b132c645d55f701330686c80d96be3dc8963d0524c466cca6b408a3',
+  'index.html': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
+  'js/appmenu.js': '5402d50a0c2fe16f76a1d56a4b1f02e32a73f1b2558b6f4b754bd818e2f9bdb6',
   'js/autocrop.js': '484850d46faa7b4954cb7e12ef3fa850b777e0bb0c29e459d9ceebefdc71af0d',
   'js/awake.js': 'c6cb017db3f202560a0b7a0f89437b3645edaee8883d86934ad15a9d55dc1b7a',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
@@ -174,6 +179,11 @@ const HASHES = {
   'js/drivebackup.js': '4a4119d12db2c7bfcd8c1a93b1425ee4fe802164752012390f8f34a4a59559e4',
   'js/driveconfig.js': '40d2d34a011e08376794c6b50996c4ce05df8d379f1432620296e6277347bea0',
   'js/driveops.js': 'c28b19026c8a8d0984beb965998b9e96fb4d0935f05270e47b996c465186e81a',
+  'js/drop.js': 'f8de9b606aaae72032bc68feae316a06bd956c40044bb1430ada72aba0f3e5cf',
+  'js/dropcode.js': '88782c3179fe9949097999d923e3400e1363618f7983016ff1dccce865696773',
+  'js/dropconfig.js': 'd1a972d07148762c7956ea62f7037e9f3c2814bf6bf90f2819f3b1b178f1c69c',
+  'js/dropsend.js': '69e6f7b2e5fd25cc76569b8a7d72ac54709e6d3ee3ad3151c65362d3d9145878',
+  'js/dropui.js': '4608f790bd41e25f658c5642dd21273f4cb3091d0ceb14348e6cdb6b844bf664',
   'js/errors.js': '55ee81614f4a40dbb33e74c8e2c900918b764489e4c27ba375c2c48413b6fd7a',
   'js/gigdate.js': '643caf285e01f169211f68007f0cf97bd6b8a8df6746fe27afa0708dcbb5a4fd',
   'js/gigui.js': '0cbfbe5f492640776327facd541029c4e88cc8b4e19f411c19382e61cb7a8a96',
@@ -202,9 +212,9 @@ const HASHES = {
   'js/restoreplan.js': '326672ed948d5165cab38b30f576902549e51d046732e74bf58f00f81f070715',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
   'js/setlistpdf.js': '24f339a5a4bbdfb6166b22998a4cdc30d120bda7cadc607efd6c661f02144b34',
-  'js/setlists.js': '3c0e9673b0922b0ac50292fb15dbc43aee6ba01053cbc2fb14350b2a39b1e3aa',
+  'js/setlists.js': 'a5cdcfe941b191a07fd3671a85e027359f37eea529a9e21a296930a25e29c10f',
   'js/setlisttext.js': 'd995782e16611e124f37c39648de459e7a6982c4fc3fd5f7b288e9b12fb79c84',
-  'js/share.js': 'afc517ef0155433f9e7d7db5afe1747ec460b0363fd26ab8950019d3e7a83938',
+  'js/share.js': 'ec417501338a3b7a7095d522ea42942e0ded28ee17103870e5bf05788bd707ea',
   'js/shareimport.js': '3c5802221ba51db809d4db072ef7c258c4b0be71e26270b00066da2c477d6711',
   'js/sharein.js': '05011315edc974bf742ff2e49aa44663e50f1fa89d4efb2dd4b6084ca0bbb3da',
   'js/shareink.js': '5f88845bc40a67464a4006159a30a4e957fcec454cae9ad82155dec5a606c4ea',

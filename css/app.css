@@ -552,6 +552,13 @@ button.undobtn:disabled{opacity:.4;cursor:default}      /* nothing to undo (js/u
   .app .top .tabs button{padding:0 8px;font-size:17px}
 }
 
+/* Send charts with a code (js/dropui.js): the code large enough to read across a table, never wider than a 280 px phone */
+.dropcode{margin:4px 0;text-align:center;white-space:nowrap;font:700 min(44px,11vw)/1.3 ui-monospace,Menlo,Consolas,'Courier New',monospace;letter-spacing:.08em;-webkit-user-select:all;user-select:all}
+.codes{display:flex;flex-direction:column;gap:10px}
+.codes h3{font-size:22px;margin:4px 0 0}
+.codes .sent{flex:1 1 180px;min-width:0}
+.codes b{font-family:ui-monospace,Menlo,Consolas,'Courier New',monospace;color:var(--ink);white-space:nowrap}
+
 /* Shown inside another page (js/boot.js): only the message and the link, nothing of the app. */
 body.framed > :not(.framedmsg){display:none !important}
 .framedmsg{padding:40px 20px;text-align:center;font-size:18px}

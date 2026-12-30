@@ -116,3 +116,21 @@ The music is still on the tablet. Do NOT clear the browser's data, uninstall the
    other than https://jhoffmanteacher.github.io/setlist-stand/, another browser or a private window has its own, empty library.
 4. Still stuck: tell Claude exactly what the line says and send the "Problem log" (the button under the Library, when it shows).
    Restore from a backup (situation (d)) only after that.
+
+## (i) Codes stopped working, or somebody misuses the drop-off
+"Send charts with a code" uses a small online database (Firebase, its own project, no card, so it can never cost money). Nothing
+else in ChartShark depends on it: libraries, gigs, backups and Sync go on as before, and Share still has Save file and Send file.
+1. "The online drop-off has used up its free amount for now": most of the free amounts come back by themselves the next day (about
+   midnight in California). Two do not: the space (1 GB in all; it frees up as day-old deliveries are cleared, or with step 2) and
+   what is fetched in a month (10 GB; it comes back with the next month). The console's Usage tab under Firestore shows which one it is.
+2. It happens again and again, or strangers fill it: https://console.firebase.google.com -> the ChartShark project -> Firestore ->
+   Data -> the three dots beside `drops` -> Delete collection. That ends every code still open; no library loses anything.
+3. To close it completely: Firestore -> Rules, replace everything with the four lines below, Publish. Codes then stop working at once.
+   (The app then says "That code no longer works" to somebody with a code, and "did not work as expected" to somebody sending.)
+   `rules_version = '2';`
+   `service cloud.firestore { match /databases/{db}/documents {`
+   `match /{all=**} { allow read, write: if false; }`
+   `} }`
+   To open it again, paste the text of `tools/dropoff/firestore.rules` (`node tools/dropoff/lock-test.mjs --print`) and Publish, then
+   `node tools/dropoff/lock-test.mjs --live` must pass.
+4. Never add a card or a billing account to that project to "fix" it.

@@ -5,10 +5,12 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, download, backupNow, wipe, restoreZip, PDFDocument, openShareMenu, openBackupMenu, openAppMenu, openImport, menuSettled, driveBox, WEBKIT, openSetMenu, annotSettled} from './harness.mjs';
+import {saveFromReady} from './share-lib.mjs';
 import {installFakeGoogle} from './fake-google.mjs';
 import {setAct, setDelete, answerSetDelete} from './setrow.mjs';
 
 const FIXTURES = ['one-page.pdf', 'two-page.pdf', 'three-page.pdf'];
+const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/';   // written out: the project's name, once in this file
 const ALLOWED_SOURCES = new Set(["'self'", "'none'", "'unsafe-inline'", 'data:', 'blob:']);
 
 /* Collects every CSP violation the page reports, from the very first script on. */
@@ -92,11 +94,12 @@ async function cspLoop(ctx){
     assert((dirs['script-src'] || []).join(' ') === "'self'", 'script-src is ' + JSON.stringify(dirs['script-src']));
     /* one outside host is allowed, by the Google Drive work order, and since 2026-11-24 only two paths of it: Drive's two API addresses, in connect-src and nowhere else */
     const GOOGLE_SOURCES = ['https://www.googleapis.com/drive/v3/', 'https://www.googleapis.com/upload/drive/v3/'];
-    assert(JSON.stringify((dirs['connect-src'] || []).filter(x => /^[a-z]+:\/\//i.test(x)).sort()) === JSON.stringify([...GOOGLE_SOURCES].sort()),
-      'connect-src does not hold exactly Drive\'s two API paths: ' + JSON.stringify(dirs['connect-src']));
-    assert(!/unsafe-eval|wasm-unsafe-eval|\*/i.test(metas[0]) && GOOGLE_SOURCES.every(g => metas[0].split(g).length === 2) && !/https?:/i.test(GOOGLE_SOURCES.reduce((t, g) => t.split(g).join(''), metas[0])),
-      'policy allows eval, a wildcard, the whole of www.googleapis.com or a host besides Drive\'s two API paths: ' + metas[0]);
-    for(const [k, v] of Object.entries(dirs)) for(const src of v) assert(ALLOWED_SOURCES.has(src) || (k === 'connect-src' && GOOGLE_SOURCES.includes(src)), `${k} allows "${src}"`);
+    const OUTSIDE = [...GOOGLE_SOURCES, DROP_SOURCE];                                              // and the drop-off (2026-12-30), one database path of one project
+    assert(JSON.stringify((dirs['connect-src'] || []).filter(x => /^[a-z]+:\/\//i.test(x)).sort()) === JSON.stringify([...OUTSIDE].sort()),
+      'connect-src does not hold exactly Drive\'s two API paths and the drop-off: ' + JSON.stringify(dirs['connect-src']));
+    assert(!/unsafe-eval|wasm-unsafe-eval|\*/i.test(metas[0]) && OUTSIDE.every(g => metas[0].split(g).length === 2) && !/https?:/i.test(OUTSIDE.reduce((t, g) => t.split(g).join(''), metas[0])),
+      'policy allows eval, a wildcard, the whole of www.googleapis.com or a host besides Drive\'s two API paths and the drop-off: ' + metas[0]);
+    for(const [k, v] of Object.entries(dirs)) for(const src of v) assert(ALLOWED_SOURCES.has(src) || (k === 'connect-src' && OUTSIDE.includes(src)), `${k} allows "${src}"`);
     for(const k of ['object-src', 'base-uri', 'form-action']) assert((dirs[k] || []).join() === "'none'", `${k} is ${JSON.stringify(dirs[k])}`);
     assert(await page.evaluate(() => document.querySelector('meta[name=referrer]')?.content) === 'no-referrer', 'no referrer meta');
     assert(await page.evaluate(() => window.pdfjsLib.noEval === true && Object.getPrototypeOf(window.pdfjsLib).getDocument !== window.pdfjsLib.getDocument),
@@ -330,8 +333,13 @@ async function dialogLoop(ctx){
     await escapeBack(page, sh, 'Share songs dialog');
     await openShareSongs();
     await page.locator('.modal .pick input').first().check();
-    await download(page, () => page.click('.modal [data-ok]'));
-    await page.locator('.modal [role=dialog]', {hasText: 'Package saved'}).waitFor();
+    await page.click('.modal [data-ok]');
+    await page.locator('.modal [role=dialog]', {hasText: 'Ready to send'}).waitFor();
+    await checkDialog(page, 'Ready to send dialog');
+    await escapeBack(page, sh, 'Ready to send dialog');
+    await openShareSongs();
+    await page.locator('.modal .pick input').first().check();
+    await saveFromReady(page, () => page.click('.modal [data-ok]'), 'Share songs');
     await checkDialog(page, 'Package saved dialog');
     await escapeBack(page, sh, 'Package saved dialog');
 
@@ -669,6 +677,7 @@ const IMPORT_BOX = [
   ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
   ['web', 'From a website or another app', 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'],
   ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
+  ['getcode', 'Get charts with a code', 'Someone sent you a code from their ChartShark'],
   ['import', 'Import a share package', 'Add songs from a file someone sent you'],
   ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file'],
   ['setlist', 'Setlist from a file', 'Make a setlist from a text file or PDF list']];
@@ -676,6 +685,7 @@ const IMPORT_BOX = [
 const APP_ITEMS = (hintSync, coll = '') => [
   ['import', 'Import', 'PDFs, pasted chords, a songbook, a share package, a setlist'],
   ['share', 'Share songs', 'Send charts to another ChartShark user'],
+  ['getcode', 'Get charts with a code', 'Someone sent you a code from their ChartShark'],
   ['sync', 'Sync with Google Drive', hintSync],
   ['backup', 'Back up everything', 'Save one file with every PDF, setlist and note'],
   ['restore', 'Restore from backup', 'Bring your library back from a backup file'],
@@ -700,7 +710,7 @@ async function checkPanel(page, at){
     box.scrollTop = 0;
     return res;
   });
-  assert(JSON.stringify(d.heads) === JSON.stringify(['# Songs', 'import', 'share', '# Back up and sync', 'sync', 'backup', 'restore', 'drive', '# Setlists and more', 'colls', 'dlall', 'pedal']), `${at}: the menu reads ${JSON.stringify(d.heads)}`);
+  assert(JSON.stringify(d.heads) === JSON.stringify(['# Songs', 'import', 'share', 'getcode', '# Back up and sync', 'sync', 'backup', 'restore', 'drive', '# Setlists and more', 'colls', 'dlall', 'pedal']), `${at}: the menu reads ${JSON.stringify(d.heads)}`);
   assert(Math.abs(d.l) < 1 && Math.abs(d.t) < 1 && Math.abs(d.h - d.H) < 1 && Math.abs(d.w - Math.min(360, 0.88 * d.W)) < 1.5, `${at}: the panel is not on the left edge, full height: ${JSON.stringify(d)}`);
   assert(d.close && d.title && d.lastClear && d.over <= 0 && d.boxOver <= 0, `${at}: scrolled to the end, something is covered or too wide: ${JSON.stringify(d)}`);
   /* a press that starts inside and ends outside closes nothing */
@@ -798,6 +808,14 @@ async function shareMenuLoop(ctx){
       for(const t of ['Android', 'iPad: chords', 'iPad: PDFs', 'Chords to ChartShark', 'PDF to ChartShark', 'ChartShark Inbox']) assert(help.includes(t), `${at}: the help box lacks "${t}"`);
       await checkDialog(page, `${at} From a website`);
       await escapeBack(page, MENU, `${at} From a website from the box`);
+      /* Get charts with a code, from the Import box and from the menu itself */
+      for(const [from, open] of [['the Import box', () => openShareMenu(page, 'getcode')], ['the menu', () => openAppMenu(page, 'getcode')]]){
+        await open();
+        await page.locator('.modal.getcode').waitFor({timeout: 5000}).catch(() => { throw new Error(`${at}: Get charts with a code from ${from} opened no box`); });
+        assert(await page.locator('.modal').count() === 1, `${at}: something is still open behind Get charts with a code from ${from}`);
+        await checkDialog(page, `${at} Get charts with a code from ${from}`);
+        await escapeBack(page, MENU, `${at} Get charts with a code from ${from}`);
+      }
       await openShareMenu(page, 'share');
       await page.locator('.modal .pick').waitFor();
       assert((await page.locator('.modal [role=dialog] h2').first().textContent()).startsWith('Share songs'), `${at}: Share songs did not open its list`);
@@ -885,7 +903,7 @@ const SETMENU_ITEMS = (gigHint, colls = true) => [
   ['gig', 'Gig date', gigHint],
   ['ready', 'Ready check', 'Open every chart now to be sure each one is here'],
   ['print', 'Download PDF', 'Save the songs as one PDF'],
-  ['share', 'Share', 'Send this setlist and its songs as one file'],
+  ['share', 'Share', 'Send this setlist and its songs to another ChartShark user'],
   ['dup', 'Duplicate', 'Make a copy of this setlist'],
   ['rename', 'Rename', 'Change the name'],
   ...(colls ? [['colls', 'Collections', 'Choose which collections it is in']] : [])];
@@ -953,7 +971,7 @@ async function setMenuLoop(ctx){
       await page.locator('.modal h2', {hasText: 'Collections of Empty menu'}).waitFor({timeout: 5000});
       await page.locator('.modal fieldset.checks').waitFor();
       await escapeBack(page, more, `${at} Collections from the box`);
-      const sharePk = await download(page, () => viaKeys(page, more, 'share'));
+      const sharePk = await saveFromReady(page, () => viaKeys(page, more, 'share'), `${at} Share from the box`);
       assert(/ChartShark share\.zip$/.test(sharePk.name), `${at}: Share saved ${sharePk.name}`);
       await page.locator('.modal h2', {hasText: 'Package saved'}).waitFor({timeout: 8000});
       await page.keyboard.press('Escape'); await noModal(page);

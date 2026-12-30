@@ -1658,9 +1658,18 @@ async function stepSplitBook(t){
 async function stepShare(t){
   const {page} = t, errs = t.errors.length;
   /* asked only when a chosen song has pen marks: left unticked, Next */
+  /* then "Ready to send": nothing downloads by itself; Save file does it (this browser has no share sheet) */
   const passMarks = async () => {
-    await page.locator('.modal [data-marks]').or(page.locator('.modal h2', {hasText: 'Package saved'})).first().waitFor();
+    const ready = page.locator('.modal h2', {hasText: 'Ready to send'});
+    await page.locator('.modal [data-marks]').or(ready).first().waitFor();
     if(await page.locator('.modal [data-marks]').count()) await page.click('.modal [data-ok]');
+    await ready.waitFor();
+    let early = 0; const on = () => early++;
+    page.on('download', on);
+    await page.waitForTimeout(500);
+    page.off('download', on);
+    assert(!early && !(await page.locator('.modal [data-send]').count()), 'Ready to send: a download before any tap, or a Send file button with no share sheet');
+    await page.click('.modal [data-save]');
   };
   const closeDone = async () => {
     await page.locator('.modal [role=dialog]', {hasText: 'Package saved'}).waitFor();

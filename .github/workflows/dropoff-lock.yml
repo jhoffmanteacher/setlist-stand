@@ -1,0 +1,29 @@
+# The lock of the drop-off ("send charts with a code"): tools/dropoff/firestore.rules in Google's own Firestore emulator.
+# Runs only when those files change (and by hand). It never talks to the real database: that is `lock-test.mjs --live`.
+# Actions are pinned to a full commit SHA, release in a comment (the same pins as checks.yml).
+name: Drop-off lock
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/dropoff/**', '.github/workflows/dropoff-lock.yml']
+  pull_request:
+    paths: ['tools/dropoff/**', '.github/workflows/dropoff-lock.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: node tools/dropoff/lock-test.mjs
+        run: node tools/ci/run-and-annotate.mjs --title "drop-off lock" --log "$RUNNER_TEMP/ci-out/lock.log" --summary '^(all [0-9]+ cases|[0-9]+ of )' --deadline 8 -- node tools/dropoff/lock-test.mjs

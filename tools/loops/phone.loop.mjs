@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, assert, sleep, sha256, snapshot, diff, restoreZip, JSZip, WEBKIT, openAppMenu, openImport, menuSettled} from './harness.mjs';
+import {installFakeFirestore} from './fake-firestore.mjs';
 import {openTablet, syncTap, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
 import {openOn, closeViewer, uiLine, pageOf, entriesOf, PEN} from './sync-ink-kit.mjs';
 
@@ -193,6 +194,18 @@ const SCREENS = [
     last: 'details.howto summary', lastAct: 'none', lastOk: async () => true},
   {name: 'Share songs', open: async p => { await toLib(p); await openAppMenu(p, 'share', {tap: true}); await p.locator('.modal .pick').waitFor(); },
     last: '.pick label', lastOk: async p => (await topModal(p).locator('.pick input').last().isChecked()), lastWhy: 'the last song did not get ticked'},
+  {name: 'Ready to send', open: async p => { await toLib(p); await p.locator('#libList [data-songmenu="ph-long"]').tap(); await p.locator('[data-item="share"]').tap(); await p.locator('.modal [data-getcode]').waitFor(); },
+    last: null},
+  {name: 'Your code', open: async p => {
+      await toLib(p); await p.locator('#libList [data-songmenu="ph-long"]').tap(); await p.locator('[data-item="share"]').tap();
+      await p.locator('.modal [data-getcode]').tap(); await p.locator('.modal.codebox [data-code]').waitFor({timeout: 30000}); },
+    last: null},
+  {name: 'Get charts with a code', open: async p => {
+      await p.evaluate(until => localStorage.setItem('ss-codes', JSON.stringify([
+        {code: 'KX4P7MTR', id: '0123456789abcdef0123456789abcdef', parts: 1, label: 'The Extremely Long Song Name That Goes On and On for a Very Long Time', until},
+        {code: 'WWWWMMMM', id: 'fedcba9876543210fedcba9876543210', parts: 1, label: 'Thursday Jazz Trio at the Harbor Summer Series Opening Night', until}])), Date.now() + 20 * 3600e3);
+      await toLib(p); await openAppMenu(p, 'getcode', {tap: true}); await p.locator('.modal.getcode .codes').waitFor(); },
+    last: '[data-stopcode]', lastOk: async p => /Tap again/.test(await topModal(p).locator('[data-stopcode]').last().innerText()), lastWhy: 'Stop sharing did not ask for its second tap'},
   {name: 'Google Drive box', open: async p => { await toLib(p); await openAppMenu(p, 'drive', {tap: true}); await p.locator('.modal.drivebox').waitFor(); },
     last: '#driveCtl button, #driveCtl p', lastAct: 'none', lastOk: async () => true},
   {name: 'Restore this backup? question', open: async p => { await toLib(p); await p.setInputFiles('#restoreFile', await backupFile()); await p.locator('.modal.restoreask').waitFor({timeout: 120000}); },
@@ -280,7 +293,9 @@ async function reminder(page, mode){
 const libTop = page => page.evaluate(() => { window.scrollTo(0, 0); const r = document.querySelector('#libList .row'); if(!r) return null; const b = r.getBoundingClientRect(); return {top: b.top, bottom: b.bottom, H: innerHeight}; });
 
 async function runSize(ctx, [W, H], out){
-  const rec = recorder(), session = await ctx.session({viewport: {width: W, height: H}, screen: {width: W, height: H}, hasTouch: true, isMobile: true, deviceScaleFactor: 2});
+  /* "Your code" needs a send: the drop-off is the stand-in. (WebKit cannot intercept a request from a page a service worker controls.) */
+  const rec = recorder(), session = await ctx.session({viewport: {width: W, height: H}, screen: {width: W, height: H}, hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: WEBKIT ? 'block' : 'allow'});
+  await installFakeFirestore(session.context);
   const info = {};
   try{
     const {page} = session;

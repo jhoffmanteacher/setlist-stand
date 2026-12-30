@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, snapshot, diff, download, backupNow, restoreZip, wipe, openSetMenu} from './harness.mjs';
-import {importFixtures, songsOf, closeDone, readPackage} from './share-lib.mjs';
+import {importFixtures, songsOf, closeDone, readPackage, passMarks} from './share-lib.mjs';
 import {openTablet, syncTap, reportCounts} from './sync-two.mjs';
 import * as G from '../../js/gigdate.js';
 import {setAct} from './setrow.mjs';
@@ -564,7 +564,7 @@ async function loopBackups(ctx){
     const before = await snapshot(page);
     await toSets(page);
     await openSet(page, st.id);
-    pkgFile = (await download(page, () => openSetMenu(page, 'share'))).file;
+    pkgFile = (await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page); })).file;
     await closeDone(page);
     pk = await readPackage(pkgFile);
     const keys = [];
