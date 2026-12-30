@@ -459,4 +459,43 @@ export const loops = [
   } finally { await s.close(); }
 }},
 
+{name: 'viewer faults 8: page 2 upright, the tablet turned sideways and back, is page 2 again; after turning pages or going to another song it is not', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Three', 3), await chart('Two', 2), await chart('Other', 2)]);
+    const turn = async (size, pages, what, t = c.Three.title) => { await page.setViewportSize(size); await sleep(400); await showing(page, t, pages, what); };
+    const key = async (k, pages, what, t = c.Three.title) => { await page.keyboard.press(k); await showing(page, t, pages, what); };
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Three.id}"]`);
+    await showing(page, c.Three.title, [1], 'setup: the song');
+    await key('ArrowRight', [2], 'Next');
+    await turn(SIDEWAYS, [1, 2], 'sideways');
+    await turn(UPRIGHT, [2], 'upright again after page 2');
+    await turn(SIDEWAYS, [1, 2], 'sideways a second time');
+    await turn(UPRIGHT, [2], 'upright a second time');
+    /* a page turned while sideways: the old page is forgotten */
+    await turn(SIDEWAYS, [1, 2], 'sideways');
+    await key('ArrowRight', [3], 'Next sideways');
+    await key('ArrowLeft', [1, 2], 'Previous sideways');
+    await turn(UPRIGHT, [1], 'upright after turning on and back');
+    /* an odd page stays itself */
+    await key('ArrowRight', [2], 'Next');
+    await key('ArrowRight', [3], 'Next');
+    await turn(SIDEWAYS, [3], 'sideways on page 3');
+    await turn(UPRIGHT, [3], 'upright on page 3');
+    /* another song: nothing of the last one's page comes with it */
+    await toLibrary(page);
+    await putSet(page, 'vf8', [c.Two.id, c.Other.id]);
+    await page.reload(); await page.waitForSelector('#libList, #view');
+    await page.click('#tSets'); await page.click('#view [data-play="vf8"]');
+    await showing(page, c.Two.title, [1], 'setup: the set');
+    await key('ArrowRight', [2], 'Next', c.Two.title);
+    await turn(SIDEWAYS, [1, 2], 'sideways', c.Two.title);
+    await key('ArrowRight', [1, 2], 'Next into the next song', c.Other.title);
+    await turn(UPRIGHT, [1], 'upright in the next song', c.Other.title);
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
 ];

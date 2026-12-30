@@ -19,7 +19,8 @@ export const stage = $('#stage'), viewer = $('#viewer');
    bad: the song showing is a chart that could not be opened (missing, damaged): a placeholder page stands in for it.
    hist: the Undo steps of the song showing (js/ink.js), emptied whenever the song changes. */
 export const V = {queue:[], qi:0, brk:null, bad:false, page:1, n:0, doc:null, id:null, song:null, per:1, two:true, annot:false, finger:false,
-  tool:'pen', color:'#1a1a1a', tok:0, dt:0, busy:false, cache:new PageCache(), prep:new Map(), ink:new Map(), hist:[]};
+  tool:'pen', color:'#1a1a1a', tok:0, dt:0, busy:false, cache:new PageCache(), prep:new Map(), ink:new Map(), hist:[],
+  right:0};      // the even page that was showing when a two-page spread took the odd one before it: one page shows it again (tablet turned back)
 try{ V.two = localStorage.getItem('ss-two') !== '0'; }catch(e){}
 
 /* The back gesture (one history entry per layer, back means Escape) is js/backnav.js. */
@@ -51,7 +52,7 @@ export function closeViewer(){
   inkReset();                 // a gesture still open (no pen-up arrived) saves to its own song and page now
   setAnnot(false);
   viewer.classList.remove('on');
-  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false;
+  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false; V.right = 0;
   zoomReset(false);
   if(V.doc){ killDoc(V.doc); V.doc = null; }
   prune([]);                                  // songs prepared for a turn that never came: closed, their pages released
@@ -167,17 +168,17 @@ async function loadSong(qi, page){
   retire(qi);
   if(!doc){
     setAnnot(false);
-    Object.assign(V, {doc:null, id, qi, n:1, page:1, song:songById(id), ink:new Map(), brk:null, bad:true, hist:[]});
+    Object.assign(V, {doc:null, id, qi, n:1, page:1, right:0, song:songById(id), ink:new Map(), brk:null, bad:true, hist:[]});
     prune(around(qi));
     await draw();
     return;
   }
-  Object.assign(V, {doc, id, qi, n:doc.numPages, song:songById(id), ink, brk:null, bad:false, hist:[]});
+  Object.assign(V, {doc, id, qi, n:doc.numPages, right:0, song:songById(id), ink, brk:null, bad:false, hist:[]});
   /* From here until draw() puts the new pages up, the stage still shows the song just left; its canvases carry the
      old song's marks map (ink._ink), so js/ink.js ignores a pen-down or Clear on them (they would land on THIS song). */
   V.page = 1; calcPer();
   V.page = page === 'last' ? lastStart() : Math.min(Math.max(1, +page || 1), V.n);
-  if(V.per === 2 && V.page % 2 === 0) V.page--;
+  calcPer();
   prune(around(qi));
   await draw();
 }
@@ -191,7 +192,8 @@ function twoFit(){
 const perFor = n => (V.two && fitsTwo() && n > 1) ? 2 : 1;
 function calcPer(){
   V.per = perFor(V.n);
-  if(V.per === 2 && V.page % 2 === 0) V.page--;
+  if(V.per === 2){ if(V.page % 2 === 0){ V.right = V.page; V.page--; } }
+  else if(V.right){ if(V.right === V.page + 1) V.page = V.right; V.right = 0; }
 }
 const lastStartFor = (n, per) => per === 2 ? (n % 2 ? n : n - 1) : n;
 const lastStart = () => lastStartFor(V.n, V.per);
@@ -504,14 +506,14 @@ const shown = () => !!(V.doc || V.brk || V.bad);     // a placeholder holds page
 export async function next(){
   touchReady();                                  // a turn that changes song starts well before draw(): the background pass must already be quiet
   if(V.busy || inkBusy() || !shown()) return;
-  if(!V.brk && V.page + V.per <= V.n){ V.page += V.per; draw(); }
+  if(!V.brk && V.page + V.per <= V.n){ V.right = 0; V.page += V.per; draw(); }
   else if(V.qi < V.queue.length - 1) await goTo(V.qi + 1, 1);
   else if(!V.brk) toast(V.queue.length > 1 ? 'End of set' : 'Last page');     // a set that ends on a break: its page already says End of set
 }
 export async function prev(){
   touchReady();
   if(V.busy || inkBusy() || !shown()) return;
-  if(!V.brk && V.page > 1){ V.page = Math.max(1, V.page - V.per); draw(); }
+  if(!V.brk && V.page > 1){ V.right = 0; V.page = Math.max(1, V.page - V.per); draw(); }
   else if(V.qi > 0) await goTo(V.qi - 1, 'last');
 }
 
