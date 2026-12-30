@@ -387,6 +387,8 @@ export const loops = [
     }
     /* Full screen with only the prefixed call */
     for(const [q, want] of [['?nofs', 'prefixed'], ['?nofs2', 'none']]){
+      /* close the song first: a song left open is put back at the next start (reopen.loop) */
+      await toLibrary(page);
       await page.goto(s.base + 'index.html' + q); await page.waitForSelector('#libList, #view');
       await toLibrary(page);
       await page.click(`#libList [data-open="${c.Crop.id}"]`);

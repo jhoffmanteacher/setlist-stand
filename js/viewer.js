@@ -13,6 +13,7 @@ import {drawn} from './drawguard.js';
 import {keyOf, turnOf, tabbing, pedalBox} from './pedal.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
 import {resetNext, placeNext, nextAgain} from './nextlabel.js';
+import {noteShown, noteClosed} from './reopen.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
 /* cache: rendered pages (js/pagecache.js). prep: queue index -> {id, p: Promise of an open pdf.js document} for the songs
@@ -51,6 +52,7 @@ export function resumeState(){
 }
 export function closeViewer(){
   inkReset();                 // a gesture still open (no pen-up arrived) saves to its own song and page now
+  noteClosed();               // closed by the person: the next start shows the Library (js/reopen.js)
   setAnnot(false);
   viewer.classList.remove('on');
   V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false; V.right = 0;
@@ -92,7 +94,7 @@ function enterFs(){
    refusal (no tap, e.g. the song put back after a reload) is silent. Waits for the switch (at most 600 ms), so the page is drawn
    once, at its full-screen size. */
 const installed = () => { try{ return navigator.standalone !== true && ['standalone', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches); }catch(e){ return false; } };
-async function chartFs(){
+export async function chartFs(){
   const root = document.documentElement;
   if(fsElement() || !installed() || typeof root.requestFullscreen !== 'function') return;
   let p; try{ p = root.requestFullscreen({navigationUI: 'hide'}); }catch(e){ return; }
@@ -431,6 +433,7 @@ function drawBreak(){
   el.querySelector('p:last-child').textContent = nx ? 'Next: ' + (songById(nx.id)?.title || '') : 'End of set';
   setStage(el);
   updateChrome();
+  noteShown();
   /* a break page is the time to ready the songs on both sides (also after a resize or the Two pages toggle emptied the cache) */
   prepare(nextSong(V.qi), 'first'); prepare(prevSong(V.qi), 'last');
 }
@@ -446,6 +449,7 @@ export const BAD_CHART = 'This chart could not be opened. Your music is safe.', 
 function drawBad(){
   setStage(badPage(BAD_CHART));
   updateChrome();
+  noteShown();
   prepare(nextSong(V.qi), 'first'); prepare(prevSong(V.qi), 'last');
 }
 export async function draw(){
@@ -489,6 +493,7 @@ export async function draw(){
   } finally { free(); }
   updateChrome();
   placeNext();                                      // the "Next: ..." label off the music (js/nextlabel.js)
+  noteShown();                                      // where to come back to if the tablet closes the app (js/reopen.js)
   /* Ready the spreads either side, so a turn either way needs no wait; then the songs either side at the ends. */
   const ahead = (start) => { for(let i = 0; i < V.per; i++){ const p = start + i; if(p >= 1 && p <= V.n && !slow.has(V.id + ':' + p)) renderPage(p, W, H, cropOf(V.song, p)).catch(() => {}); } };
   ahead(V.page + V.per);

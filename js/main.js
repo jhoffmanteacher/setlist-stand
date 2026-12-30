@@ -7,6 +7,7 @@ import {importSetlistText} from './setlisttext.js';
 import {openAppMenu} from './appmenu.js';
 import {backupNow, restoreFrom} from './backup.js';
 import {initViewer, openViewer, resumeState} from './viewer.js';
+import {reopen} from './reopen.js';
 import {dropLeftover, sync as syncHistory} from './backnav.js';
 import {initInk} from './ink.js';
 import {initCrop} from './crop.js';
@@ -104,6 +105,7 @@ async function applyResume(){
   const ok = r.queue.filter(e => e.type === 'break' || songById(e.id));
   if(ok.length !== r.queue.length || !ok.some(e => e.type === 'song')) return;   // the library changed: do not guess
   await openViewer(r.queue, r.qi, r.page);     // no tap here, so no new history entry: the one from before the reload is reused (js/backnav.js)
+  return true;
 }
 
 if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // every module loaded and ran: js/boot.js's "did not start" box stays away
@@ -144,7 +146,8 @@ if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // ever
   }
   initChanged().catch(() => {});             // after the first draw: the newest change among the ink pages, for the backup reminder
   announceSignIn(signIn).catch(() => {});      // only when the page came back from a sign-in the person started
-  await applyResume();
+  /* a song put back after an update reload, or else the one that was open when the tablet closed the app (js/reopen.js) */
+  await reopen(await applyResume(), signIn !== null || new URLSearchParams(location.search).has('shared'));
   syncHistory();                               // a resume that could not put the song back drops the entry it would have reused
   /* Something shared to ChartShark from another app (Android): the worker opened ./?shared=1 (js/sharein.js). */
   takeShared().then(handleShared).catch(err => logProblem('share', explainError(err, 'What was shared could not be read.')));
