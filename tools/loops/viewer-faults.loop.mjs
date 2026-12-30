@@ -5,7 +5,7 @@
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
- * 10 and on (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast.
+ * 10 to 12 (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast, the Crop screen turned.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -654,4 +654,79 @@ export const loops = [
   } finally { await s.close(); }
 }},
 
+{name: 'viewer faults 12: the Crop screen follows a turn of the tablet and a graphics reset: all eight handles on the screen, the same box, Auto still Auto\'s, a drag ended, and it saves that box', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    /* page 1 has its words in a narrow block, page 2 wider and lower: a crop for the whole song has to hold both */
+    const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const say = (pg, t, x, y) => pg.drawText(t, {x, y, size: 30, font, color: rgb(0, 0, 0)});
+    const p1 = doc.addPage([612, 792]); say(p1, 'left edge here', 150, 600); say(p1, 'and a foot', 150, 300);
+    const p2 = doc.addPage([612, 792]); say(p2, 'a much wider line than the first page has', 30, 600); say(p2, 'and lower down', 150, 80);
+    const f = path.join(TMP, 'vf-Turned.pdf'); fs.writeFileSync(f, await doc.save());
+    const c = await importFiles(page, [f]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Turned.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Turned.title, [1], 'setup: the song');
+    const openCrop = async () => { await page.click('#vCrop'); await page.waitForFunction(() => !document.querySelector('#cropper').hidden && document.querySelector('#cropHint').textContent === 'Page 1 of 2'); };
+    const boxNow = () => page.evaluate(() => { const s = document.querySelector('#cropBox').style; return ['left', 'top', 'width', 'height'].map(k => parseFloat(s[k]) / 100); });
+    const screen = () => page.evaluate(() => {
+      const st = document.querySelector('#cropStage').getBoundingClientRect(), sh = document.querySelector('#cropSheet').getBoundingClientRect(), cv = document.querySelector('#cropCv');
+      return {sheetIn: sh.left >= st.left - 1 && sh.right <= st.right + 1 && sh.top >= st.top - 1 && sh.bottom <= st.bottom + 1, sheet: [Math.round(sh.width), Math.round(sh.height)],
+        handles: [...document.querySelectorAll('#cropBox .ch')].filter(h => { const r = h.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= st.bottom; }).length,
+        cv: [cv.width, cv.height]};
+    });
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < .002);
+    const drag = async (h, dx, dy, lift = true) => { const r = await page.locator(`#cropBox .ch[data-h=${h}]`).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, {steps: 4}); if(lift) await page.mouse.up(); };
+    const turn = async size => { const was = (await screen()).sheet; await page.setViewportSize(size);
+      await waitFor(async () => { const n = await screen(); return String(n.sheet) !== String(was) && n.sheetIn; }, async () => `the Crop screen was not drawn again at ${size.width}x${size.height}: ${fmt(await screen())}`, 4000);
+      await sleep(200); };
+    await openCrop();
+    await drag('nw', 60, 50); await drag('se', -40, -70);
+    const mine = await boxNow();
+    assert(mine[0] > .05 && mine[1] > .03 && mine[2] < .95 && mine[3] < .95, 'setup: the handles did not move the box: ' + fmt(mine));
+    for(const size of [UPRIGHT, SIDEWAYS, UPRIGHT]){
+      await turn(size);
+      const n = await screen();
+      assert(n.handles === 8 && n.sheetIn, `at ${size.width}x${size.height} the Crop screen does not fit: ${fmt(n)}`);
+      assert(same(await boxNow(), mine), `the box changed with the turn: ${fmt(mine)} is now ${fmt(await boxNow())}`);
+    }
+    /* a finger on a handle while the tablet turns: the drag ends there */
+    await drag('e', -30, 0, false);
+    const held = await boxNow();
+    await turn(SIDEWAYS);
+    await page.mouse.move(300, 300, {steps: 3}); await page.mouse.up(); await sleep(150);
+    assert(same(await boxNow(), held), `a drag under way went on after the turn: ${fmt(held)} became ${fmt(await boxNow())}`);
+    /* the graphics reset: the page canvas comes back empty */
+    const dark = () => page.evaluate(() => { const cv = document.querySelector('#cropCv'); if(!cv.width) return 0; const t = document.createElement('canvas'); t.width = 120; t.height = 160;
+      const x = t.getContext('2d', {willReadFrequently: true}); x.drawImage(cv, 0, 0, 120, 160); const d = x.getImageData(0, 0, 120, 160).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100 && d[i] < 128) n++; return n; });
+    assert(await dark() > 10, 'setup: the Crop screen\'s page has no dark pixels');
+    await page.evaluate(() => { const cv = document.querySelector('#cropCv'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.dispatchEvent(new Event('contextrestored')); });
+    await waitFor(async () => await dark() > 10, 'after a graphics reset the Crop screen stayed white', 4000);
+    assert(same(await boxNow(), held), 'the box changed with the graphics reset');
+    const nothing = (await idbAll(page, 'songs'))[c.Turned.id].crop;
+    assert(!nothing, 'turning saved a crop by itself: ' + fmt(nothing));
+    await page.click('#cropPage');
+    await waitFor(async () => (await idbAll(page, 'songs'))[c.Turned.id].crop?.pages?.[1], 'Crop this page saved nothing');
+    const r = (await idbAll(page, 'songs'))[c.Turned.id].crop.pages[1];
+    assert(same([r.x, r.y, r.w, r.h], held), `Crop this page saved ${fmt(r)}, the box was ${fmt(held)}`);
+    /* Auto, a turn, then Crop whole song: it is still Auto's box, so every page is looked at */
+    await openCrop();
+    await page.click('#cropReset'); await waitFor(() => page.evaluate(() => document.querySelector('#cropper').hidden), 'Reset did not close');
+    await openCrop();
+    await page.click('#cropAuto');
+    await waitFor(() => page.evaluate(() => /Box set around the music/.test(document.querySelector('#cropHint').textContent)), 'Auto set no box');
+    const auto = await boxNow();
+    await turn(UPRIGHT);
+    assert(same(await boxNow(), auto), 'the turn changed Auto\'s box');
+    assert(/Box set around the music/.test(await page.textContent('#cropHint')), 'the turn took Auto\'s words off the bar: ' + await page.textContent('#cropHint'));
+    await page.click('#cropSong');
+    await waitFor(async () => (await idbAll(page, 'songs'))[c.Turned.id].crop?.all, 'Crop whole song saved nothing', 8000);
+    const all = (await idbAll(page, 'songs'))[c.Turned.id].crop.all;
+    assert(all.x < 35 / 612 && all.y + all.h > 1 - 85 / 792, 'after a turn Auto\'s box was taken for the person\'s own: page 2\'s music is cut by ' + fmt(all));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
 ];

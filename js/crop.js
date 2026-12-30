@@ -30,10 +30,13 @@ export async function openCropper(){
   $('#cropper').hidden = false;
   await showPage(V.page);
 }
-/* Shows page pn in the editor (the arrows in the bar move between pages, so any page of a spread can be cropped). */
-async function showPage(pn){
+/* Shows page pn in the editor (the arrows in the bar move between pages, so any page of a spread can be cropped).
+   keep: the same page shown again at a new size (redo()): the box, whether it is Auto's, and the bar's words stay. */
+let shownPn = 1;
+async function showPage(pn, keep){
   const cropper = $('#cropper'), stage = $('#cropStage'), token = ++loadTok;
-  st = null;
+  if(!keep) st = null;
+  shownPn = pn;
   const W = stage.clientWidth - 32, H = stage.clientHeight - 32;
   let r;
   try{ r = await renderPage(pn, W, H, null); }catch(e){ if(token === loadTok) close(); return; }
@@ -41,11 +44,28 @@ async function showPage(pn){
   const cv = $('#cropCv'); cv.width = r.cv.width; cv.height = r.cv.height;
   cv.getContext('2d').drawImage(r.cv, 0, 0);
   const sh = sheet(); sh.style.width = r.cw + 'px'; sh.style.height = r.ch + 'px';
-  const cur = cropOf(V.song, pn);
-  st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
+  if(!keep){
+    const cur = cropOf(V.song, pn);
+    st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
+  }
   place();
-  pageLine();
+  if(!keep) pageLine();
   $('#cropPrev').disabled = pn <= 1; $('#cropNext').disabled = pn >= V.n;
+}
+/* The tablet was turned, or reset its graphics (the page came back white): the same page is shown again at the new size, 150 ms
+   later like the viewer's pages. A drag ends where it is (its finger is measured against the old size). While Auto or Crop whole
+   song is looking at pages, it waits. Nothing is saved. */
+let again = 0, drag = null;
+function redo(reset){
+  if($('#cropper').hidden) return;
+  drag = null;
+  clearTimeout(again);
+  again = setTimeout(() => {
+    if($('#cropper').hidden) return;
+    if(busy){ redo(reset); return; }
+    if(reset) V.cache.clear();              // the pages kept are as white as this one, and the viewer's own redraw may come later
+    showPage(st ? st.pn : shownPn, !!st);
+  }, 150);
 }
 /* Closing frees the editor's page-sized canvas (iPad Safari takes canvas memory back only from an emptied canvas). */
 function close(){
@@ -155,8 +175,9 @@ export function initCrop(){
   addEventListener('keydown', e => { if(e.key === 'Escape' && !$('#cropper').hidden) close(); });   // also while the page is still being drawn (st not set yet): Escape and back close it
 
   /* dragging: a handle resizes, the box body moves */
-  let drag = null;
   const stageEl = $('#cropStage');
+  addEventListener('resize', () => redo(false));
+  $('#cropCv').addEventListener('contextrestored', () => redo(true));
   stageEl.addEventListener('pointerdown', e => {
     if(!st || busy) return;
     const h = e.target.closest('.ch'), inBox = e.target.closest('#cropBox');

@@ -141,6 +141,8 @@ const FAULTS = [
     loop: 'ink: the eraser', why: 'the eraser deletes a text note it passes over (notes are only deleted from their own menu)'},
   {id: 'crop-xy-swapped', file: 'js/crop.js', find: 'rect = {x:round(st.rect.x), y:round(st.rect.y)', replace: 'rect = {x:round(st.rect.y), y:round(st.rect.x)',
     loop: 'model.loop', why: 'the saved crop is not the one drawn (the print crop loop takes the saved crop as truth, so only the model, which checks it against the drag, can see this)'},
+  {id: 'crop-screen-not-turned', file: 'js/crop.js', find: "addEventListener('resize', () => redo(false));", replace: '',
+    loop: 'viewer faults 12', why: 'turning the tablet with Crop open leaves the page at the old size and handles off the screen'},
   {id: 'reload-on-every-controllerchange', file: 'js/boot.js',
     find: "sw.addEventListener('controllerchange', () => { if(asked && !quiet()) reloadNow(); else if(!asked) heal(); });",
     replace: "sw.addEventListener('controllerchange', () => { if(!reloaded){ reloaded = true; location.reload(); } });",
