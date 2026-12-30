@@ -71,6 +71,7 @@ async function upload(ctx, a){
     if(have && !rec.deleted) props.d = null;      // Drive MERGES properties on an update: without this a kept record would stay flagged as a deletion marker
     await putFile({fileId:have && have.fileId, parent:layout.data, name:recordFileName(a.kind, a.id), mime:'application/json',
       appProperties:props, bytes:JSON.stringify(rec)}, {signal});
+    ctx.agree(a.kind, a.id, li.u); if(a.clash) rep.both.push(a.clash);       // Drive took it: what it held is gone, and this is what both have
     if(a.kind === 'song' && rec.deleted){ const pf = lib.pdfs.get(a.id); if(pf) await trashFile(pf.fileId, {signal}); }      // the marker is up first; its PDF goes to the Drive bin after
     rep.sent[a.kind]++; ctx.refusals = 0; unskip(a.kind, a.id);
     if(a.kind === 'song') ctx.sent.set(a.id, rec.deleted ? 'deleted' : 'live');       // what Drive holds now for it (the marks follow it)
@@ -215,6 +216,8 @@ async function download(ctx, a){
   const marks = incoming ? mergeIncoming(ctx, rec, incoming, ops) : {got:0, up:false};        // its pages of marks go in the same write (with ifUpdated)
   try{ await putAll(ops, archivedCopy ? undefined : {fromSync:true}); wrote.add(a.kind + ':' + a.id); rep.got[a.kind]++; if(archivedCopy){ rep.archived++; (rep.archivedNames = rep.archivedNames || []).push(nameOf('song', rec)); } unskip(a.kind, a.id); }
   catch(err){ if(err && err.name === 'StaleWrite'){ rep.changedMeanwhile++; return; } throw err; }       // edited in another tab meanwhile: the next sync decides again
+  /* Drive's version is here now. A mixed song took it in too and goes back up below: that is not a change on both (it was said as `mixed`). */
+  ctx.agree(a.kind, a.id, lib.records[a.kind].get(a.id).u); if(a.clash) rep.both.push(a.clash);
   if(a.kind === 'song' && !here && !rec.deleted) ctx.arrived.add(a.id);          // a new song from Drive, written by this run
   if(a.kind === 'song') ctx.downNow.add(a.id);                                    // written from Drive in this round of downloads (js/syncmarks.js)
   rep.marks.got += marks.got;
