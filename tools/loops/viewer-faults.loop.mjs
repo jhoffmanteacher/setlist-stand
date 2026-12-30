@@ -5,7 +5,7 @@
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
- * 10 and on (2026-12-30): a note saved after the tablet was turned.
+ * 10 and on (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -602,6 +602,54 @@ export const loops = [
     await page.click('.modal [data-del]'); await sleep(300);
     assert(!(await stored()).length, 'setup: the note was not deleted: ' + fmt(await stored()));
     assert(await painted() === 0, 'the note deleted after turning the tablet is still on the page: ' + await painted() + ' pixels painted');
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 11: the eraser takes a line drawn very fast wherever it is crossed, also by a very quick wipe, and nothing it does not reach', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Fast', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Fast.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Fast.title, [1], 'setup: the song');
+    await page.click('#vAnn'); await annotSettled(page);
+    const b = await page.locator('#stage .sheet').boundingBox(), P = (fx, fy) => [b.x + b.width * fx, b.y + b.height * fy];
+    const live = async () => ((await idbAll(page, 'ink'))[c.Fast.id + ':1']?.strokes || []).filter(x => !x.deleted);
+    const count = async n => waitFor(async () => (await live()).length === n, async () => `want ${n} strokes, there are ${(await live()).length}: ${fmt((await live()).map(x => x.p))}`, 3000);
+    const gesture = async pts => { await page.mouse.move(...pts[0]); await page.mouse.down(); for(const p of pts.slice(1)) await page.mouse.move(...p); await page.mouse.up(); await sleep(150); };
+    /* four lines of two or three points each, drawn very fast, and a dot */
+    for(const fy of [.3, .5, .7]) await gesture([P(.1, fy), P(.5, fy), P(.9, fy)]);
+    await gesture([P(.1, .9), P(.9, .9)]);
+    await gesture([P(.6, .15)]);
+    await count(5);
+    assert((await live()).slice(0, 4).every(x => x.p.length <= 3), 'setup: the lines were not drawn as two or three points: ' + fmt(await live()));
+    await page.click('#tools [data-tool=erase]');
+    const has = async y => (await live()).some(x => Math.abs(x.p[0][1] - y) < .02);
+    /* a wipe that stops short of the line (25 px above it) takes nothing */
+    await gesture([[P(.25, .3)[0], P(.25, .3)[1] - 90], [P(.25, .3)[0], P(.25, .3)[1] - 25]]);
+    await sleep(200);
+    assert((await live()).length === 5, 'a wipe that stopped 25 px short of a line erased it');
+    /* crossing between the line's points, the eraser seen only well above and well below it */
+    await gesture([[P(.25, .3)[0], P(.25, .3)[1] - 60], [P(.25, .3)[0], P(.25, .3)[1] + 60]]);
+    await count(4);
+    assert(!(await has(.3)), 'the wipe across the first line took another one');
+    /* a wipe so quick that nothing is seen between putting the eraser down and lifting it */
+    await page.evaluate(([x, y0, y1]) => {
+      const at = (type, y, more) => document.querySelector('#stage .ink').dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 41, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, ...more}));
+      at('pointerdown', y0, {buttons: 1}); at('pointerup', y1, {buttons: 0});
+    }, [P(.3, .5)[0], P(.3, .5)[1] - 60, P(.3, .5)[1] + 60]);
+    await count(3);
+    assert(!(await has(.5)), 'the down-and-up wipe across the second line took another one');
+    /* one long sweep across two lines at once, on a slant */
+    await gesture([P(.7, .63), P(.75, .97)]);
+    await count(1);
+    assert((await live())[0].p.length === 1, 'the dot is not the one left: ' + fmt(await live()));
+    /* a stroke of one point, crossed between two eraser places */
+    await gesture([[P(.6, .15)[0] - 70, P(.6, .15)[1]], [P(.6, .15)[0] + 70, P(.6, .15)[1]]]);
+    await count(0);
     noErrors(s);
   } finally { await s.close(); }
 }},
