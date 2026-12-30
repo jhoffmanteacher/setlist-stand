@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, restoreZip, download, openBackupMenu} from './harness.mjs';
-import {songAct} from './songrow.mjs';
+import {songAct, songDelete} from './songrow.mjs';
 import {passMarks, closeDone} from './share-lib.mjs';
 
 const ONE = fs.readFileSync(path.join(FIX, 'one-page.pdf')), H = sha256(ONE);
@@ -316,7 +316,7 @@ export const loops = [
   } finally { await s.close(); }
 }},
 
-{name: 'backupself i: one chart that cannot be read is tried twice, named, and the backup goes on; a song with no PDF is named too; the rest restores byte for byte', async run(ctx){
+{name: 'backupself i: one chart that cannot be read is tried twice, named, and the backup goes on but does not count; a song with no PDF is named too; the rest restores byte for byte', async run(ctx){
   const s = await ctx.session({serviceWorkers: 'block'}), {page} = s;
   try{
     await s.goto();
@@ -332,9 +332,11 @@ export const loops = [
     await box.waitFor({timeout: 10000});
     const text = (await box.innerText()).replace(/\s+/g, ' ');
     assert(/Backup saved, but 2 songs could not be put in it:/.test(text) && text.includes('"Song b"') && text.includes('"Song e"'), 'the box does not name both songs: ' + text);
+    /* "still on this tablet" is not true of a song with no PDF */
+    assert(!/still on this tablet/.test(text) && text.includes('Nothing on this tablet was changed.'), 'the box says something untrue of a song with no PDF: ' + text);
     await box.locator('[data-x]').click();
     assert(await page.evaluate(() => window.__failed.length) === 2, 'the unreadable chart was read ' + await page.evaluate(() => window.__failed.length) + ' times, expected 2');
-    assert(Number(await lastBackup(page)) > 12345, 'the last-backup time was not set');
+    assert(await lastBackup(page) === '12345', 'a backup that lacks a chart was counted: ' + await lastBackup(page));
     const lib = await libraryJson(file);
     assert(lib.songs.map(x => x.id).sort().join() === 'a,c,d', 'songs in the backup: ' + lib.songs.map(x => x.id).join());
     assert(Object.keys(lib.ink).join() === 'a:1', 'marks in the backup: ' + Object.keys(lib.ink).join());
@@ -358,6 +360,7 @@ export const loops = [
     page.on('download', () => downloads++);
     const cases = [
       ['no chart can be read (the records can)', {blobs: Object.fromEntries(Object.values(PART).map(b => [b.length, ALWAYS]))}],
+      ['one chart reads and the rest do not', {blobs: Object.fromEntries(['b', 'c', 'd'].map(id => [PART[id].length, ALWAYS]))}],
       ['no read of a chart or a song answers', {gets: {'files/*': ALWAYS, 'songs/*': ALWAYS}}],
       ['one chart and then its own record do not answer', {gets: {'files/b': ALWAYS, 'songs/b': ALWAYS}}]];
     for(const [what, fail] of cases){
@@ -392,6 +395,40 @@ export const loops = [
     assert(lib.songs.map(x => x.id).sort().join() === 'a,b,c,d', 'songs in the backup: ' + lib.songs.map(x => x.id).join());
     for(const id of ['a', 'b', 'c', 'd']) assert(sha256(await zip.file(`files/${id}.pdf`).async('nodebuffer')) === sha256(PART[id]), `${id}: not the stored bytes`);
     assert(Object.keys(lib.ink).sort().join() === 'a:1,b:1', 'marks in the backup: ' + Object.keys(lib.ink).join());
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+{name: 'backupself l: a backup that lacks a chart is saved and named but the reminder stays, and goes once the damaged song is deleted and a new backup made', async run(ctx){
+  const s = await ctx.session({serviceWorkers: 'block'}), {page} = s;
+  try{
+    await s.goto();
+    await fourSongs(page);
+    await page.evaluate(() => localStorage.setItem('ss-last-backup', '1000'));            // before the songs' own times (2000): they count as changed
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    const nudge = () => page.locator('#libNudge').innerText();
+    assert(/Changes since your last backup/.test(await nudge()), 'no reminder before the backup: ' + await nudge());
+    await failReads(page, {blobs: {[PART.c.length]: ALWAYS}});
+    const {file} = await backupNow(page);
+    const box = page.locator('.modal.backupleft');
+    await box.waitFor({timeout: 10000});
+    const text = (await box.innerText()).replace(/\s+/g, ' ');
+    assert(/Backup saved, but 1 song could not be put in it: "Song c" \(its chart could not be read\)/.test(text), 'the box does not name the chart: ' + text);
+    assert(text.includes('This backup does not clear the reminder to back up') && /Add PDFs.*delete the damaged one, then back up again/.test(text), 'the box does not say what to do: ' + text);
+    await box.locator('[data-x]').click();
+    assert((await libraryJson(file)).songs.map(x => x.id).sort().join() === 'a,b,d', 'the other songs are not in the backup');
+    assert(await lastBackup(page) === '1000', 'a backup that lacks a chart was counted: ' + await lastBackup(page));
+    assert(/Changes since your last backup/.test(await nudge()), 'the reminder went after a backup that lacks a chart: ' + await nudge());
+
+    await songDelete(page, 'c');
+    await page.waitForFunction(() => !document.querySelector('#libList [data-songmenu="c"]'));
+    await clear(page);
+    await backupNow(page);
+    await toast(page, /^Backup saved$/, 'the backup after the delete');
+    assert(!(await page.locator('.modal.backupleft').count()), 'something was said to be left out');
+    assert(Number(await lastBackup(page)) > 1000, 'the whole backup was not counted');
+    await page.waitForFunction(() => !/backup|backed up/i.test(document.querySelector('#libNudge').textContent), null, {timeout: 5000})
+      .catch(async () => { throw new Error('the reminder stays after a whole backup: ' + await nudge()); });
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }}

@@ -71,11 +71,11 @@ export async function ensureBackups(layout, {signal} = {}){
   return ensureSub(layout.home, 'backups', {signal});
 }
 /* The backup copies in the folder, NEWEST first (Drive's own createdTime, then the larger file id): only files with the mark k:'backup'
-   (a file someone put there by hand is not ours and is never listed, so it is never trashed). */
+   (a file someone put there by hand is not ours and is never listed, so it is never trashed). part: the copy lacks a chart. */
 export async function listBackups(folderId, {signal} = {}){
   const out = [];
   for(const f of await listAll({q:`'${folderId}' in parents and trashed = false`, fields:LIST_FIELDS, pageSize:'1000'}, {signal}))
-    if(f.appProperties && f.appProperties.k === 'backup' && okFileId(f.id)) out.push({id:f.id, name:f.name, createdTime:String(f.createdTime || ''), size:Number(f.size) || 0});
+    if(f.appProperties && f.appProperties.k === 'backup' && okFileId(f.id)) out.push({id:f.id, name:f.name, createdTime:String(f.createdTime || ''), size:Number(f.size) || 0, part:f.appProperties.part === '1'});
   return out.sort((a, b) => -byAge(a, b));
 }
 
