@@ -20,7 +20,8 @@ import {incomingPages, mergeIncoming} from './syncmarks.js';
 const STORE = {coll:'colls', song:'songs', set:'sets'};
 const HEX64 = /^[0-9a-f]{64}$/;
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-const sha256 = async blob => hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+const digestOf = async bytes => hex(await crypto.subtle.digest('SHA-256', bytes));
+const sha256 = async blob => digestOf(await blob.arrayBuffer());
 /* What the app itself accepts as a PDF: the header within the first 1024 bytes (junk may come before it), or pdf.js opens it. */
 async function isPdf(blob){
   if((await blob.slice(0, 1024).text()).includes('%PDF-')) return true;
@@ -32,6 +33,22 @@ export const replacedVersion = v => {
   const keep = String(v || '').slice(0, 200 - tag.length - 2).trim();
   return keep ? keep + ', ' + tag : tag;
 };
+
+/* ---------- this tablet's stored charts ---------- */
+/* A stored chart that will not read is one song's trouble: it is listed and the rest of the sync goes on. Five in a row is the
+   tablet's storage, not a chart: the run stops. (Counted by song: one chart can be tried twice in a run.) */
+function unreadable(ctx, rec){
+  if(ctx.unread.add(rec.id).size >= 5) throw Object.assign(new Error('storage is not answering'), {plain:'This tablet\'s storage is not answering. Reload ChartShark and try again.'});
+  ctx.skip('song', rec, 'its PDF could not be read on this tablet'); syncPending();
+}
+/* The stored chart of song `rec`: {blob, bytes} (no blob: none is stored), or null when it will not read. */
+async function storedPdf(ctx, rec){
+  try{
+    const blob = await get('files', rec.id), bytes = blob ? await blob.arrayBuffer() : null;
+    ctx.unread.clear();
+    return {blob, bytes};
+  }catch(e){ unreadable(ctx, rec); return null; }
+}
 
 /* ---------- up: this tablet's version goes to Drive ---------- */
 /* Whether song `id` is on Drive with chart `h`: its PDF (put there by this run, or listed so) and its record (sent live by this run, or
@@ -51,9 +68,11 @@ async function sendPdf(ctx, rec){
      go, either half, leaves this one waiting. */
   const may = rp && ctx.mayReplace.get(rec.id + ':' + rp.h);
   if(rp && (!may || (may.keeper && !onDrive(ctx, may.keeper, rp.h)))){ skip('song', rec, WAITS); syncPending(); return false; }
-  const blob = await get('files', rec.id);
+  const stored = await storedPdf(ctx, rec);
+  if(!stored) return false;
+  const {blob, bytes} = stored;
   if(!blob){ skip('song', rec, 'its PDF is missing on this tablet'); return false; }
-  if(await sha256(blob) !== h){ skip('song', rec, 'its PDF on this tablet does not match its details'); return false; }
+  if(await digestOf(bytes) !== h){ skip('song', rec, 'its PDF on this tablet does not match its details'); return false; }
   if(rp && (await fileProps(rp.fileId, {signal})).h !== rp.h){ skip('song', rec, 'its chart in Google Drive changed while syncing: it goes at the next sync'); syncPending(); return false; }
   let fileId = rp && rp.fileId;
   if(may && may.bin){ await trashFile(fileId, {signal}); fileId = undefined; }       // never written over. Cut off here: the next run finds no PDF and puts one
@@ -69,6 +88,7 @@ async function upload(ctx, a){
     if(a.kind === 'song' && !rec.deleted && !(await sendPdf(ctx, rec))) return;
     const props = recordProps(a.kind, rec, li.u, li.c);
     if(have && !rec.deleted) props.d = null;      // Drive MERGES properties on an update: without this a kept record would stay flagged as a deletion marker
+    ctx.out.set(a.kind + ':' + a.id, {u:li.u, c:li.c, clash:a.clash || null}); ctx.saveAgreed();       // until Drive answers: it may take it and its answer be lost
     await putFile({fileId:have && have.fileId, parent:layout.data, name:recordFileName(a.kind, a.id), mime:'application/json',
       appProperties:props, bytes:JSON.stringify(rec)}, {signal});
     ctx.agree(a.kind, a.id, li.u); if(a.clash) rep.both.push(a.clash);       // Drive took it: what it held is gone, and this is what both have
@@ -95,15 +115,17 @@ async function upload(ctx, a){
    A holder whose `copyOf` is this song is its copy. Otherwise, with marks to move, it must show it is: one of its live marks has an id
    this song's page has here or on Drive (ids are never shared between songs; a Copy song's copy holds the same PDF but other ids).
    Otherwise a separate copy is made.
-   Returns {made: a new archived copy, moved: marks were merged into the song that already held the old chart}. */
+   Returns {made: a new archived copy, moved: marks were merged into the song that already held the old chart}, or null when the
+   chart here would not read: it cannot be kept, so nothing may replace it. */
 async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   const {askKeys} = ctx;
-  const stored = await get('files', here.id);
-  if(!stored) return {made:false, moved:false};
+  const stored = await storedPdf(ctx, here);
+  if(!stored) return null;
+  if(!stored.blob) return {made:false, moved:false};
   /* COPY the bytes: in Safari a Blob read back from the files store still points at the stored data, which this download is about to
      replace, so storing the same Blob under the copy's id would leave the copy with no PDF at all (the old chart lost). */
-  const bytes = await stored.arrayBuffer(), old = new Blob([bytes], {type:'application/pdf'});
-  const oldHash = hex(await crypto.subtle.digest('SHA-256', bytes)), songs = await all('songs');
+  const bytes = stored.bytes, old = new Blob([bytes], {type:'application/pdf'});
+  const oldHash = await digestOf(bytes), songs = await all('songs');
   if(oldHash === String(rec.hash).toLowerCase()) return {made:false, moved:false};     // the same bytes: nothing is being replaced
   /* a song that holds the old bytes takes the old marks only if this run brought it as a new song, it is an ARCHIVED copy (never a Copy song in use) and nothing is asking about it */
   const cands = songs.filter(x => x && !x.deleted && x.archived === true && x.id !== here.id && ctx.arrived.has(x.id) && !askKeys.has('song:' + x.id) && String(x.hash || '').toLowerCase() === oldHash);
@@ -182,7 +204,10 @@ async function download(ctx, a){
   }else if(a.kind === 'song'){
     const h = String(rec.hash || '').toLowerCase();
     if(!HEX64.test(h)){ skip('song', rec, 'its details have no checksum'); return; }
-    const sameFile = here && !here.deleted && String(here.hash || '').toLowerCase() === h && await get('files', a.id);
+    let sameFile = null;
+    if(here && !here.deleted && String(here.hash || '').toLowerCase() === h){
+      try{ sameFile = await get('files', a.id); }catch(e){ unreadable(ctx, rec); return; }
+    }
     if(!sameFile){
       const pf = lib.pdfs.get(a.id);
       if(!pf){ skip('song', rec, 'its PDF is not in Drive (yet)'); return; }
@@ -208,7 +233,11 @@ async function download(ctx, a){
         skip('song', rec, wrong); return;
       }
       incoming = await incomingPages(ctx, rec);                                                // Drive's marks for it, read and checked before anything is written
-      if(here && !here.deleted) ({made:archivedCopy, moved} = await keepOldChart(ctx, here, rec, ops, incoming));      // this tablet's different chart is kept as an archived copy
+      if(here && !here.deleted){                                                               // this tablet's different chart is kept as an archived copy
+        const kept = await keepOldChart(ctx, here, rec, ops, incoming);
+        if(!kept) return;
+        ({made:archivedCopy, moved} = kept);
+      }
       ops.push({store:'files', key:a.id, value:blob});
     }else incoming = await incomingPages(ctx, rec);
   }

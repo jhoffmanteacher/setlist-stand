@@ -7,7 +7,10 @@
  *   b  a sync cut off or stopped right after it replaced something says so; cut off before, it does not
  *   c  not a change on both: a restored old backup, Delete here, Keep, a new chart with newer details (said its own way)
  *   d  with no record of what was agreed (deleted, another Drive folder, damaged) the older rule; a full storage fails no sync
+ *      and keeps no stale record that would call later one-sided edits changes on both
  *   e  random edits, syncs and cut-off syncs on two tablets against a model of what each side last agreed on
+ *   f  Drive took an upload and its answer was lost: the next sync names what was replaced, and calls no later edit a change on both
+ *   g  a second tab whose sync fails after the first one synced leaves the record of what was agreed alone
  */
 import {assert, sleep, backupNow, restoreZip, idbAll} from './harness.mjs';
 import {syncTap, tapSync, finishSync, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
@@ -169,6 +172,13 @@ async function loopNot(ctx){
     assert((await notes(B, gig.id)).includes('after the backup'), 'Drive\'s newer setlist did not come back after the restore');
     await fin(A, 'A');
 
+    /* the same, when the other tablet HAS changed it since this one last synced */
+    await note(A, gig.id, 'since B synced'); await fin(A, 'A');
+    await restoreZip(B.page, old.file);
+    quiet(await fin(B, 'B after a restore, A moved on'), 'after a restore of an old backup, with a newer version on Drive');
+    assert((await notes(B, gig.id)).includes('since B synced'), 'Drive\'s newer setlist did not come down after the restore');
+    await fin(A, 'A');
+
     /* Delete here edits a setlist this tablet changed (and Drive did not) */
     await B.page.evaluate(async () => { const st = await import('./js/store.js'), t = Date.now(); await st.saveSet({id: 'sonlyb', name: 'Only B', created: t, colls: [], items: []}); await st.load(); });
     await fin(B, 'B'); await fin(A, 'A');
@@ -239,6 +249,12 @@ async function loopFallback(ctx){
     await B.page.evaluate(KEY => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function(k, v){ if(k === KEY){ window.__refused = (window.__refused || 0) + 1; throw new DOMException('full', 'QuotaExceededError'); } return set.call(this, k, v); }; }, KEY);
     await fin(B, 'a full storage');
     assert(await B.page.evaluate(() => window.__refused > 0), 'nothing tried to write the record (the test is wrong)');
+    /* only B edits from here on: a record left over from before the storage filled would call each of these a change on both */
+    for(const k of [1, 2, 3]){
+      await note(B, gig.id, 'full storage ' + k);
+      quiet(await fin(B, 'a full storage, edit ' + k), 'a full storage, a change on one tablet only (' + k + ')');
+    }
+    assert(await lsGet(B, KEY) === null, 'the record that could not be written again is still there');
   });
 }
 
@@ -302,10 +318,95 @@ async function loopRandom(ctx){
   });
 }
 
+/* ---------- f: the upload arrived, the answer did not ---------- */
+const uploadOf = (by, id) => e => e.by === by && e.kind === 'upload' && !!e.body && e.body.includes(`"id":"${id}"`);
+async function lostAnswer(t, what){
+  const r = await syncTap(t);
+  assert(r.state === 'failed' && /connection to Google was lost/.test(r.text), `${what}: the answer was not lost: ${r.title}: ${r.text.slice(0, 400)}`);
+  assert(!t.google.lost.length, `${what}: the fault did not fire`);
+  return r;
+}
+const waiting = async t => Object.keys(JSON.parse(await lsGet(t, KEY)).out || {});
+async function loopLost(ctx){
+  await withPair(ctx, async (A, B) => {
+    const g = A.google, {gig, reh} = roles(await libraryOf(A));
+    const onDrive = id => readDrive(g).recs.set.get(id).items.filter(i => i.type === 'break').map(i => i.name);
+    /* one tablet's own edit: the next one must not be called a change on both */
+    await note(A, gig.id, 'v1');
+    A.google.loseAnswerNext({match: uploadOf('A', gig.id)});
+    await lostAnswer(A, 'v1');
+    assert(onDrive(gig.id).includes('v1'), 'Drive did not take v1 (the test is wrong)');
+    await note(A, gig.id, 'v2');
+    quiet(await fin(A, 'v2'), 'only A edited, after an upload whose answer was lost');
+    assert(!(await waiting(A)).length, 'the note stayed after Drive answered');
+    await fin(B, 'B');
+
+    /* the lost upload replaced the other tablet's edit: the next sync says it, once */
+    await note(B, reh.id, 'from B'); await fin(B, 'B sends');
+    await sleep(50); await note(A, reh.id, 'from A');
+    A.google.loseAnswerNext({match: uploadOf('A', reh.id)});
+    quiet(await lostAnswer(A, 'from A'), 'the run whose answer was lost');
+    assert(!onDrive(reh.id).includes('from B'), 'B\'s edit is still on Drive (the test is wrong)');
+    says(await fin(A, 'A again'), reh.name, 'here', 'the sync after the answer was lost');
+    quiet(await fin(A, 'A once more'), 'it was said already');
+    quiet(await fin(B, 'B gets it'), 'B takes A\'s version');
+
+    /* a note whose upload Drive then does not hold is dropped, and says nothing */
+    await note(A, gig.id, 'w1');
+    A.google.loseAnswerNext({match: uploadOf('A', gig.id)});
+    await lostAnswer(A, 'w1');
+    await fin(B, 'B gets w1'); await note(B, gig.id, 'w2'); await fin(B, 'B sends w2');
+    await syncTap(A);
+    assert(!(await waiting(A)).length, 'a note outlived its use: Drive holds another version');
+
+    /* what comes back from storage goes into the report: only a line of the right shape, and never as markup */
+    const plant = async clash => {
+      const m = JSON.parse(await lsGet(A, KEY)), u = (await libraryOf(A)).sets[gig.id].updated;
+      const c = [...g.files.values()].find(f => !f.trashed && f.appProperties.k === 'set' && f.appProperties.id === gig.id).appProperties.c;
+      m.out = {['set:' + gig.id]: {u, c, clash}};
+      await lsSet(A, KEY, JSON.stringify(m));
+    };
+    await fin(A, 'A in step');
+    for(const clash of [{kind: 'set', name: {toString: 'no'}, kept: 'here'}, {kind: 'set'}, 'text', null]){
+      await plant(clash);
+      quiet(await fin(A, 'a damaged note'), 'a damaged note ' + JSON.stringify(clash));
+    }
+    await plant({kind: 'set', name: '<img src=x onerror="window.__ran=1">', kept: 'here'});
+    says(await fin(A, 'a note with markup'), '<img src=x onerror="window.__ran=1">', 'here', 'a note with markup in the name');
+    assert(!(await A.page.evaluate(() => window.__ran)), 'the name from storage ran as markup');
+  });
+}
+
+/* ---------- g: two tabs ---------- */
+async function loopTabs(ctx){
+  await withPair(ctx, async (A, B) => {
+    const {gig, spare} = roles(await libraryOf(A));
+    await B.page.evaluate(async id => { const st = await import('./js/store.js'), d = await import('./js/deleteops.js'); await st.putAll(await d.deleteOps('set', id)); await st.load(); }, spare.id);
+    await fin(B, 'B sends a deletion');
+    /* a second tab of tablet A stands at the deletion question while the first tab syncs */
+    const page = await A.context.newPage();
+    await page.goto(ctx.base); await page.waitForSelector('#libList [data-open]');
+    const T2 = {...A, page};
+    const box = await tapSync(T2);
+    assert(/^Deleted on your other tablet/.test(box.title), 'the second tab is not at the deletion question: ' + box.title);
+    await note(A, gig.id, 'x1'); await fin(A, 'tab 1');
+    /* the second tab then fails before it looks again */
+    A.google.failNext(401, {match: e => e.by === 'A'});
+    await page.locator('.modal').last().getByRole('button', {name: 'Done', exact: true}).click();
+    const r = await finishSync(T2);
+    assert(r.state === 'failed', 'the second tab did not fail: ' + r.title + ': ' + r.text.slice(0, 300));
+    await page.close();
+    await note(A, gig.id, 'x2');
+    quiet(await fin(A, 'tab 1 again'), 'only this tablet edited, after another tab\'s sync failed');
+  });
+}
+
 export const loops = [
   {name: 'sync both a: an edit made offline and then replaced is named, whichever tablet syncs first, once; a change on one tablet is not', run: loopStory},
   {name: 'sync both b: a sync cut off or stopped after it replaced something names it; cut off before, it does not, and the next one does', run: loopCut},
   {name: 'sync both c: a restored old backup, Delete here, Keep and a new chart with newer details are not reported as changed on both', run: loopNot},
   {name: 'sync both d: with no record of what was agreed (deleted, another folder, damaged) the older rule is used; a full storage fails no sync', run: loopFallback},
   {name: 'sync both e: random edits, syncs and cut-off syncs on two tablets name exactly what was changed on both and replaced', run: loopRandom},
+  {name: 'sync both f: Drive took an upload and its answer was lost: the next sync names what was replaced, once; a later edit on one tablet is not a change on both', run: loopLost},
+  {name: 'sync both g: a second tab that fails after the first one synced does not put the older record of what was agreed back', run: loopTabs},
 ];

@@ -34,17 +34,25 @@ import {keepDriveCharts} from './synckeep.js';
 import {driveBackup} from './drivebackup.js';
 import {clearUndo} from './undo.js';
 
-/* localStorage: {home, at:{"kind:id": `updated`}}: the version of each record this tablet and the Drive folder `home` last both
-   had. It tells a change on both tablets from a change on one (js/syncplan.js). Per tablet: never synced, backed up or shared. */
+/* localStorage: {home, at:{"kind:id": `updated`}, out:{"kind:id": {u, c, clash}}}. `at`: the version of each record this tablet and
+   the Drive folder `home` last both had; it tells a change on both tablets from a change on one (js/syncplan.js). `out`: a record
+   being sent that Drive has not answered for: its `updated`, its hash and the line for the report if it replaces the other
+   tablet's edit. Drive can take an upload and the answer be lost. Per tablet: never synced, backed up or shared. */
 const AGREED = 'ss-sync-agreed';
-/* As a Map (ids come from Drive). For another folder, or anything damaged: empty, and the older rule applies. */
+/* The line for the report as it comes from storage, or null. */
+const readClash = c => c && typeof c.kind === 'string' && typeof c.name === 'string' && typeof c.kept === 'string'
+  ? {kind:c.kind, name:c.name.slice(0, 120), kept:c.kept} : null;
+/* As Maps (ids come from Drive). For another folder, or anything damaged: empty, and the older rule applies. */
 function readAgreed(home){
-  const at = new Map();
+  const at = new Map(), out = new Map();
   try{
     const o = JSON.parse(localStorage.getItem(AGREED));
-    if(o && o.home === home) for(const [key, u] of Object.entries(o.at)) if(Number.isFinite(u)) at.set(key, u);
+    if(o && o.home === home){
+      for(const [key, u] of Object.entries(o.at)) if(Number.isFinite(u)) at.set(key, u);
+      for(const [key, x] of Object.entries(o.out || {})) if(x && Number.isFinite(x.u)) out.set(key, {u:x.u, c:x.c, clash:readClash(x.clash)});
+    }
   }catch(e){}
-  return at;
+  return {at, out};
 }
 export const LAST_SYNC = 'ss-last-sync';            // localStorage: when this tablet last finished a sync (ms). Per tablet: never synced, backed up or shared.
 export const LIMIT = {pdf:100e6, run:500e6, record:1e6, records:50e6,     // bytes: one PDF, all the PDFs downloaded in one run, one record file, all the record files of one run (his library is 43 MB in 74 PDFs, the largest 2.3 MB)
@@ -70,8 +78,8 @@ export async function runSync(ui = {}){
   const rep = blankReport();
   const check = () => { if(stopped()) throw new Stopped(rep); };
   /* Everything this run shares between its steps (js/syncplan.js, js/syncapply.js, js/synckeep.js and js/syncmarks.js are handed it): one object per
-     run, so two runs never share state. layout, agreed (readAgreed), lib, local and startedAt are set as the run goes; the counters are refusals in a row
-     (of PDFs, down and up, of record files, and of pages of marks, counted apart), the bytes read this run (PDFs; record files and
+     run, so two runs never share state. layout, agreed and out (readAgreed), lib, local and startedAt are set as the run goes; the counters are refusals in a row
+     (of PDFs, down and up, of record files, and of pages of marks, counted apart), unread: the ids of the stored charts in a row that would not read, the bytes read this run (PDFs; record files and
      pages of marks) and the pages of marks read. inkGot: the pages of marks read (or refused) this run, by key and `c`; sent: song id
      -> 'live' | 'deleted' for the song records this run sent; pdfOn: song id -> the hash of its chart this run put (or found) on Drive;
      arrived: the ids of the songs this run's downloads wrote as NEW songs (the only ones keepOldChart may take for an old chart's copy);
@@ -83,7 +91,7 @@ export async function runSync(ui = {}){
      is full when something was sent (from then on nothing more is sent; what only comes down still does, records and marks; the
      run then ends with it). */
   const ctx = {rep, say, check, signal, synced:lastSync(), limit:LIMIT, cap:CAP,
-    layout:null, agreed:null, lib:null, local:null, startedAt:0, spent:0, recBytes:0, refusals:0, recRefusals:0, askKeys:new Set(),
+    layout:null, agreed:null, out:null, lib:null, local:null, startedAt:0, spent:0, recBytes:0, refusals:0, recRefusals:0, unread:new Set(), askKeys:new Set(),
     inkPages:0, inkRefusals:0, inkGot:new Map(), sent:new Map(), pdfOn:new Map(), songsNow:null, arrived:new Set(), downNow:new Set(), mayReplace:new Map(), badChart:new Set(), saved:new Set(), oldPages:new Map(), upPages:new Set(), full:null,
     /* Skips of the work itself are keyed by record: a song refused once and then stored by the second pass is no longer skipped. */
     execSkips:new Map(), limitedIds:new Set(), keptIds:new Set(), repaired:new Set(), wrote:new Set()};
@@ -91,14 +99,19 @@ export async function runSync(ui = {}){
   ctx.unskip = (kind, id) => { ctx.execSkips.delete(kind + ':' + id); ctx.limitedIds.delete(kind + ':' + id); };
   const {execSkips, limitedIds, keptIds, repaired, wrote} = ctx;
   /* Saved after every write too: an app closed mid-run must not call what it already brought a change of its own. */
-  ctx.saveAgreed = () => { if(ctx.agreed) try{ localStorage.setItem(AGREED, JSON.stringify({home:ctx.layout.home, at:Object.fromEntries(ctx.agreed)})); }catch(e){} };
-  ctx.agree = (kind, id, u) => { ctx.agreed.set(kind + ':' + id, u); ctx.saveAgreed(); };
+  /* A storage too full to take the new map must not keep the old one: it would call later one-sided edits changes on both. */
+  ctx.saveAgreed = () => {
+    if(!ctx.agreed) return;
+    try{ localStorage.setItem(AGREED, JSON.stringify({home:ctx.layout.home, at:Object.fromEntries(ctx.agreed), out:Object.fromEntries(ctx.out)})); }
+    catch(e){ try{ localStorage.removeItem(AGREED); }catch(e2){} }
+  };
+  ctx.agree = (kind, id, u) => { ctx.out.delete(kind + ':' + id); ctx.agreed.set(kind + ':' + id, u); ctx.saveAgreed(); };
 
   clearUndo();             // Undo never reaches back past a sync (js/undo.js): nothing Drive has seen is taken back by it
   try{
     say('Looking at your Google Drive…');
     ctx.layout = await ensureLayout({signal});
-    ctx.agreed = readAgreed(ctx.layout.home);
+    ({at:ctx.agreed, out:ctx.out} = readAgreed(ctx.layout.home));
     const s1 = await survey(ctx, new Set());
     const answers = s1.asks.length ? (check(), await decide(s1.asks)) : new Map();
     const given = i => answers.get(i.kind + ':' + i.id) === 'delete' || answers.get(i.kind + ':' + i.id) === 'keep';
@@ -148,5 +161,5 @@ export async function runSync(ui = {}){
     if(e instanceof Stopped || e instanceof Failed) throw e;
     if(e && e.name === 'AbortError') throw new Stopped(rep);
     throw new Failed(e, rep);
-  }finally{ ctx.saveAgreed(); }
+  }          // nothing is saved on the way out: this run's map could be older than what another tab or account has written since
 }

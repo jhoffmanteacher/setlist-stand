@@ -64,10 +64,11 @@ async function newerMarks(song, marker, synced){
 /* Both sides hold different versions of a live record (entries `li` here, `ri` on Drive) and the one dated `loser` is about to
    be thrown away. To be said when BOTH changed it since the time they last agreed on (ctx.agreed). With none for this record
    (the first sync of this version, or another Drive folder): when the loser was edited since this tablet last synced; a time
-   more than a day ahead says nothing about when that was. */
+   more than a day ahead says nothing about when that was. A side OLDER than the agreed time did not change it: that is a restore
+   of an old backup. */
 function changedOnBoth(ctx, key, li, ri, loser){
   const base = ctx.agreed.get(key);
-  if(base !== undefined) return li.u !== base && ri.u !== base;
+  if(base !== undefined) return li.u > base && ri.u > base;
   return !!ctx.synced && loser > ctx.synced && loser <= ctx.startedAt + 864e5;
 }
 
@@ -87,7 +88,16 @@ export async function survey(ctx, deferred){
   if(lib.ink.size > CAP.ink) throw Object.assign(new Error('too many pages of marks'), {plain:`Your Google Drive folder holds far more pages of marks than this app made (${lib.ink.size}). Nothing was changed. Look at the "Marks" folder in your Drive.`});
   const work = [], asks = [], survived = [], skips = new Map(), holdOff = new Set();
   const clashOf = (kind, rec, side) => ({kind, name:nameOf(kind, rec), kept:side});
-  for(const k of KINDS) for(const [id, l] of local.index[k]){ const r = lib.records[k].get(id); if(r && r.c === l.c) ctx.agreed.set(k + ':' + id, l.u); }
+  for(const k of KINDS) for(const [id, l] of local.index[k]){
+    const key = k + ':' + id, r = lib.records[k].get(id), sent = ctx.out.get(key);
+    /* An upload whose answer never came: Drive holding exactly what was sent means it took it. Any other version: that note is done. */
+    if(sent && r){
+      if(r.u === sent.u && r.c === sent.c){ ctx.agreed.set(key, r.u); if(sent.clash) rep.both.push(sent.clash); }
+      ctx.out.delete(key);
+    }
+    if(r && r.c === l.c) ctx.agreed.set(key, l.u);
+  }
+  ctx.saveAgreed();                 // now: what is in the report is not said again, however this run ends
   const sskip = (kind, rec, why) => skips.set(kind + ':' + (rec && rec.id), {kind, name:nameOf(kind, rec), why});
   for(const b of local.bad) sskip(b.kind, b.rec, 'it could not be read here (its time is not a date, or it is damaged), so it is not synced');
   const ask = async (kind, id, marker) => {
