@@ -102,16 +102,18 @@ async function chartFs(){
    with no history step, so it would take a second Back to close the song. When that full screen ends by itself (not by exitFs():
    the Full screen button or a closed song) and no history step came with it, the app takes the step back itself: the same as
    one Back (js/backnav.js: the top layer closes, which is the song unless a dialog, Annotate or Crop is open over it). */
-let autoFs = false, lastPop = 0, lastHide = 0;
+let autoFs = false, lastPop = 0, lastShowHide = 0;
 addEventListener('popstate', () => { lastPop = Date.now(); });
-document.addEventListener('visibilitychange', () => { if(document.hidden) lastHide = Date.now(); });
+document.addEventListener('visibilitychange', () => { lastShowHide = Date.now(); });
 function fsLeft(){
   if(fsElement() || !autoFs) return;
   autoFs = false;
   const t = Date.now();
   setTimeout(() => {
     if(!viewer.classList.contains('on') || fsElement() || lastPop >= t) return;      // closed already, back in full screen, or Back took its own step
-    if(document.hidden || Date.now() - lastHide < 1500) return;                       // left because the app went to the background (Home, another app, the screen off): the song stays
+    /* Left because the app went to the background (Home, another app, the screen off): the song stays. Chromium says the full screen
+       ended only once the page is visible AGAIN, however long it was away, so coming back counts as much as leaving. */
+    if(document.hidden || Date.now() - lastShowHide < 1500) return;
     let mine = false; try{ mine = !!history.state && history.state.ss === 'viewer'; }catch(e){}
     if(mine) history.back();
   }, 250);

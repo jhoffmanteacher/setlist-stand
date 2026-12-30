@@ -1448,6 +1448,9 @@ const FAULTS = [
     loop: "viewer faults 6", why: "Full screen on an iPad that only has the prefixed call says \"not available\""},
   {id: "review-fullscreen-silent", file: "js/viewer.js", find: "if(!f){ no(); return; }", replace: "if(!f){ return; }",
     loop: "viewer faults 6", why: "a browser with no full-screen call at all gets a button that does nothing and says nothing"},
+  /* The open song when something goes on around it (2026-12-30). */
+  {id: 'stage-back-from-away-closes', file: 'js/viewer.js', find: "document.addEventListener('visibilitychange', () => { lastShowHide = Date.now(); });", replace: "document.addEventListener('visibilitychange', () => { if(document.hidden) lastShowHide = Date.now(); });",
+    loop: 'chart bar 5', why: 'in the installed Android app the open chart closes when the person comes back after the screen was off'},
   {id: "review-pagecount-worker-left", file: "js/util.js", find: "finally{ task.destroy(); }", replace: "finally{ }",
     loop: "viewer faults 1", why: "a file pdf.js cannot open leaves its worker holding the bytes (the page count of an import)"},
   {id: "review-print-box-unordered", file: "js/print.js", find: "const r = [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];", replace: "const r = n;",
