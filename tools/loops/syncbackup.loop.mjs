@@ -1,6 +1,6 @@
 /*
  * Drive sync Job 4: a backup copy of the whole library in the person's Google Drive, made at the end of a finished sync
- * (js/drivebackup.js): "sync backup a" .. "sync backup j". The app runs for real; Drive is the stand-in (fake-google.mjs).
+ * (js/drivebackup.js): "sync backup a" .. "sync backup l". The app runs for real; Drive is the stand-in (fake-google.mjs).
  *
  * The rules under test: a marked "Backups" folder the sync never reads; the copy is the SAME file Back up everything saves (two
  * independent paths to one backup, compared byte for byte, and restored on a fresh tablet); due only when the newest copy in Drive
@@ -355,6 +355,34 @@ async function loopEmpty(ctx){
   } finally { await A.close(); }
 }
 
+/* ---------- l: a chart this tablet cannot read does not stop the copy, and that copy pushes no older one out ---------- */
+async function loopUnreadable(ctx){
+  const A = await startA(ctx);
+  try{
+    await syncedQuietly(A);
+    const g = A.google, ago = d => new Date(Date.now() - d * DAY).toISOString();
+    const folder = g.addFile({name: 'Backups', mimeType: FOLDER, parents: [readDrive(g).home.id], appProperties: {setlistStand: 'backups'}});
+    for(let i = 0; i < 4; i++) g.addFile({name: 'ChartShark-backup-2026-01-01.zip', mimeType: 'application/zip', parents: [folder], appProperties: {k: 'backup', t: String(Date.now() - (30 + i) * DAY)}, content: 'an earlier copy', createdTime: ago(30 + i)});
+    const songs = live(await libraryOf(A)), bad = songs.find(x => x.title.toLowerCase().startsWith('two-page'));
+    /* this stored PDF can no longer be read at all (nothing to send for it: Drive has it already) */
+    await A.page.evaluate(id => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function(k){ if(this.name === 'files' && k === id) throw new DOMException('gone', 'NotReadableError'); return get.call(this, k); };
+    }, bad.id);
+    const r = await syncTap(A);
+    finished(r, 'the Sync with an unreadable chart');
+    assert(SAVED.test(r.text), 'no backup copy was saved: ' + r.text);
+    assert(r.text.includes(`could not be put in the copy, and is only on this tablet: "${bad.title}"`), 'the report does not name the chart that is not in the copy: ' + r.text);
+    assert(copies(g).length === 5, `${copies(g).length} copies in the Backups folder, expected all 4 old ones and the new one`);
+    const zip = await JSZip.loadAsync(copies(g)[0].bytes);
+    const json = JSON.parse(await zip.file('library.json').async('string'));
+    const want = songs.filter(x => x.id !== bad.id).map(x => x.id).sort();
+    assert(json.songs.filter(x => !x.deleted).map(x => x.id).sort().join() === want.join(), 'the copy does not hold every other song');
+    for(const id of want) assert(sha256(await zip.file(`files/${id}.pdf`).async('nodebuffer')) === songs.find(x => x.id === id).hash, 'a PDF in the copy is not the stored one');
+    noErrors(A);
+  } finally { await A.close(); }
+}
+
 export const loops = [
   {name: 'sync backup a: the first Sync makes ONE copy in a marked Backups folder, byte for byte the backup Back up everything makes; a tablet restored from it holds the library; it counts as a backup', run: loopFirst},
   {name: 'sync backup b: the backup reminder goes quiet after a copy and comes back with a change; a second Sync the same day makes no copy and still says "Everything is up to date"', run: loopQuiet},
@@ -367,4 +395,5 @@ export const loops = [
   {name: 'sync backup i: a library over the limit makes no copy and says so; the sync is finished', run: loopTooBig},
   {name: 'sync backup k: a tablet with nothing on it makes no copy', run: loopEmpty},
   {name: 'sync backup j: a copy is due only when Drive\'s newest copy AND this tablet\'s own note are 7 or more days old (a note from a clock far ahead counts as none)', run: loopDue},
+  {name: 'sync backup l: a chart that cannot be read does not stop the copy in Drive: it is named, the rest go in, and no older copy is pushed out', run: loopUnreadable},
 ];

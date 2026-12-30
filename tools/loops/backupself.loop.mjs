@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, restoreZip, download} from './harness.mjs';
+import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, diff, backupNow, wipe, restoreZip, download, openBackupMenu} from './harness.mjs';
 import {songAct} from './songrow.mjs';
 import {passMarks, closeDone} from './share-lib.mjs';
 
@@ -45,6 +45,36 @@ async function zipOf(lib, files = {}){
   return f;
 }
 const rec = (id, more = {}) => ({id, title: 'Song ' + id, song: 'Song ' + id, artist: '', version: '', archived: false, colls: [], pages: 1, hash: H, added: 1000, updated: 2000, ...more});
+
+/* Four songs, each with its own bytes (so a stored Blob can be told apart by its size), marks on a and b, and a setlist of a, b, c. */
+const PART = {a: Buffer.concat([ONE, Buffer.from('\n% a\n')]), b: Buffer.concat([TWO, Buffer.from('\n% ' + 'b'.repeat(91) + '\n')]),
+  c: Buffer.concat([THREE, Buffer.from('\n% ' + 'c'.repeat(17) + '\n')]), d: Buffer.concat([ONE, Buffer.from('\n% ' + 'd'.repeat(333) + '\n')])};
+const line = id => ({updated: 5, strokes: [{id: 'm-' + id, t: 'pen', c: '#1a1a1a', w: .003, p: [[.1, .1], [.2, .2]], updated: 5}]});
+async function fourSongs(page){
+  const songs = Object.entries(PART).map(([id, bytes]) => rec(id, {hash: sha256(bytes), pages: {a: 1, b: 2, c: 3, d: 1}[id]}));
+  await restoreZip(page, await zipOf({songs, sets: [{id: 'gig', name: 'Gig', items: ['a', 'b', 'c'].map(id => ({type: 'song', id})), colls: [], created: 10, updated: 20}],
+    ink: {'a:1': line('a'), 'b:1': line('b')}}, PART), 30000);
+  await page.reload(); await page.waitForSelector('#libList [data-open]');
+}
+/* Makes reads fail, in this page only, until it is reloaded. blobs: {size: times} - that many reads of a stored Blob of that size
+   reject. gets: {'store/key': times} - that many reads of that record throw ('*' as the key: any record of the store). Every
+   refused read is counted in window.__failed. */
+const failReads = (page, {blobs = {}, gets = {}}) => page.evaluate(([blobs, gets]) => {
+  const no = what => { window.__failed.push(what); return new DOMException('The requested file could not be read', 'NotReadableError'); };
+  window.__failed = [];
+  const read = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function(){
+    if(blobs[this.size] > 0){ blobs[this.size]--; return Promise.reject(no('blob ' + this.size)); }
+    return read.call(this);
+  };
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function(k){
+    for(const at of [this.name + '/' + k, this.name + '/*']) if(gets[at] > 0){ gets[at]--; throw no(this.name + '/' + k); }
+    return get.call(this, k);
+  };
+}, [blobs, gets]);
+const ALWAYS = 1e9;
+const lastBackup = page => page.evaluate(() => localStorage.getItem('ss-last-backup'));
 
 export const loops = [
 
@@ -282,6 +312,86 @@ export const loops = [
     }
     const names = Object.values(await idbAll(page, 'sets')).filter(x => !x.deleted && x.id !== 'gig').map(x => x.name).sort();
     assert(names.join('|') === 'Gig (before restore)|Gig (before restore) (2)', 'kept setlists: ' + names.join('|'));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+{name: 'backupself i: one chart that cannot be read is tried twice, named, and the backup goes on; a song with no PDF is named too; the rest restores byte for byte', async run(ctx){
+  const s = await ctx.session({serviceWorkers: 'block'}), {page} = s;
+  try{
+    await s.goto();
+    await fourSongs(page);
+    await rawPut(page, [['songs', 'e', rec('e')]]);                         // a song with no stored PDF
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    await page.evaluate(() => localStorage.setItem('ss-last-backup', '12345'));
+    await failReads(page, {blobs: {[PART.b.length]: ALWAYS}});
+    await clear(page);
+    const {file} = await backupNow(page);
+    await toast(page, /^Backup saved\. 1 song had no PDF and was left out\.$/, 'Back up');
+    const box = page.locator('.modal.backupleft');
+    await box.waitFor({timeout: 10000});
+    const text = (await box.innerText()).replace(/\s+/g, ' ');
+    assert(/Backup saved, but 2 songs could not be put in it:/.test(text) && text.includes('"Song b"') && text.includes('"Song e"'), 'the box does not name both songs: ' + text);
+    await box.locator('[data-x]').click();
+    assert(await page.evaluate(() => window.__failed.length) === 2, 'the unreadable chart was read ' + await page.evaluate(() => window.__failed.length) + ' times, expected 2');
+    assert(Number(await lastBackup(page)) > 12345, 'the last-backup time was not set');
+    const lib = await libraryJson(file);
+    assert(lib.songs.map(x => x.id).sort().join() === 'a,c,d', 'songs in the backup: ' + lib.songs.map(x => x.id).join());
+    assert(Object.keys(lib.ink).join() === 'a:1', 'marks in the backup: ' + Object.keys(lib.ink).join());
+    await wipe(page); await page.reload(); await page.waitForSelector('#libList');
+    await restoreZip(page, file, 30000);
+    const hashes = await fileHashes(page);
+    assert(Object.keys(hashes).sort().join() === 'a,c,d', 'PDFs after the restore: ' + Object.keys(hashes).join());
+    for(const id of ['a', 'c', 'd']) assert(hashes[id] === sha256(PART[id]), `${id}: the PDF did not come back byte for byte`);
+    assert((await idbAll(page, 'ink'))['a:1'], 'the marks did not come back');
+    assert((await idbAll(page, 'sets')).gig.items.map(x => x.id).join() === 'a,b,c', 'the setlist lost a row: ' + JSON.stringify((await idbAll(page, 'sets')).gig.items));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+{name: 'backupself j: storage that is not answering makes no backup and says so; the last-backup time stays', async run(ctx){
+  const s = await ctx.session({serviceWorkers: 'block'}), {page} = s;
+  try{
+    await s.goto();
+    await fourSongs(page);
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    const cases = [
+      ['no chart can be read (the records can)', {blobs: Object.fromEntries(Object.values(PART).map(b => [b.length, ALWAYS]))}],
+      ['no read of a chart or a song answers', {gets: {'files/*': ALWAYS, 'songs/*': ALWAYS}}],
+      ['one chart and then its own record do not answer', {gets: {'files/b': ALWAYS, 'songs/b': ALWAYS}}]];
+    for(const [what, fail] of cases){
+      await page.reload(); await page.waitForSelector('#libList [data-open]');
+      await page.evaluate(() => localStorage.setItem('ss-last-backup', '12345'));
+      await failReads(page, fail);
+      await clear(page);
+      await page.click('#tLib');
+      await openBackupMenu(page, 'backup');
+      await toast(page, /^This tablet's storage is not answering, so no backup was made\. Reload ChartShark and try again\.$/, what);
+      await sleep(500);
+      assert(!downloads, what + ': a file was saved');
+      assert(!(await page.locator('.modal').count()), what + ': a box is open');
+      assert(await lastBackup(page) === '12345', what + ': the last-backup time changed to ' + await lastBackup(page));
+    }
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+{name: 'backupself k: a read that fails once and then answers gives a complete backup', async run(ctx){
+  const s = await ctx.session({serviceWorkers: 'block'}), {page} = s;
+  try{
+    await s.goto();
+    await fourSongs(page);
+    await failReads(page, {blobs: {[PART.b.length]: 1}, gets: {'files/c': 1}});
+    await clear(page);
+    const {file} = await backupNow(page);
+    await toast(page, /^Backup saved$/, 'Back up');
+    assert(await page.evaluate(() => window.__failed.length) === 2, 'the two planned failures did not both happen: ' + await page.evaluate(() => window.__failed.join()));
+    assert(!(await page.locator('.modal.backupleft').count()), 'something was said to be left out');
+    const lib = await libraryJson(file), zip = await JSZip.loadAsync(await fsp.readFile(file));
+    assert(lib.songs.map(x => x.id).sort().join() === 'a,b,c,d', 'songs in the backup: ' + lib.songs.map(x => x.id).join());
+    for(const id of ['a', 'b', 'c', 'd']) assert(sha256(await zip.file(`files/${id}.pdf`).async('nodebuffer')) === sha256(PART[id]), `${id}: not the stored bytes`);
+    assert(Object.keys(lib.ink).sort().join() === 'a:1,b:1', 'marks in the backup: ' + Object.keys(lib.ink).join());
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }}

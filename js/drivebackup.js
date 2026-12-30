@@ -36,7 +36,13 @@ function due(files){
 /* What the zip would hold: the size of the stored PDFs of the live songs, and whether there is anything at all (a live song or setlist). */
 async function inventory(){
   let bytes = 0, any = (await all('sets')).some(s => !s.deleted);
-  for(const s of await all('songs')){ if(s.deleted) continue; any = true; const f = await get('files', s.id); if(f) bytes += f.size; }
+  for(const s of await all('songs')){
+    if(s.deleted) continue;
+    any = true;
+    let f = null;
+    try{ f = await get('files', s.id); }catch(e){}      // makeBackup() tries it again, names the song, or says storage is failing
+    if(f) bytes += f.size;
+  }
   return {bytes, any};
 }
 /* The copies beyond the KEEP newest go to the bin; the one just made is never among them. Resolves to how many were moved. */
@@ -74,8 +80,9 @@ export async function driveBackup(ctx, stopped){
        it was being sent still shows the reminder). */
     try{ localStorage.setItem(DRIVE_BACKUP, String(began)); }catch(e){}
     try{ if(!(lastBackup() >= began)) localStorage.setItem(LAST_BACKUP, String(began)); }catch(e){}      // lastBackup(): a stored time far in the future counts as never, and is replaced
+    /* A copy that lacks a chart this tablet could not read never pushes an older copy out: that one may be the last to hold it. */
     let removed = 0;
-    try{ removed = await prune(dir, sent.id, signal); }catch(e){ removed = -1; }
+    if(!made.unread) try{ removed = await prune(dir, sent.id, signal); }catch(e){ removed = -1; }
     return {state:'saved', name:copyName(began), mb:mb(made.blob.size), skipped:made.skipped, left:made.left, removed};
   }catch(e){
     if(stopped() || (e && e.name === 'AbortError')) return {state:'stopped'};
