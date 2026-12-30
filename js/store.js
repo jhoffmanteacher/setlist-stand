@@ -170,7 +170,8 @@ export async function openStore(){
    ink   key "songId:page" -> {updated, strokes:[{id, t, c, w, p, updated} | {id, deleted:true, updated}]}
    A deleted song, set or stroke stays behind as {id, deleted:true, updated} so a later sync can tell
    "deleted" from "never had it". The UI never shows them. */
-export const state = {songs:[], sets:[], colls:[]};   // live (not deleted) records only
+export const state = {songs:[], sets:[], colls:[],   // live (not deleted) records only
+  gone:new Set()};                                   // and the ids of the songs deleted here (their markers), for setRows() below
 const now = () => Date.now();
 
 /* A deletion marker whose time is not one gets time 0: it then loses to everything, which is the safe side. */
@@ -223,8 +224,13 @@ export function upgradeColl(c){
    collections that are gone or unknown are left in the record (another tablet's collection may not have arrived yet) and
    ignored when a list is drawn (collsOf in js/collections.js). */
 export const cleanColls = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && ID_RE.test(x)))] : [];
-/* A set's items minus songs that no longer exist. Breaks always stay. */
+/* A sync can bring a setlist before one of its songs (or without it). That row keeps its place, so there are two lists:
+   liveItems() is what is PLAYED, printed, shared and counted: the set's items minus songs that are not here. Never save it.
+   setRows() is what is SHOWN and SAVED: every break, every song here, and every song that is not here and was not deleted here.
+   A row whose song was deleted here goes at the next edit. Breaks always stay. */
 export const liveItems = st => st.items.filter(it => it.type === 'break' || songById(it.id));
+export const setRows = st => st.items.filter(it => it.type === 'break' || songById(it.id) || !state.gone.has(it.id));
+export const isMissing = it => it.type === 'song' && !songById(it.id);
 /* Reads the library into `state`. A record that cannot be read (an upgrade throws) is left out of `state` and left in storage as
    it is: one damaged record must never keep the rest from opening. Resolves to the number left out (js/main.js says so). */
 export async function load(){
@@ -242,6 +248,7 @@ export async function load(){
      write is tried again on the next load. */
   if(ops.length) await putAll(ops).catch(() => {});
   state.songs = okSongs.filter(s => !s.deleted).sort(compareSongs);     // the lists sort again when they are drawn (compareSongs in js/names.js)
+  state.gone = new Set(okSongs.filter(s => s.deleted).map(s => s.id));   // a record that could not be read is in neither: it counts as not here, not as deleted
   state.sets = okSets.filter(s => !s.deleted).sort((a, b) => timeOf(b.created) - timeOf(a.created));
   state.colls = okColls.filter(c => !c.deleted && typeof c.name === 'string').sort(compareColls);
   for(const r of [...okSongs, ...okSets, ...okColls]) seenRec('songs', r, true);        // the newest change among the records read here (ink pages: initChanged)
