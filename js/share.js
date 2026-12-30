@@ -1,9 +1,10 @@
-/* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, ask about pen marks when there are some,
+/* The Share screens: pick songs (Menu -> Share songs), one song (its menu) or a setlist, ask With or Without annotations when a song has some,
    make the package, then hand it on: with a code the other person types (js/dropui.js), from the share sheet (the zip inside a
    one-page PDF, on every device: js/sharepdf.js; a very big one as the zip itself), or saved as a file. */
 import {esc, toast, modal, pick, fileName, saveBlob, canShareFile} from './util.js';
 import {state, songById} from './store.js';
 import {explainError} from './errors.js';
+import {menuBox} from './menubox.js';
 import {makePackage, songIdsOf} from './sharepack.js';
 import {wrapPackage} from './sharepdf.js';
 import {readMarks} from './shareink.js';
@@ -56,10 +57,10 @@ async function sharePackage(ids, set, label, codeLabel){
   let stopped = false;
   const m = modal(`<h2>Making the package</h2><p class="hint" role="status">${esc(plural(ids.length, 'song'))}…</p><div class="btns"><button data-x>Cancel</button></div>`);
   m.querySelector('[data-x]').onclick = () => { stopped = true; m.remove(); };
-  let r, send = null, marks = false, box = m;
+  let r, send = null, marks = false, box = m, have = 0, chosen = 0;
   try{
     const songs = [...new Set(ids)].map(songById).filter(Boolean);
-    let have = 0;
+    chosen = songs.length;
     for(const s of songs){
       if(stopped) return;
       const got = await readMarks(s);
@@ -84,33 +85,33 @@ async function sharePackage(ids, set, label, codeLabel){
   const left = (r.cropped ? '<p class="hint">Crops travel with the charts, but the whole page is in the file: the other person can see what you cropped away.</p>' : '')
     + (r.skipped ? `<p class="hint">${plural(r.skipped, 'song')} had no PDF and ${r.skipped == 1 ? 'was' : 'were'} left out.</p>` : '')
     + (r.failed ? `<p class="hint">${plural(r.failed, 'mark')} could not be sent.</p>` : '');
-  readyDialog(r, left, send, base + '.zip', codeLabel || plural(r.count, 'song'));
+  const annot = r.marked ? ', with your annotations.' : have ? ', without your annotations.' : `. You have no annotations on ${chosen === 1 ? 'this song' : 'these songs'}.`;
+  readyDialog(r, annot, left, send, base + '.zip', codeLabel || plural(r.count, 'song'));
 }
 
-/* Asked only when a chosen song has marks, and never remembered. Resolves to true or false (the box), or null for Cancel. */
-function askMarks(count, have){
-  const some = count === 1 ? 'This song has some.' : have === count ? `All ${count} songs have some.`
-    : `${have} of these ${count} songs ${have === 1 ? 'has' : 'have'} some.`;
-  return new Promise(res => {
-    const m = modal(`<h2>Share ${esc(plural(count, 'song'))}</h2><label class="opt"><input type="checkbox" data-marks>Include my pen marks and notes</label>
-      <p class="hint">${esc(some)}</p><div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Next</button></div>`);
-    m.querySelector('[data-x]').onclick = () => { m.remove(); res(null); };
-    m.querySelector('[data-ok]').onclick = () => { const on = m.querySelector('[data-marks]').checked; m.remove(); res(on); };
-  });
+/* Asked only when a chosen song has marks, and never remembered: two buttons, neither picked, and one tap goes on.
+   Resolves to true (With annotations) or false (Without), or null for Cancel. */
+async function askMarks(count, have){
+  const some = have === count ? `All ${count} songs have some.` : `${have} of these ${count} songs ${have === 1 ? 'has' : 'have'} some.`;
+  const one = count === 1;
+  const id = await menuBox({title:`Share ${plural(count, 'song')}`, items:[
+    {id:'with', label:'With annotations', hint:one ? 'Your pen marks, highlighter and notes go with it.' : 'Your pen marks, highlighter and notes go too. ' + some},
+    {id:'without', label:'Without annotations', hint:one ? 'Just the chart.' : 'Just the charts.'}]});
+  return id == null ? null : id === 'with';
 }
 function tooMuchDialog({why, title}){
-  const text = why === 'note' ? `A note in ${title} is too long to send (over ${INK_LIMITS.text} characters). Shorten it, or share without marks.`
-    : why === 'song' ? `${title} has too many marks to send. Share without them.`
-    : why === 'marks' ? 'Those pen marks and notes are more than another ChartShark can take in one package. Share again without them, or share fewer songs.'
+  const text = why === 'note' ? `A note in ${title} is too long to send (over ${INK_LIMITS.text} characters). Shorten it, or share without annotations.`
+    : why === 'song' ? `${title} has too many annotations to send. Share without them.`
+    : why === 'marks' ? 'Those annotations are more than another ChartShark can take in one package. Share again without them, or share fewer songs.'
     : 'Those songs are more than another ChartShark can take in one package. Share fewer songs.';
   const m = modal(`<h2>Too much to send</h2><p>${esc(text)}</p><div class="btns"><button class="pri" data-x>OK</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 
 /* send: what the share sheet takes, or null (then there is no Send file button and Save file saves the zip, `zipName`). */
-function readyDialog({count, marked, blob}, left, send, zipName, label){
+function readyDialog({count, marked, blob}, annot, left, send, zipName, label){
   const code = blob.size <= limits.maxDrop;
-  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy, ${marked ? 'with your pen marks and notes' : 'without your pen marks and notes'}.</p>${left}
+  const m = modal(`<h2>Ready to send</h2><p>${esc(plural(count, 'song'))} ready for another ChartShark user. They get their own copy${annot}</p>${left}
     <p class="hint">${code ? '<b>Get a code</b>: the charts wait online for up to 24 hours, scrambled, and the other person types the code in their ChartShark to get them. You both need the internet.' : 'Too big for a code (over 100 MB).'}</p>
     <div class="btns"><button data-x>Cancel</button><button${code || send ? '' : ' class="pri"'} data-save>Save file</button>${send ? `<button${code ? '' : ' class="pri"'} data-send>Send file…</button>` : ''}${code ? '<button class="pri" data-getcode>Get a code</button>' : ''}</div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
@@ -135,7 +136,7 @@ function readyDialog({count, marked, blob}, left, send, zipName, label){
   };
 }
 function savedDialog(count, marked, left, name){
-  const done = modal(`<h2>Package saved</h2><p>${esc(plural(count, 'song'))} ${count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${marked ? '<p>Your pen marks and notes are in it.</p>' : ''}${left}
+  const done = modal(`<h2>Package saved</h2><p>${esc(plural(count, 'song'))} ${count == 1 ? 'is' : 'are'} in <b>${esc(name)}</b>. Send it to the other person by AirDrop, email, Drive or any way you like.</p>${marked ? '<p>Your annotations are in it.</p>' : ''}${left}
     <div class="btns"><button class="pri" data-x>Done</button></div>`);
   done.querySelector('[data-x]').onclick = () => done.remove();
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-30: Share with or without annotations
+- **Share now asks with two big buttons: With annotations, or Without annotations.** You see it every time a song you picked has pen marks, highlighter or notes, for a code and for a file. It used to be a small tick box that was easy to miss.
+- **If a song has no annotations, Ready to send says so**, instead of saying they were left out.
+
 ## 2026-12-30: Send charts with a code
 - **Send charts straight to another ChartShark, with no email or download.** Share a song, some songs or a setlist as before, then tap **Get a code**. You get something like KX4P-7MTR to text or read out.
 - **To get them, tap the menu (☰), then Get charts with a code**, and type it in. The charts arrive and you choose Add, as with any shared file.

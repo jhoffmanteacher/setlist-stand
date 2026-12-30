@@ -118,7 +118,7 @@ async function loopPage(ctx){
     await drawOn(page, id, 7);                             // 280,000 points
     await songAct(page, 'share', id); await passMarks(page, {include: true});
     const d = box(page, 'Too much to send'); await d.waitFor({timeout: 30000});
-    assert(/has too many marks to send/.test(await d.textContent()), 'the sender: ' + await d.textContent());
+    assert(/has too many annotations to send/.test(await d.textContent()), 'the sender: ' + await d.textContent());
     await page.click('.modal [data-x]'); await noModal(page);
     await drawOn(page, id, 6);                             // 240,000: about as much as a page of 4 MB holds
     const dl = await download(page, async () => { await songAct(page, 'share', id); await passMarks(page, {include: true}); });

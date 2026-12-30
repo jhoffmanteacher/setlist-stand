@@ -5,7 +5,8 @@
  * whose ink records are compared with the sender's. Hostile packages are built in Node. Nothing is mocked (headless browsers
  * have no share sheet, so the package is saved as a zip).
  *
- * share 14  the box: only when a chosen song has marks, unticked every time, Cancel makes nothing; unticked, no mark data travels
+ * share 14  the box: only when a chosen song has marks, With or Without annotations with neither picked, asked every time, Cancel makes
+ *           nothing; Without, no mark data travels; "Ready to send" says whether the annotations are in it
  * share 15  the round trip of a setlist and of one song into an empty library: the same marks on the same pages, fresh ids,
  *           nothing erased, crop kept, a second import adds nothing
  * share 16  a receiver who has the chart: their marks are never changed; other marks make a second version the setlist plays
@@ -76,7 +77,7 @@ async function receiver(ctx, run){
   } finally { await s.close(); }
 }
 const toSet = async page => { await page.click('#tSets'); await page.click('#view [data-set]'); await page.waitForSelector('#view [data-setmenu]'); };
-/* share the open setlist, ticked or not; resolves to {file, done} */
+/* share the open setlist, with annotations or without; resolves to {file, done} */
 async function shareOpenSet(page, include){
   const dl = await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page, {include}); });
   return {file: dl.file, done: await closeDone(page)};
@@ -121,8 +122,10 @@ async function loopBox(ctx){
     const one = (await liveSongs(page))[0];
     await saveFromReady(page, async () => {                // straight to "Ready to send": no marks box in the way
       await songAct(page, 'share', one.id);
-      await page.locator('.modal [data-marks], .modal [data-save]').first().waitFor({timeout: 30000});
-      assert(!(await page.locator('.modal [data-marks]').count()), 'the box appeared with no marks');
+      await page.locator('.modal [data-item="with"], .modal [data-save]').first().waitFor({timeout: 30000});
+      assert(!(await page.locator('.modal [data-item="with"]').count()), 'the box appeared with no marks');
+      const said = await dialog(page, 'Ready to send').textContent();
+      assert(/They get their own copy\. You have no annotations on this song\./.test(said) && !/with(out)? your annotations/.test(said), 'no marks: ' + said);
     }, 'no marks');
     await page.click('.modal [data-x]'); await noModal(page);
     /* ink only on a page the song does not have, and an erase marker: still no box */
@@ -140,27 +143,47 @@ async function loopBox(ctx){
     page.on('download', d => got.push(d));
     const songs = await liveSongs(page), before = normalise(await snapshot(page));
     await songAct(page, 'share', byName(songs, 'two-page').id);
-    const box = dialog(page, 'Include my pen marks and notes'); await box.waitFor();
-    assert(/Share 1 song/.test(await box.textContent()) && /This song has some\./.test(await box.textContent()), await box.textContent());
-    assert(!(await box.locator('[data-marks]').isChecked()), 'the box is ticked to start');
-    await box.locator('[data-marks]').check();
+    const box = dialog(page, 'With annotations'); await box.waitFor();
+    assert(/Share 1 song/.test(await box.textContent()) && /Your pen marks, highlighter and notes go with it\./.test(await box.textContent()), await box.textContent());
+    const buttons = await box.locator('button b, .btns button').allTextContents();
+    assert(JSON.stringify(buttons) === JSON.stringify(['With annotations', 'Without annotations', 'Cancel']) && await box.locator('button').count() === 3, 'buttons: ' + JSON.stringify(buttons));
+    assert(!(await box.locator('input:checked, .pri, [aria-pressed="true"], [aria-checked="true"]').count()), 'something is picked to start');
     await box.locator('[data-x]').click(); await noModal(page);
     await sleep(500);
     assert(!got.length && !(await page.locator('.modal').count()), 'Cancel made a package');
     await songAct(page, 'share', byName(songs, 'two-page').id);
     await box.waitFor();
-    assert(!(await box.locator('[data-marks]').isChecked()), 'the tick was remembered');
     await page.keyboard.press('Escape'); await noModal(page);
+    await sleep(500);
+    assert(!got.length && !(await page.locator('.modal').count()), 'Escape made a package');
     await toSet(page);
     await openSetMenu(page, 'share'); await box.waitFor();
     const text = await box.textContent();
     assert(/Share 3 songs/.test(text) && /2 of these 3 songs have some\./.test(text), 'setlist box: ' + text);
     await box.locator('[data-x]').click(); await noModal(page);
-    const {file, done} = await shareOpenSet(page, false);
-    assert(!/pen marks/.test(done), 'saved box: ' + done);
-    const pk = await readPackage(file);
-    checkClean(pk, 'unticked');
-    assert(!pk.share.songs.some(x => 'marks' in x), 'an unticked package says it has marks');
+    /* the same setlist both ways: what "Ready to send" says and what the package holds; the second time still asks */
+    const both = async include => {
+      let said = '';
+      const dl = await download(page, async () => {
+        await openSetMenu(page, 'share'); await box.waitFor();
+        await box.locator(`[data-item="${include ? 'with' : 'without'}"]`).click();
+        const ready = dialog(page, 'Ready to send'); await ready.waitFor({timeout: 30000});
+        said = await ready.textContent();
+        await page.click('.modal [data-save]');
+      });
+      return {said, done: await closeDone(page), pk: await readPackage(dl.file)};
+    };
+    const no = await both(false);
+    assert(/They get their own copy, without your annotations\./.test(no.said), 'Without: ' + no.said);
+    assert(!/annotations are in it/.test(no.done), 'saved box: ' + no.done);
+    checkClean(no.pk, 'Without annotations');
+    assert(!no.pk.share.songs.some(x => 'marks' in x), 'a package without annotations says it has marks');
+    const yes = await both(true);
+    assert(/They get their own copy, with your annotations\./.test(yes.said), 'With: ' + yes.said);
+    assert(/Your annotations are in it\./.test(yes.done), 'saved box: ' + yes.done);
+    assert(yes.pk.names.some(n => /^ink\/s\d+\.json$/.test(n)) && yes.pk.share.songs.some(x => x.marks > 0), 'With: no ink in the package: ' + yes.pk.names);
+    await openSetMenu(page, 'share'); await box.waitFor();           // not remembered
+    await box.locator('[data-x]').click(); await noModal(page);
     assert(!diff(before, normalise(await snapshot(page))).length, 'sharing changed the library');
   });
 }
@@ -172,7 +195,7 @@ async function loopRoundTrip(ctx){
     for(const x of songs){ marks[x.id] = await marksOf(page, x.id); delete marks[x.id]['9']; ids.push(...await marksIds(page, x.id)); }
     await songAct(page, 'share', byName(songs, 'two-page').id);
     const one = (await download(page, () => passMarks(page, {include: true}))).file;
-    assert(/Your pen marks and notes are in it\./.test(await closeDone(page)), 'the saved box does not say marks went');
+    assert(/Your annotations are in it\./.test(await closeDone(page)), 'the saved box does not say marks went');
     await toSet(page);
     const {file: set} = await shareOpenSet(page, true);
     assert(!diff(before, normalise(await snapshot(page))).length, 'sharing with marks changed the library');
@@ -453,8 +476,8 @@ async function loopBinds(ctx){
     };
     await take(page, a.marked); await slots('first import', copy => copy);
     await onlySetlist(page, a.marked); await slots('second import', copy => copy);
-    /* unticked, "for Bob" says nothing of marks: the receiver's own chart comes before a copy that is only alike in name */
-    await onlySetlist(page, a.clean); await slots('unticked import', () => mine);
+    /* without annotations, "for Bob" says nothing of marks: the receiver's own chart comes before a copy that is only alike in name */
+    await onlySetlist(page, a.clean); await slots('import without annotations', () => mine);
   });
   /* the receiver calls the chart something else, with no artist */
   await receiver(ctx, async page => {
@@ -470,7 +493,7 @@ async function loopBinds(ctx){
     const before = new Set((await liveSets(page)).map(x => x.id));
     await onlySetlist(page, a.clean);
     const set = (await liveSets(page)).find(x => !before.has(x.id));
-    assert(set.items.map(x => x.id).join() === [mine.id, mine.id].join(), 'unticked, a differently named chart: ' + JSON.stringify(set.items));
+    assert(set.items.map(x => x.id).join() === [mine.id, mine.id].join(), 'without annotations, a differently named chart: ' + JSON.stringify(set.items));
   });
 }
 
@@ -544,13 +567,13 @@ async function loopLimits(ctx){
       await page.click('.modal [data-x]'); await noModal(page);
       assert(!got.length, 'a package was made all the same');
     };
-    await stopped({maxInkPage: 100}, /has too many marks to send/);
+    await stopped({maxInkPage: 100}, /has too many annotations to send/);
     await stopped({maxPoints: 1}, /without them, or share fewer songs/);
     await ink(Array.from({length: 10}, (_, i) => mark('d' + i, {p: [[.5, .5]]})));
     await stopped({maxPoints: 19}, /without them, or share fewer songs/);
     await stopped({maxPdfBytes: 10}, /Share fewer songs/);
     await ink([{id: 'n', t: 'text', x: .1, y: .1, text: 'x'.repeat(2001), size: .018, c: '#000000', updated: 1}]);
-    await stopped({}, /A note in .*Two.* is too long to send \(over 2000 characters\)\. Shorten it, or share without marks\./i);
+    await stopped({}, /A note in .*Two.* is too long to send \(over 2000 characters\)\. Shorten it, or share without annotations\./i);
     await ink([mark('a', {w: 7}), mark('b', {p: [[99, 99]]}), mark('c', {w: 0})]);
     await songAct(page, 'share', two.id);
     const {file} = await download(page, () => passMarks(page, {include: true}));
@@ -562,7 +585,7 @@ async function loopLimits(ctx){
 }
 
 export const loops = [
-  {name: 'share 14: the pen marks box shows only when there are marks, unticked each time; Cancel makes nothing; unticked, no mark travels', run: loopBox},
+  {name: 'share 14: With or Without annotations is asked only when there are marks, neither picked, each time; Cancel makes nothing; Without, no mark travels', run: loopBox},
   {name: 'share 15: a setlist and a song sent with marks arrive with the same pen, highlighter and notes, fresh ids, nothing erased; twice adds nothing', run: loopRoundTrip},
   {name: 'share 16: a receiver who has the chart keeps their own marks; other marks come in as a second version the setlist plays', run: loopHere},
   {name: 'share 17: versions of one PDF with different marks in one setlist stay separate songs', run: loopVersions},

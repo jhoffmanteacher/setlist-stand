@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-30-3';
+const VERSION = '2026-12-30-4';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -214,10 +214,10 @@ const HASHES = {
   'js/setlistpdf.js': '24f339a5a4bbdfb6166b22998a4cdc30d120bda7cadc607efd6c661f02144b34',
   'js/setlists.js': 'a5cdcfe941b191a07fd3671a85e027359f37eea529a9e21a296930a25e29c10f',
   'js/setlisttext.js': 'd995782e16611e124f37c39648de459e7a6982c4fc3fd5f7b288e9b12fb79c84',
-  'js/share.js': 'ec417501338a3b7a7095d522ea42942e0ded28ee17103870e5bf05788bd707ea',
+  'js/share.js': '9a6758610ae8928c4b319e389216bf24289a4215b5c58953261b73fdda27aaa4',
   'js/shareimport.js': '3c5802221ba51db809d4db072ef7c258c4b0be71e26270b00066da2c477d6711',
   'js/sharein.js': '05011315edc974bf742ff2e49aa44663e50f1fa89d4efb2dd4b6084ca0bbb3da',
-  'js/shareink.js': '5f88845bc40a67464a4006159a30a4e957fcec454cae9ad82155dec5a606c4ea',
+  'js/shareink.js': 'ad78f52fc6f62d4f8732a4c04c2287096fc7b0ae1c155e03f9b36acb8dbf885b',
   'js/sharepack.js': '574431add3f63cda26133004c55a1b16e4a2be378a5096cbe13f2513c9551f36',
   'js/sharepdf.js': 'aee6804e9b08e654caa22351354bd1bcea075ea73afc891091780ec1698ef943',
   'js/songjump.js': 'efb9350ac38b9d9863f737a3fb6f1cd0604b3cf933fb847453b58b15ce07d012',

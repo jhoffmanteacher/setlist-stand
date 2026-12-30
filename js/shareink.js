@@ -1,4 +1,4 @@
-/* The marks side of a share package (pen, highlighter and text notes), for a sender who ticks "Include my pen marks and notes":
+/* The marks side of a share package (pen, highlighter and text notes), for a sender who chooses With annotations:
    ink/<pid>.json = {pages:{"1":[mark, ...]}}. A mark carries only what is needed to draw it: a pen or highlighter line {t,c,w,p},
    a note {t,x,y,text,size,c}. Never an id, a time, an erase marker or a library id. Sending, checking on receipt and comparing
    all put a mark through the same sendable() first, so "the same marks" means the same on both tablets. Nothing here writes. */
