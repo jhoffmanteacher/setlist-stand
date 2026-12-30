@@ -79,6 +79,7 @@ async function call(path, {json, signal, part = false} = {}){
   const url = DROP_API + '(default)/documents' + path;
   if(!url.startsWith(DROP_API)) throw new DropError('odd');
   const retries = part ? tuning.partRetries : tuning.retries;
+  let refusals = 0;
   for(let attempt = 0; ; attempt++){
     if(signal && signal.aborted) throw aborted();
     let kind = 'offline', status = 0;
@@ -98,7 +99,10 @@ async function call(path, {json, signal, part = false} = {}){
         kind = err && err.name === 'SyntaxError' ? 'odd' : 'offline';      // else no answer (or none in time)
       }finally{ one.end(); }
     }
-    if((kind === 'offline' || kind === 'full' || kind === 'busy') && attempt < retries){ await pause(tuning.pauseMs * 2 ** attempt, signal); continue; }
+    /* The real database once refused a perfectly good part, minutes after its rules were published (one write in some 900):
+       a refused WRITE of a part gets two more tries, so that this does not end a send. Nothing else refused is tried again. */
+    const oddRefusal = status === 403 && part && !!json && ++refusals <= 2;
+    if((kind === 'offline' || kind === 'full' || kind === 'busy' || oddRefusal) && attempt < retries){ await pause(tuning.pauseMs * 2 ** attempt, signal); continue; }
     const e = new DropError(kind, {status}); e.again = attempt > 0;
     throw e;
   }

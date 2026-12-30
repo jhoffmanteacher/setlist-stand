@@ -40,7 +40,8 @@ export function makeCases({project, now = Date.now()}){
 
   const same = (got, want) => (JSON.stringify(got) === JSON.stringify(want) ? null : `${JSON.stringify(got)} instead of ${JSON.stringify(want)}`);
   const errorShape = status => j => same([j?.error?.status, typeof j?.error?.message, typeof j?.error?.code], [status, 'string', 'number']);
-  const emptyQuery = j => (Array.isArray(j) && j.length === 1 && j[0].readTime && j[0].done === true && !j[0].document ? null : 'not the shape of an empty query: ' + JSON.stringify(j).slice(0, 200));
+  /* The emulator ends an answer with done: true; the real service sends no `done` at all. */
+  const emptyQuery = j => (Array.isArray(j) && j.length === 1 && j[0].readTime && [undefined, true].includes(j[0].done) && !j[0].document ? null : 'not the shape of an empty query: ' + JSON.stringify(j).slice(0, 200));
 
   get('get a missing drop', 404, 'drops/' + A, {check: errorShape('NOT_FOUND')});
   get('get a part of a missing drop', 403, `drops/${A}/parts/0`, {check: errorShape('PERMISSION_DENIED')});
@@ -105,7 +106,7 @@ export function makeCases({project, now = Date.now()}){
   commit('(seed) a drop 25 h old', 200, [old(O, DAY + HOUR), ...[0, 1, 2].map(n => ({update: doc(`drops/${O}/parts/${n}`, {data: {bytesValue: 'AAAA'}})}))], OWNER);
   get('get old header', 403, 'drops/' + O, SEEDED);
   get('get old part', 403, `drops/${O}/parts/0`, SEEDED);
-  query('query old finds it', 200, q(OLD), {...SEEDED, check: j => (j.some(e => e.document?.name === name('drops/' + O)) && j.at(-1).done === true
+  query('query old finds it', 200, q(OLD), {...SEEDED, check: j => (j.some(e => e.document?.name === name('drops/' + O))
     && j.every(e => e.readTime) ? null : 'the old drop is not in the answer: ' + JSON.stringify(j).slice(0, 300))});
   c('batchGet of a live header', 200, 'POST', '/documents:batchGet', {documents: [name('drops/' + A)]});
   commit('delete old header before its parts', 403, [del('drops/' + O)], SEEDED);

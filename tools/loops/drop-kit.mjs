@@ -53,7 +53,7 @@ export async function checkQuiet(t, what, lines = [], codes = []){
   assert(!bad.length, `${what}: errors: ${bad.join(' | ')}`);
   const log = await problems(t.page);
   assert(JSON.stringify(log) === JSON.stringify(lines), `${what}: the Problem log is ${JSON.stringify(log)}, expected ${JSON.stringify(lines)}`);
-  const secrets = [...codes.flatMap(c => [c, c.slice(0, 4) + '-' + c.slice(4)]), ...t.drop.drops().map(d => d.id), 'firestore', 'googleapis', '0-not-set-yet'];
+  const secrets = [...codes.flatMap(c => [c, c.slice(0, 4) + '-' + c.slice(4)]), ...t.drop.drops().map(d => d.id), 'firestore', 'googleapis', 'chartshark-dropoff'];
   const raw = (await t.page.evaluate(() => localStorage.getItem('ss-problems') || '')).toLowerCase();
   for(const x of secrets) assert(!raw.includes(x.toLowerCase()), `${what}: the Problem log holds ${x}`);
 }

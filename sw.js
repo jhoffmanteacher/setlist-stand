@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-30-2';
+const VERSION = '2026-12-30-3';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -143,13 +143,13 @@ const PRECACHE = [
    (VERSION and this table together); never edit by hand. tools/checks.mjs fails when it is not exactly right. Keyed by the
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
-  './': '4a3c3869bd14399073579ebe000f80a8f29c1e063ce5f2b1f7f569a764137d93',
+  './': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
   'css/app.css': '244ce0346c888e87b7c154a2a236c28d75539a576562d4800fe8e98b0eae0c23',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
-  'index.html': '4a3c3869bd14399073579ebe000f80a8f29c1e063ce5f2b1f7f569a764137d93',
+  'index.html': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
   'js/appmenu.js': '5402d50a0c2fe16f76a1d56a4b1f02e32a73f1b2558b6f4b754bd818e2f9bdb6',
   'js/autocrop.js': '484850d46faa7b4954cb7e12ef3fa850b777e0bb0c29e459d9ceebefdc71af0d',
   'js/awake.js': 'c6cb017db3f202560a0b7a0f89437b3645edaee8883d86934ad15a9d55dc1b7a',
@@ -179,9 +179,9 @@ const HASHES = {
   'js/drivebackup.js': '4a4119d12db2c7bfcd8c1a93b1425ee4fe802164752012390f8f34a4a59559e4',
   'js/driveconfig.js': '40d2d34a011e08376794c6b50996c4ce05df8d379f1432620296e6277347bea0',
   'js/driveops.js': 'c28b19026c8a8d0984beb965998b9e96fb4d0935f05270e47b996c465186e81a',
-  'js/drop.js': 'c25bf20e22310ed1d99eb0c1171f072e24c21599e54495d3c9f67fd6d0ba19f8',
+  'js/drop.js': 'f8de9b606aaae72032bc68feae316a06bd956c40044bb1430ada72aba0f3e5cf',
   'js/dropcode.js': '88782c3179fe9949097999d923e3400e1363618f7983016ff1dccce865696773',
-  'js/dropconfig.js': '692ed7a1dcede1c92a873651e363076250c83526f121d9a6581916466c8019f6',
+  'js/dropconfig.js': 'd1a972d07148762c7956ea62f7037e9f3c2814bf6bf90f2819f3b1b178f1c69c',
   'js/dropsend.js': '69e6f7b2e5fd25cc76569b8a7d72ac54709e6d3ee3ad3151c65362d3d9145878',
   'js/dropui.js': '4608f790bd41e25f658c5642dd21273f4cb3091d0ceb14348e6cdb6b844bf664',
   'js/errors.js': '55ee81614f4a40dbb33e74c8e2c900918b764489e4c27ba375c2c48413b6fd7a',

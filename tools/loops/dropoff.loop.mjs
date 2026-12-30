@@ -262,7 +262,7 @@ async function loopSilence(ctx){
     const blocked = await a.page.evaluate(async () => {
       const out = [];
       for(const u of ['https://firestore.googleapis.com/v1/projects/another-project/databases/(default)/documents/drops/x',
-        'https://firestore.googleapis.com/v1/projects/0-not-set-yet/other', 'https://firestore.googleapis.com/v1beta1/projects/0-not-set-yet/databases/(default)/documents/drops/x',
+        'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/other', 'https://firestore.googleapis.com/v1beta1/projects/chartshark-dropoff/databases/(default)/documents/drops/x',
         'https://storage.googleapis.com/x']){
         const v = new Promise(ok => { document.addEventListener('securitypolicyviolation', e => ok(e.violatedDirective), {once: true}); setTimeout(() => ok(null), 2000); });
         const r = await fetch(u).then(() => 'went', () => 'failed');

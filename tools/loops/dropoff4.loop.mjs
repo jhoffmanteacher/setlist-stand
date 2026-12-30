@@ -10,7 +10,7 @@ import {assert, sleep} from './harness.mjs';
 import {SENTENCE, SHARING_STOPPED, SEND_STOPPED, HOUR, tablet, tune, lib, unchanged, until, noModal, dialog, checkQuiet, problems, readySong, getCode, done, sendSong,
   openGet, tapGet, closeGet, addIt, addBig, songsOf, clearToast, toastText, isPartPut, isHeaderPut, isDelete, stopTwice, keptCodes} from './drop-kit.mjs';
 
-const PROJECT = 'projects/0-not-set-yet/databases/(default)';
+const PROJECT = 'projects/chartshark-dropoff/databases/(default)';
 const quickly = page => tune(page, {pauseMs: 20, undoMs: 100});
 const whole = drop => drop.drops().every(d => d.have.join() === [...Array(d.parts).keys()].join());
 async function arrives(ctx, a, code, name){

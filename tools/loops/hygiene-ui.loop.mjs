@@ -10,7 +10,7 @@ import {installFakeGoogle} from './fake-google.mjs';
 import {setAct, setDelete, answerSetDelete} from './setrow.mjs';
 
 const FIXTURES = ['one-page.pdf', 'two-page.pdf', 'three-page.pdf'];
-const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/';   // written out: the project's name, once in this file
+const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/';   // written out: the project's name, once in this file
 const ALLOWED_SOURCES = new Set(["'self'", "'none'", "'unsafe-inline'", 'data:', 'blob:']);
 
 /* Collects every CSP violation the page reports, from the very first script on. */

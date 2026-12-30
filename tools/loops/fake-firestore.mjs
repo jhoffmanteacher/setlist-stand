@@ -313,8 +313,8 @@ export function newDropServer({project} = {}){
       .map(([rel, d]) => ({rel, d, made: stampMs(d.fields.made.timestampValue)}))
       .filter(x => (f.op === 'LESS_THAN' ? x.made < cut : x.made <= cut))
       .sort((a, b) => dir * (a.made - b.made || (a.rel < b.rel ? -1 : 1))).slice(0, q.limit);
-    if(!found.length) return [{readTime, done: true}];
-    return found.map((x, i) => ({document: asDocument(x.rel, x.d), readTime, ...(i === found.length - 1 ? {done: true} : {})}));
+    if(!found.length) return [{readTime}];                 // as the real service: no `done` (the emulator adds done: true)
+    return found.map(x => ({document: asDocument(x.rel, x.d), readTime}));
   }
 
   /* ---------- one request ---------- */
@@ -412,6 +412,7 @@ export async function installFakeFirestore(context, {share, name, project} = {})
  *    loop and tools/dropoff/lock-test.mjs run the same table, so a table case that covers the change shows the gap.
  *  - Document lookups by the rules (get, existsAfter): at most 20 different documents in one request. The emulator does not
  *    count documents the same commit writes or deletes; this counts them too (stricter), because the real service may.
+ *  - A runQuery answer has no `done`, like the real service's (seen 2026-12-30 for an empty one); the emulator has done: true.
  *  - Errors are {error:{code, message, status}} with the emulator's status codes; the message texts are not Google's. The real
  *    service may wrap a runQuery error in an array; the emulator does not, and neither does this.
  *  - No quota or size accounting (only `full`, a 429 for every request, and failNext), no indexes, no eventual consistency,

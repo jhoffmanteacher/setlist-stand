@@ -19,7 +19,7 @@ import {installFakeGoogle} from './fake-google.mjs';
 const CLIENT_ID = '553752641676-d3mb2enmv622rpl2bjlfvqpfe7922h18.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
-const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/';   // the drop-off: written out, once in this file
+const DROP_SOURCE = 'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/';   // the drop-off: written out, once in this file
 const POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ " + DROP_SOURCE + "; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const FOLDER = 'application/vnd.google-apps.folder';
 const toGoogle = u => /^https:\/\/(accounts\.google\.com|www\.googleapis\.com)([/?#]|$)/.test(u);
@@ -658,7 +658,7 @@ async function loopCsp(ctx){
       if(f === 'js/driveconfig.js') continue;
       let t = text(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       if(f === 'js/dropconfig.js') t = t.replace(`'${DROP_SOURCE}'`, "''");          // that one address, once; anything else of Google's there still fails
-      else assert(!t.includes('firestore.') && !t.includes('0-not-set-yet'), `${f} spells the drop-off's address (it lives in js/dropconfig.js only)`);
+      else assert(!t.includes('firestore.') && !t.includes('chartshark-dropoff'), `${f} spells the drop-off's address (it lives in js/dropconfig.js only)`);
       assert(!/googleapis\.com|accounts\.google\.com|googleusercontent\.com|553752641676/.test(t), `${f} holds a Google address or the Client ID (they live in js/driveconfig.js only)`);
     }
     const SECRET = new RegExp(['client' + '_secret', 'GOCSPX' + '-'].join('|'));       // built in pieces so this file does not trip the repo check for the same words

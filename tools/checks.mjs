@@ -29,14 +29,14 @@ const ALLOWED_URLS = {
     'https://www.googleapis.com/upload/drive/v3',
   ],
   'js/dropconfig.js': [
-    'https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/',
+    'https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/',
   ],
 };
 
 // The Content-Security-Policy index.html must carry, exactly (order of directives and of sources is ignored).
 // Loosening the CSP needs Jonathan's OK; when he gives it, change this pinned policy in the same commit.
 const PINNED_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/; worker-src 'self' blob:; "
+  + "font-src 'self'; connect-src 'self' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://firestore.googleapis.com/v1/projects/chartshark-dropoff/databases/; worker-src 'self' blob:; "
   + "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 // A remote URL: http(s):// in any case, or a protocol-relative //host in a string, after src=/href= or in url( ).
 const URL_RE = /https?:\/\/[^\s'"`)<>]*|(?:['"`]|\b(?:src|href)\s*=\s*['"]?|url\(\s*['"]?)\/\/[a-z0-9][^\s'"`)<>]*/gi;

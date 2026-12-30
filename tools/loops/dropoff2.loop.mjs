@@ -13,7 +13,7 @@ import {SENTENCE, HOUR, tablet, tune, lib, unchanged, until, noModal, dialog, ch
   openGet, tapGet, failedWith, closeGet, addIt, addBig, songsOf, clearToast, toastText,
   hold, isHeaderGet, isPartGet, isPartPut, isHeaderPut, isDelete, writtenPart, stopTwice, SHARING_STOPPED, SEND_STOPPED} from './drop-kit.mjs';
 
-const PROJECT = 'projects/0-not-set-yet/databases/(default)';
+const PROJECT = 'projects/chartshark-dropoff/databases/(default)';
 const hex = () => randomBytes(16).toString('hex');
 const quickly = page => tune(page, {pauseMs: 20, undoMs: 100});
 

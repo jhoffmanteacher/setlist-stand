@@ -6,13 +6,15 @@
  * drop 17  Stop, no answer or "free amount used up" on a later try of the header: nothing is left on the server
  * drop 18  Stop sharing and the tidying on a delivery of 25 pieces
  * drop 19  an eighth code kept beside seven
+ * drop 20  a piece refused (403) once or twice is tried again; refused every time, the send fails and leaves nothing
  */
 import {randomBytes} from 'node:crypto';
 import {assert, sleep} from './harness.mjs';
 import {SENTENCE, SHARING_STOPPED, SEND_STOPPED, HOUR, tablet, tune, until, noModal, dialog, checkQuiet, readySong, done, sendSong,
-  openGet, tapGet, closeGet, addIt, addBig, songsOf, clearToast, toastText, hold, isPartPut, isHeaderPut, stopTwice, keptCodes, codeRows} from './drop-kit.mjs';
+  openGet, tapGet, closeGet, addIt, addBig, songsOf, clearToast, toastText, hold, isPartPut, isHeaderPut, stopTwice, keptCodes, codeRows,
+  problems, getCode} from './drop-kit.mjs';
 
-const PROJECT = 'projects/0-not-set-yet/databases/(default)';
+const PROJECT = 'projects/chartshark-dropoff/databases/(default)';
 const quickly = page => tune(page, {pauseMs: 20, undoMs: 100});
 /* every match but the first */
 const later = match => { let n = 0; return e => match(e) && ++n > 1; };
@@ -145,9 +147,54 @@ async function loopEight(ctx){
   } finally { await a.close(); }
 }
 
+/* ---------- drop 20 ---------- */
+/* The real database once refused (403) a good piece; only a write of a piece is tried again for that. */
+async function loopRefusedPart(ctx){
+  const a = await tablet(ctx, {fixtures: true});
+  let b;
+  try{
+    const {page, drop} = a;
+    await quickly(page);
+    await addBig(page);
+    for(const times of [1, 2]){
+      drop.docs.clear();
+      await readySong(page, 'Big Noise');
+      drop.clearLog(); drop.failNext(403, {times, match: isPartPut(1)});
+      const code = await getCode(page);
+      const tries = drop.requests.filter(isPartPut(1)).map(e => e.status);
+      assert(tries.join() === [...Array(times).fill(403), 200].join(), `refused ${times} times: tries ${tries}`);
+      const d = drop.drops()[0];
+      assert(drop.drops().length === 1 && d.have.join() === [...Array(d.parts).keys()].join(), `refused ${times} times: ${JSON.stringify(drop.drops())}`);
+      assert((await problems(page)).length === 0, `refused ${times} times: the Problem log is ${await problems(page)}`);
+      await done(page);
+      b = await tablet(ctx, {share: a});
+      await quickly(b.page);
+      await tapGet(b.page, code); await addIt(b.page);
+      assert((await songsOf(b.page)).some(s => s.title.includes('Big Noise')), `refused ${times} times: the chart did not arrive`);
+      await checkQuiet(b, 'receiver', [], [code]);
+      await b.close(); b = null;
+    }
+
+    drop.docs.clear();
+    await page.evaluate(() => localStorage.removeItem('ss-codes'));
+    await readySong(page, 'Big Noise');
+    drop.clearLog(); drop.failNext(403, {times: 1e9, match: isPartPut(2)});
+    await page.click('.modal [data-getcode]');
+    const box = dialog(page, 'Not sent');
+    await box.or(page.locator('.modal.codebox')).first().waitFor({timeout: 30000});
+    assert(!(await page.locator('.codebox').count()), 'a code for a delivery with a refused piece');
+    assert((await box.textContent()).includes(SENTENCE.other), 'always refused: the box: ' + await box.textContent());
+    assert(drop.requests.filter(isPartPut(2)).length === 3, 'always refused: tries ' + drop.requests.filter(isPartPut(2)).length);
+    await until(() => drop.docs.size === 0, 'left on the server after a refused piece');
+    assert(!(await keptCodes(page)).length, 'a code is kept');
+    await checkQuiet(a, 'sender', ['drop: Drop-off refused 403']);
+  } finally { await a.close(); if(b) await b.close(); }
+}
+
 export const loops = [
   {name: 'drop 16: a piece or the header carried out twice still ends in a code, and one header', run: loopTwice},
   {name: 'drop 17: Stop, no answer or a used-up free amount while the header is made leaves nothing', run: loopHeaderFails},
   {name: 'drop 18: Stop sharing and the tidying take away a delivery of 25 pieces', run: loopBig},
   {name: 'drop 19: an eighth code is kept beside seven', run: loopEight},
+  {name: 'drop 20: a piece refused (403) once or twice is tried again; refused every time, nothing is left and no code is made', run: loopRefusedPart},
 ];
