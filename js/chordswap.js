@@ -6,16 +6,11 @@
    simplifyChord(name) -> the plain major or minor chord ("Cmaj7" -> "C", "Am7" -> "Am", "G/B" -> "G", "Dsus4" -> "D"), or null
    when there is nothing to simplify (already plain) or the chord is one a plain one would not stand in for (dim, aug, a 5 power chord).
    swapRows(rows, map) -> the rows with each chord named in `map` replaced, still over the column it sat at. */
-import {isChord} from './chordtext.js';
-
-/* "(G)" or "G," on a chord line: the brackets and marks are kept round the new name. */
-const WRAP = /^([([{|]*)(.*?)([)\]},.|]*)$/;
-const parts = t => { const m = t.match(WRAP); return [m[1], m[2], m[3]]; };
-const chordCore = t => { if(t.length > 40) return ''; const c = parts(t)[1]; return c && isChord(c) ? c : ''; };   // longer is never a chord
+import {isChord, isMinor, chordNames, mapChords} from './chordtext.js';
 
 export function chordsIn(rows){
   const seen = new Set();
-  for(const r of rows) if(r.kind === 'chords') for(const t of r.text.split(/\s+/)){ const c = chordCore(t); if(c) seen.add(c); }
+  for(const r of rows) if(r.kind === 'chords') for(const c of chordNames(r.text)) seen.add(c);
   return [...seen];
 }
 
@@ -24,27 +19,12 @@ export function simplifyChord(name){
   const m = String(name).replace(/\*+$/, '').match(/^([A-G][#b♯♭]?)(.*?)(?:\/[A-G][#b♯♭]?)?$/);
   if(!m || !isChord(name)) return null;
   const rest = m[2];
-  if(/^(?:dim|aug|°|\+)/.test(rest) || /^5(?!\d)/.test(rest)) return null;     // these have their own sound: left as they are
-  const minor = /^(?:min|mi|m(?!aj)|-|ø)/.test(rest);                          // m7b5 and "Cm(maj7)" are minor; maj7, M7, 6, 9, sus and add are major
-  const plain = m[1] + (minor ? 'm' : '');
+  if(/^(?:dim|Dim|DIM|aug|Aug|AUG|°|º|\+)/.test(rest) || /^(?:5(?!\d)|\(?(?:no|omit)3)/.test(rest)) return null;   // these have their own sound: left as they are
+  const plain = m[1] + (isMinor(rest) ? 'm' : '');                             // m7b5 and "Cm(maj7)" are minor; maj7, M7, 6, 9, sus and add are major
   return plain === name ? null : plain;
-}
-
-/* The chord line again with the swaps made. A token keeps the column it started at; a longer name pushes the next one right
-   with one space (the same rule js/chordtext.js moveChordLine uses when a transposed chord gets longer). */
-function swapLine(line, map){
-  let out = '';
-  for(const m of line.matchAll(/\S+/g)){
-    const [pre, core, post] = m[0].length > 40 ? ['', '', ''] : parts(m[0]);
-    const t = core && isChord(core) && Object.hasOwn(map, core) ? pre + map[core] + post : m[0];
-    if(out.length < m.index) out = out.padEnd(m.index);
-    else if(out.length) out += ' ';
-    out += t;
-  }
-  return out;
 }
 
 export function swapRows(rows, map){
   if(!map || !Object.keys(map).length) return rows;
-  return rows.map(r => r.kind === 'chords' ? {kind:'chords', text:swapLine(r.text, map)} : r);
+  return rows.map(r => r.kind === 'chords' ? {kind:'chords', text:mapChords(r.text, c => Object.hasOwn(map, c) ? map[c] : c)} : r);
 }

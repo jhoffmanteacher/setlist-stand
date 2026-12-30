@@ -10,48 +10,157 @@
    Nothing is fetched: this only sees text the person copied.
 
    readChart(text) -> {title, artist, key, capo, rows:[{kind, text}]}. kind is 'chords' (a line of chords, columns kept),
-   'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed) or 'blank'. capo (0 to 9) is the fret
+   'words', 'section' ("[Chorus]", "Verse 2:"), 'tab' (guitar tab, never transposed), 'key' (a later "Key:" line naming another
+   key: text is the key that SOUNDS from there, shapes the key of the chords written from there) or 'blank'. capo (0 to 9) is the fret
    the chart says it is played at ({capo: 2}, or a line that is only "Capo 2", "Capo on the 5th fret", "No capo"; those
    lines are not rows); the chords are shapes played at that capo. key is the key of the WRITTEN chords (the shapes): a plain
    "Key: Bb" line next to a capo names the key that SOUNDS (chord sites and ChartShark's own heading write it so), so it is moved
    down by the capo; a {key: } directive and the key of the first chord are taken as they are.
-   transposeRows(rows, steps, flats) moves every chord by `steps` semitones and keeps each chord over the column it sat at.
+   transposeRows(rows, steps, how) moves every chord by `steps` semitones and keeps each chord over the column it sat at; `how`
+   says how the moved notes are named: speller(key, steps), or true for flats and false for sharps.
+   A line of chords may start with a label ("[Intro]", "Verse 1:"), which is never moved, and may hold chords written together
+   ("G-D-Em-C", "|G|D|", "G///"): chordPieces() cuts those, so every reader here sees the same chords.
    shapeCost(chord) says how hard a chord shape is to play (0 open, 3 a barre or an odd chord) and bestCapo(rows, key, sound)
    tries the capo at 0 to CAPO_MAX and gives the one whose shapes are easiest while the song sounds the same. */
 
 const ROOT = '[A-G](?:#|b|♯|♭)?';
 /* No two of these can read the same letters, so a word that is not a chord is refused at once: a run of digits is taken whole
-   ((?!\d) after it; "6/9" is "6" then "/9"). Text comes from outside, and every pattern here must stay quick on any of it. */
-const SUFFIX = '(?:maj|min|dim|aug|sus|add|alt|mi|m|M|°|ø|\\+|-|/\\d{1,4}(?!\\d)|[#b♯♭]?\\d{1,4}(?!\\d)|\\((?:[#b♯♭]?\\d{1,2}|add\\d{1,2}|sus\\d?|maj\\d{0,2})\\))*';
+   ((?!\d) after it; "6/9" is "6" then "/9"; "ma" only before a digit, so "Emma" stays a word). In brackets: one alteration or
+   more, side by side or after a comma or slash. Text comes from outside, and every pattern here must stay quick on any of it. */
+const ALTER = '(?:[#b♯♭+\\-]?\\d{1,2}(?!\\d)|(?:add|Add|ADD)\\d{1,2}(?!\\d)|(?:sus|Sus|SUS)\\d?(?!\\d)|(?:maj|Maj|MAJ)\\d{0,2}(?!\\d)|(?:ma|Ma|M|△|Δ)\\d{1,2}(?!\\d)|(?:no|omit)[35](?!\\d))';
+const SUFFIX = '(?:maj|Maj|MAJ|min|Min|MIN|dim|Dim|DIM|aug|Aug|AUG|sus|Sus|SUS|add|Add|ADD|alt|Alt|ALT|dom|Dom|(?:ma|Ma)(?=\\d)|mi|m|M|(?:no|omit)[35](?!\\d)'
+  + `|°|º|ø|Ø|△|Δ|\\+|-|/\\d{1,4}(?!\\d)|[#b♯♭]?\\d{1,4}(?!\\d)|\\(${ALTER}(?:[,/]?${ALTER})*\\))*`;
 const CHORD = new RegExp(`^(${ROOT})(${SUFFIX})(?:/(${ROOT}))?(\\*{0,2})$`);
 const MAX_CHORD = 40;                                            // a longer word is never a chord, so it is not looked at
 /* Tokens that sit on a chord line without being chords: bar lines, repeat marks, "N.C.", "x2", arrows, dots. */
 const DECOR = /^(?:\|+:?|:?\|+|\/+|-+|\.+|%|\*+|[x×]|[x×]?\d{1,2}[x×]?|[([{]?[x×]\s?\d{1,2}[)\]}]?|\(\d{1,2}[x×]\)|\(?\d{1,2}|times\)?|\(?repeat\)?|N\.?C\.?|\(N\.?C\.?\)|→|-+>|>|\(|\)|\[|\]|,)$/i;
 const LABEL = /^(?!(?:key|tuning|capo|tempo|bpm)\b)[A-Za-z][A-Za-z\-]{1,15}\d?:$/i;   // "Intro:", "Riff:" in front of the chords (never "Key:" or "Tuning:")
-const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
+export const SECTION_WORDS = 'intro|verse|chorus|pre-chorus|prechorus|bridge|outro|interlude|solo|instrumental|coda|tag|refrain|hook|break|ending|riff|turnaround|vamp';
+/* A label in front of the chords of one line: "[Verse 1]" (unless what is in the brackets is chords), or a section's name with
+   an optional number, repeat mark and colon: "Intro (x2):". */
+const BRACKET_LABEL = /^\s*\[([^\[\]]{1,40})\]:?(?=\s|$)/;
+const SECTION_LABEL = new RegExp(`^\\s*(?:${SECTION_WORDS}|pre\\s+chorus)(?:\\s*\\d{1,2})?(?:\\s*\\(?(?:[x×]\\s?\\d{1,2}|\\d{1,2}\\s?[x×])\\)?)?(?:\\s*:)?(?=\\s|$)`, 'i');
 const NO_CAPO = /^\s*(?:no\s+capo|capo\s*[:=-]?\s*(?:none|no|off))\s*\.?\s*$/i;                 // "No capo", "Capo: none"
 const CAPO = /^\s*capo\s*[:=-]?\s*(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?(?:\s+fret)?\s*\.?\s*$/i;   // "Capo 2", "Capo: 3rd fret", "Capo on the 5th fret"
+/* "Key: Em", "Key of E", "Key: Bb maj", "Key: F# minor". `m` is minor and `M` major, so the word is looked at by isMinorWord(). */
+const KEY_LINE = /^key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?)(?:\s*(m|min|minor|maj|major))?$/i;
+const isMinorWord = w => w === 'm' || /^min/i.test(w || '');
 const SECTION = new RegExp(`^(?:${SECTION_WORDS})\\b[^a-z]{0,12}$`, 'i');
 const TAB = /^[A-Ga-g]?[#b]?\s*[|:][-0-9hpbrsx/\\|~^().*\s]{6,}$/;      // tried on a trimmed line
 
-/* Strip surrounding brackets or punctuation a chord may wear on a chord line: "(G)", "G,". */
-const bare = t => t.replace(/^[([{|]+/, '').replace(/[)\]},.|]+$/, '');
 export const isChord = t => t.length <= MAX_CHORD && CHORD.test(t);
-const isChordToken = t => t.length <= MAX_CHORD && (isChord(t) || (bare(t) !== t && bare(t) !== '' && isChord(bare(t))));
+/* Whether a chord's suffix makes it minor: "m7", "-7", "min", "ø", "madd9" and "mMaj7" are; "maj7", "M7" and "ma7" are not. */
+export const isMinor = suffix => /^(?:Min|MIN|m(?!aj|a\d)|-|ø|Ø)/.test(suffix);
+/* Diminished and half-diminished: these are named from the note below ("C#dim" in C, not "Dbdim"). */
+const isDim = suffix => /dim|°|º|ø/i.test(suffix) || (isMinor(suffix) && /7\(?[b-]5/.test(suffix));
 
-/* A line of chords: at least one chord, and nothing else but bar lines and repeat marks (and one label like "Intro:" first). */
-export function isChordLine(line){
-  const toks = line.trim().split(/\s+/).filter(Boolean);
-  if(!toks.length) return false;
+/* One token as [marks before, chord, marks after], or null when it is no chord: "(C(add9))," -> "(", "C(add9)", "),". The whole
+   token first, so a chord that ends in a bracket keeps it; else the brackets and marks come off one at a time. */
+export function splitChord(t){
+  if(t.length > MAX_CHORD) return null;
+  if(CHORD.test(t)) return ['', t, ''];
+  let open = 0; while(open < t.length && '([{|'.includes(t[open])) open++;
+  let close = t.length; while(close > open && ')]},.|'.includes(t[close - 1])) close--;
+  for(let a = 0; a <= open; a++) for(let b = t.length; b >= close && b > a; b--){
+    const core = t.slice(a, b);
+    if(CHORD.test(core)) return [t.slice(0, a), core, t.slice(b)];
+  }
+  return null;
+}
+
+/* What can glue chords into one token: bar lines (with repeat dots), dashes, arrows, "~", and slashes (two or more, or one
+   at the end; "G/B" stays one chord). */
+const GLUE = /(:*\|[|:]*|->|-|~|\/{2,}|\/$)/;
+/* The pieces of one token of a chord line, in order: [{text, chord}], which put together are the token. null when it holds no
+   chord or holds something that is neither a chord nor a mark. A token that is a chord as it stands is one piece. */
+export function chordPieces(t){
+  if(t.length > MAX_CHORD) return null;
+  if(splitChord(t)) return [{text:t, chord:true}];
+  const cut = t.split(GLUE);                                     // the glue is at the odd places
+  if(cut.length < 2) return null;
+  const out = [];
+  let any = false;
+  for(let i = 0; i < cut.length; i += 2){
+    let p = cut[i];
+    while(cut[i + 1] === '-' && /^\d/.test(cut[i + 2]) && splitChord(`${p}-${cut[i + 2]}`)){ p += '-' + cut[i + 2]; i += 2; }   // "D-7" stays D minor 7
+    if(p){
+      const chord = !!splitChord(p);
+      /* a bare number between dashes is guitar tab ("E|-3-|"), not chords */
+      if(!chord && (!DECOR.test(p) || (/^\d+$/.test(p) && (cut[i - 1] === '-' || cut[i + 1] === '-')))) return null;
+      out.push({text:p, chord});
+      any = any || chord;
+    }
+    if(cut[i + 1]) out.push({text:cut[i + 1], chord:false});
+  }
+  return any ? out : null;
+}
+
+/* How many characters at the start of a line are its label (0: none). */
+function labelEnd(line){
+  const b = line.match(BRACKET_LABEL);
+  if(b && !onlyChords(b[1])) return b[0].length;                // "[G D]" is chords, "[Verse A]" a label
+  const s = line.match(SECTION_LABEL);
+  return s ? s[0].length : 0;
+}
+
+/* The chord names on one chord line, in order: no label, brackets or marks. */
+export function chordNames(line){
+  const out = [], from = labelEnd(line);
+  for(const m of line.matchAll(/\S+/g)){
+    if(m.index < from) continue;
+    for(const p of chordPieces(m[0]) || []) if(p.chord) out.push(splitChord(p.text)[1]);
+  }
+  return out;
+}
+
+/* A chord line with every chord name given to `change`. Each token keeps the column it started at when there is room, else it
+   follows the one before it after one space (a chord that got longer pushes the next one along; it never touches it). */
+export function mapChords(line, change){
+  const from = labelEnd(line);
+  let out = '';
+  for(const m of line.matchAll(/\S+/g)){
+    const pieces = m.index >= from && chordPieces(m[0]);
+    const t = !pieces ? m[0] : pieces.map(p => {
+      if(!p.chord) return p.text;
+      const [pre, core, post] = splitChord(p.text);
+      return pre + change(core) + post;
+    }).join('');
+    if(out.length < m.index) out = out.padEnd(m.index);
+    else if(out.length) out += ' ';
+    out += t;
+  }
+  return out;
+}
+
+/* At least one chord, and nothing else but bar lines and repeat marks (and one label like "Riff:" first). */
+function onlyChords(text){
+  const toks = text.trim().split(/\s+/).filter(Boolean);
   let chords = 0;
   for(let i = 0; i < toks.length; i++){
     const t = toks[i];
-    if(isChordToken(t)) chords++;
+    if(chordPieces(t)) chords++;
     else if(DECOR.test(t)) continue;
     else if(i === 0 && LABEL.test(t)) continue;
     else return false;
   }
   return chords > 0;
+}
+/* A line of chords, with or without a label in front. */
+export const isChordLine = line => onlyChords(line.slice(labelEnd(line)));
+
+/* A words line that looks like chords with something else on it, so a move of the key leaves it behind: two chords or more, or
+   one that is at least half the line. A chord the app cannot read counts ("Cmaj13x9"). "A" and "Am" alone are words. */
+const UNKNOWN = /^[A-G][#b]?[^\s\d]{0,6}\d.{0,12}$/;
+export function looksLikeChords(line){
+  const toks = line.trim().split(/\s+/), hits = [];
+  for(const t of toks){
+    if(t.length > MAX_CHORD) continue;
+    const pieces = chordPieces(t);
+    if(pieces){ for(const p of pieces) if(p.chord) hits.push(splitChord(p.text)[1]); }
+    else if(UNKNOWN.test(t.replace(/^[([{|]+/, ''))) hits.push(t);
+  }
+  if(!hits.some(h => h !== 'A' && h !== 'Am')) return new Set(hits).size > 1;
+  return hits.length > 1 || toks.length <= 2;
 }
 
 /* Text as it comes off a web page: tabs to spaces (8 columns), no-break and odd spaces to plain ones, invisible marks out,
@@ -96,16 +205,30 @@ const MAX_HEAD = 500;                                            // a {title} or
 
 export function readChart(text){
   const out = {title:'', artist:'', key:'', capo:0, rows:[]};
-  let capoSeen = false, lineKey = false;                         // the first capo found wins, like the key; lineKey: the key came from a plain "Key:" line
-  const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:t});
+  let capoSeen = false, named = null;                            // the first capo found wins; named: the first key the chart names
+  /* the PDF's letters have no triangle, so a triangle chord is written out ("CΔ7" -> "Cmaj7", "CΔ" -> "Cmaj7") */
+  const plain = t => /[△Δ]/.test(t) ? mapChords(t, c => c.replace(/[△Δ](?=\d)/, 'maj').replace(/[△Δ]/, 'maj7')) : t;
+  const rows = out.rows, push = (kind, t = '') => rows.push({kind, text:kind === 'chords' ? plain(t) : t});
+  /* The first key is the chart's; a later one is kept in its place (dropped below when it says the same key again). `sounds`:
+     a plain "Key:" line names the key that sounds, a {key: } directive the key of the shapes. */
+  const sayKey = (v, sounds) => {
+    const key = normKey(v);
+    if(!key) return;
+    if(!named) named = {key, sounds}; else rows.push({kind:'key', key, sounds});
+  };
+  const sayCapo = (n, line) => {                                 // a second capo that says another fret stays as words
+    if(!capoSeen){ out.capo = n; capoSeen = true; }
+    else if(n !== out.capo) push('words', line);
+  };
   for(const raw of cleanText(text).split('\n')){
     const d = raw.trim().match(DIRECTIVE);
     if(d){
       const k = d[1].toLowerCase(), v = (d[2] || '').trim();
       if(k === 'title' || k === 't'){ if(!out.title) out.title = v.slice(0, MAX_HEAD); }
       else if(k === 'artist' || k === 'subtitle' || k === 'st'){ if(!out.artist) out.artist = v.slice(0, MAX_HEAD); }
-      else if(k === 'key'){ if(!out.key) out.key = v; }
-      else if(k === 'capo'){ const n = v.match(/^\d{1,2}$/); if(n && +n[0] <= 9 && !capoSeen){ out.capo = +n[0]; capoSeen = true; } }
+      else if(k === 'key') sayKey(v, false);
+      else if(k === 'capo'){ const n = v.match(/^\d{1,2}$/); if(n && +n[0] <= 9) sayCapo(+n[0], 'Capo ' + +n[0]); }
+      else if(k === 'chorus') push('section', v || 'Chorus');    // "sing the chorus again"
       else if(k === 'comment' || k === 'c' || k === 'comment_bold' || k === 'cb' || k === 'comment_italic' || k === 'ci'){ if(v) push('section', v); }
       else if(k === 'start_of_chorus' || k === 'soc') push('section', v || 'Chorus');
       else if(k === 'start_of_verse' || k === 'sov') push('section', v || 'Verse');
@@ -117,23 +240,31 @@ export function readChart(text){
     if(/^\[[^\]]+\]$/.test(t) && !isChord(t.slice(1, -1))){ push('section', t); continue; }
     if(TAB.test(t)){ push('tab', line); continue; }
     const one = t.replace(/\s+/g, ' ');                        // for the key and capo tests: two \s* in them must not share a long run
-    const km = one.match(/^key\s*(?:of)?\s*[:=-]?\s*([A-G](?:#|b|♯|♭)?m?)$/i);
-    if(km){ if(!out.key){ out.key = km[1]; lineKey = true; } continue; }        // "Key: Em": the heading says the key (moved, when it is)
+    const km = one.match(KEY_LINE);
+    if(km){ sayKey(km[1] + (isMinorWord(km[2]) ? 'm' : ''), true); continue; }   // "Key: Em": the heading says the key (moved, when it is)
     const cm = one.match(CAPO);
-    if((cm && +cm[1] <= 9) || NO_CAPO.test(one)){ if(!capoSeen){ out.capo = cm ? +cm[1] : 0; capoSeen = true; } continue; }   // a capo note is not a row
+    if((cm && +cm[1] <= 9) || NO_CAPO.test(one)){ sayCapo(cm ? +cm[1] : 0, line); continue; }   // the capo note is not a row
     if(isChordLine(line)){ push('chords', line); continue; }
     if(SECTION.test(t) || /^[A-Za-z][A-Za-z\- ]{1,20}\d?:$/.test(t) && SECTION.test(t.replace(/:$/, ''))){ push('section', t); continue; }
     const two = line.includes('[') ? splitInline(line) : null;
     if(two){ if(two[0].trim()) push('chords', two[0]); if(two[1].trim()) push('words', two[1]); continue; }
     push('words', line);
   }
+  /* "Key: Bb" with "Capo 3" is the sound: the shapes are in G. Compared only now, when the capo is known. */
+  const sounding = k => k.sounds ? k.key : moveKey(k.key, out.capo), shapes = k => k.sounds ? moveKey(k.key, -out.capo) : k.key;
+  const same = k => `${noteIndex(k.replace(/m$/, ''))}${k.endsWith('m') ? 'm' : ''}`;   // "A#" and "Bb" are one key
+  let now = named && same(sounding(named));
+  const said = rows.flatMap(r => {
+    if(r.kind !== 'key') return [r];
+    const to = sounding(r), was = now;
+    now = same(to);
+    return now === was ? [] : [{kind:'key', text:to, shapes:shapes(r)}];
+  });
   /* blank lines at the start and the end, and runs of more than two, say nothing */
-  while(rows.length && rows[rows.length - 1].kind === 'blank') rows.pop();
-  const kept = rows.slice(Math.max(0, rows.findIndex(r => r.kind !== 'blank')));   // not one shift() a line: slow on thousands
+  while(said.length && said[said.length - 1].kind === 'blank') said.pop();
+  const kept = said.slice(Math.max(0, said.findIndex(r => r.kind !== 'blank')));   // not one shift() a line: slow on thousands
   out.rows = kept.filter((r, i) => !(r.kind === 'blank' && i > 1 && kept[i - 1].kind === 'blank' && kept[i - 2].kind === 'blank'));
-  if(!out.key) out.key = firstKey(out.rows);
-  else if(lineKey && out.capo > 0) out.key = moveKey(out.key, -out.capo);      // "Key: Bb" with "Capo 3" is the sound: the shapes are in G
-  out.key = normKey(out.key);
+  out.key = normKey(named ? shapes(named) : firstKey(out.rows));
   return out;
 }
 
@@ -149,18 +280,16 @@ const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Dm', 'Gm', 'Cm', 'Fm', 
 function firstKey(rows){
   for(const r of rows){
     if(r.kind !== 'chords') continue;
-    for(const t of r.text.trim().split(/\s+/)){
-      const m = t.length <= MAX_CHORD && bare(t).match(CHORD);
-      if(m) return m[1] + (/^m(?!aj)|^min/.test(m[2]) ? 'm' : '');
-    }
+    const first = chordNames(r.text)[0];
+    if(first){ const m = first.match(CHORD); return m[1] + (isMinor(m[2]) ? 'm' : ''); }
   }
   return '';
 }
 function normKey(k){
-  const m = String(k || '').trim().match(/^([A-G](?:#|b|♯|♭)?)\s*(m|min|minor)?(?![A-Za-z0-9])/i);
+  const m = String(k || '').trim().match(/^([A-G](?:#|b|♯|♭)?)\s*(m|min|minor|maj|major)?(?![A-Za-z0-9])/i);
   if(!m) return '';
   const root = m[1][0].toUpperCase() + norm(m[1].slice(1));
-  return noteIndex(root) < 0 ? '' : root + (m[2] ? 'm' : '');
+  return noteIndex(root) < 0 ? '' : root + (isMinorWord(m[2]) ? 'm' : '');
 }
 
 /* The key `steps` semitones away, spelled the usual way ("Bb", not "A#"; "F#m" and "C#m", not flats). */
@@ -180,42 +309,65 @@ export function useFlats(key, steps){
   return false;
 }
 
-const moveNote = (r, steps, flats) => { const i = noteIndex(r); return i < 0 ? r : (flats ? FLATS : SHARPS)[((i + steps) % 12 + 12) % 12]; };
-export function moveChord(t, steps, flats){
-  if(!steps || t.length > MAX_CHORD) return t;
-  const pre = t.match(/^[([{|]*/)[0], post = t.slice(pre.length).match(/[)\]},.|]*$/)[0];
-  const core = t.slice(pre.length, t.length - post.length), m = core.match(CHORD);
-  if(!m) return t;
-  return pre + moveNote(m[1], steps, flats) + m[2] + (m[3] ? '/' + moveNote(m[3], steps, flats) : '') + (m[4] || '') + post;
+/* ---------- the names of moved notes ---------- */
+const LETTERS = 'CDEFGAB', NATURAL = [0, 2, 4, 5, 7, 9, 11];
+/* Semitones above a note -> letters above it: 1 #1 2 b3 3 4 #4 5 b6 6 b7 7. A diminished chord takes the raised name. */
+const DEGREE = [0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6], RAISED = {1:0, 3:1, 6:3, 8:4, 10:5};
+/* The note `pc` written `up` letters above the note `from`. A double sharp or flat, E#, B#, Fb and Cb become the plain name. */
+function spell(from, pc, up){
+  const at = (LETTERS.indexOf(from[0]) + up) % 7, off = (pc - NATURAL[at] + 18) % 12 - 6;
+  const name = Math.abs(off) > 1 ? '' : LETTERS[at] + (off > 0 ? '#' : off < 0 ? 'b' : '');
+  return !name || /^(?:E#|B#|Fb|Cb)$/.test(name) ? (off < 0 ? FLATS : SHARPS)[pc] : name;
+}
+/* How to name the chord roots of a chart in `key` moved by `steps`: by their place in the new key (D to C gives Bb, not A#).
+   With no key: sharps. */
+export function speller(key, steps){
+  const to = moveKey(key, steps);
+  if(!to) return useFlats(key, steps);
+  const minor = to.endsWith('m'), tonic = minor ? to.slice(0, -1) : to;
+  return (pc, suffix) => {
+    const n = (pc - noteIndex(tonic) + 12) % 12;
+    return spell(tonic, pc, isDim(suffix) && n in RAISED ? RAISED[n] : n === 1 && minor ? 1 : DEGREE[n]);
+  };
 }
 
-/* One chord line moved: each token keeps the column it started at when there is room, else it follows the one before it
-   after one space (a chord that got longer pushes the next one along; it never touches it). */
-export function moveChordLine(line, steps, flats){
-  if(!steps) return line;
-  let out = '';
-  for(const m of line.matchAll(/\S+/g)){
-    const t = isChordToken(m[0]) ? moveChord(m[0], steps, flats) : m[0];
-    if(out.length < m.index) out = out.padEnd(m.index);
-    else if(out.length) out += ' ';
-    out += t;
+/* One chord (brackets and marks round it stay) moved by `steps` semitones. `how`: a speller(), or true for flats. A bass note
+   after a slash is named from its own chord's root (E/G#, C/Bb). No move: the chart's own spelling. */
+export function moveChord(t, steps, how){
+  if(!(steps % 12)) return t;
+  const parts = splitChord(t);
+  if(!parts) return t;
+  const [pre, core, post] = parts, m = core.match(CHORD), by = typeof how === 'function';
+  const at = r => ((noteIndex(r) + steps) % 12 + 12) % 12, plain = pc => (how ? FLATS : SHARPS)[pc];
+  const root = by ? how(at(m[1]), m[2]) : plain(at(m[1]));
+  let bass = '';
+  if(m[3]){
+    const pc = at(m[3]), n = (pc - noteIndex(root) + 12) % 12;
+    bass = '/' + (by ? spell(root, pc, n === 1 && isMinor(m[2]) ? 1 : DEGREE[n]) : plain(pc));
   }
-  return out;
+  return pre + root + m[2] + bass + (m[4] || '') + post;
 }
 
-export function transposeRows(rows, steps, flats){
-  return rows.map(r => r.kind === 'chords' ? {kind:'chords', text:moveChordLine(r.text, steps, flats)} : r);
+export function moveChordLine(line, steps, how){
+  return steps % 12 ? mapChords(line, c => moveChord(c, steps, how)) : line;
+}
+
+export function transposeRows(rows, steps, how){
+  return rows.map(r => {
+    if(r.kind === 'key' && typeof how === 'function') how = speller(r.shapes, steps);   // after a key change the new key names the chords
+    return r.kind === 'chords' ? {kind:'chords', text:moveChordLine(r.text, steps, how)} : r;
+  });
 }
 
 /* ---------- the easiest capo ---------- */
 /* How hard one chord shape is: 0 for the open shapes (C D E G A, Am Dm Em), 1 for B7, 2 for F, 3 for any other barre or odd
    chord (flat and sharp roots, other minors, dim, aug). The bass after a slash does not count; not a chord is 0. */
 export function shapeCost(chord){
-  const c = String(chord), m = c.length <= MAX_CHORD && bare(c).match(CHORD);
-  if(!m) return 0;
-  const suffix = m[2], i = noteIndex(m[1]);
-  if(/dim|aug|°|ø|\+/.test(suffix)) return 3;
-  if(/^m(?!aj)|^min/.test(suffix)) return [2, 4, 9].includes(i) ? 0 : 3;
+  const parts = splitChord(String(chord));
+  if(!parts) return 0;
+  const m = parts[1].match(CHORD), suffix = m[2], i = noteIndex(m[1]);
+  if(/dim|aug|°|º|ø|\+/i.test(suffix)) return 3;
+  if(isMinor(suffix)) return [2, 4, 9].includes(i) ? 0 : 3;
   if([0, 2, 4, 7, 9].includes(i)) return 0;
   if(i === 5) return 2;
   if(i === 11 && suffix === '7') return 1;
@@ -228,14 +380,12 @@ export const CAPO_MAX = 7;
    0.4 a fret, 2 more past the fifth fret, plus shapeCost of each different chord. The lowest wins; a tie keeps the lower capo.
    -> {capo, shapes: the different chords as played, hard: those with a cost of 2 or more}. */
 export function bestCapo(rows, key, sound){
-  const toks = [];
-  for(const r of rows) if(r.kind === 'chords') for(const t of r.text.trim().split(/\s+/)) if(t && isChordToken(t)) toks.push(t);
-  if(!toks.length) return {capo:0, shapes:[], hard:[]};
-  const each = [...new Set(toks)];                               // each different chord once: the same shapes, however long the chart
+  const each = [...new Set(rows.flatMap(r => r.kind === 'chords' ? chordNames(r.text) : []))];   // each different chord once, however long the chart
+  if(!each.length) return {capo:0, shapes:[], hard:[]};
   let best = null;
   for(let c = 0; c <= CAPO_MAX; c++){
-    const shift = sound - c, flats = useFlats(key, shift);
-    const shapes = [...new Set(each.map(t => bare(moveChord(t, shift, flats))))];
+    const shift = sound - c, how = speller(key, shift);
+    const shapes = [...new Set(each.map(t => moveChord(t, shift, how)))];
     const score = c * 0.4 + (c > 5 ? 2 : 0) + shapes.reduce((n, s) => n + shapeCost(s), 0);
     if(!best || score < best.score) best = {score, capo:c, shapes};
   }
@@ -244,7 +394,7 @@ export function bestCapo(rows, key, sound){
 
 /* ---------- a name from the first line ---------- */
 /* A whole line that is only a Capo, Key, Tuning or Tempo note: the name line may be under it. */
-const NOTE_LINES = [CAPO, NO_CAPO, /^key\s*(?:of)?\s*[:=-]?\s*[A-G](?:#|b)?\s*(?:m|min|minor|maj|major)?$/i,
+const NOTE_LINES = [CAPO, NO_CAPO, KEY_LINE,
   /^(?:tuning\s*[:=].*|tuning\s*-?\s*(?:standard|drop\s*[a-g][#b]?|open\s*[a-g][#b]?|dadgad|half[- ]step(?:\s+down)?|(?:[A-G][#b]?\s*){6})|(?:standard|drop\s*[a-g][#b]?|open\s*[a-g][#b]?|dadgad)\s+tuning)\.?$/i,
   /^(?:tempo\s*[:=].*|(?:tempo|bpm)\s*[:=-]?\s*~?\d{2,3}(?:\s*bpm)?|\d{2,3}\s*bpm)$/i];
 /* A left side that is, or starts as, such a note ("Capo 2 - G shapes", "Key: Em - slow"), never a song that merely starts with
@@ -284,19 +434,18 @@ export function nameFromFirstLine(text){
 /* A web page's title, as a browser shares it: "WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com", "Wonderwall Chords - Oasis |
    E-Chords". Gives {song, artist}; the site's name and words like "chords" or "tab" are taken off. Nothing is guessed from
    the chart itself. */
-export function nameFromTitle(title){
+export function nameFromTitle(title, loneBy = true){
   let t = String(title ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000).trim();    // the patterns below are slow on a very long title
   if(!t) return {song:'', artist:''};
   t = t.replace(/\s*[@|]\s*[^@|]*$/, '').replace(/\s+-\s+[^-]*(?:\.com|\.net|\.org|guitar|chords?)\s*$/i, '');
   const KIND = /\s*\b(?:(?:ukulele|uke|guitar|bass|piano)\s+)?(?:chords?|tabs?|tablature|lyrics?)\b\s*|\s*\(ver(?:sion)?\s*\d+\)\s*/ig;
   let song = t, artist = '';
-  /* the "by" after "chords" or "tab" first ("Stand By Me Chords by Ben E. King", "Brother Chords by Murder By Death"), else the first "by" */
-  const by = t.match(/^(.*?\b(?:chords?|tabs?|tablature|lyrics?)\b(?:\s*\(ver[^)]*\))?)\s+by\s+(.+)$/i) || t.match(/^(.*?)\s+by\s+(.+)$/i);
+  /* the "by" after "chords" or "tab" first ("Stand By Me Chords by Ben E. King", "Brother Chords by Murder By Death"), then a
+     " - ", and only then a "by" on its own, in lower case: "Stand By Me" is one name. */
+  const dash = t.lastIndexOf(' - ');
+  const by = t.match(/^(.*?\b(?:chords?|tabs?|tablature|lyrics?)\b(?:\s*\(ver[^)]*\))?)\s+by\s+(.+)$/i) || (dash < 1 && loneBy ? t.match(/^(.*?)\s+by\s+(.+)$/) : null);
   if(by){ song = by[1]; artist = by[2]; }
-  else{
-    const dash = t.lastIndexOf(' - ');
-    if(dash > 0){ song = t.slice(0, dash); artist = t.slice(dash + 3); }
-  }
+  else if(dash > 0){ song = t.slice(0, dash); artist = t.slice(dash + 3); }
   song = song.replace(KIND, ' ').replace(/\s+/g, ' ').trim();
   artist = artist.replace(KIND, ' ').replace(/\s+/g, ' ').trim();
   if(!song && artist){ song = artist; artist = ''; }

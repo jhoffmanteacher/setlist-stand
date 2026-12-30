@@ -12,7 +12,7 @@
    repairChordLine(line) -> {line, fixed} when the line is a line of chords (once repaired), else null.
    fixChartText(text) -> {text, fixed}; fixed = how many chord names were repaired. isJunkLine(line) -> true for a junk line. */
 
-import {isChord, isChordLine, cleanText} from './chordtext.js';
+import {isChord, isChordLine, cleanText, SECTION_WORDS} from './chordtext.js';
 
 /* A name a scan misread: the marks a scan puts in front of or after a letter come off, a capital read as "Cc" or "cc" loses its
    twin, and a lower case letter (a scan's "c" for "C") becomes a capital. Words are never turned into chords: a lower case letter
@@ -32,6 +32,8 @@ export function repairChord(token){
 }
 
 /* ---------- lines of chords ---------- */
+/* A section's name with no colon or bracket ("Tag a") is not taken as a label here: the letters after it may be words. */
+const SECTION_WORD = new RegExp(`^(?:${SECTION_WORDS})$`, 'i');
 /* "(Am)", "G," : the brackets and marks round a name stay where they are. */
 const split = s => { const m = /^(\(*)(.*?)([)*.,]*)$/.exec(s); return {pre:m[1], core:m[2], post:m[3]}; };
 
@@ -46,7 +48,7 @@ export function repairChordLine(line){
     const t = toks[i][0];
     let put = t;
     if(isChordLine(t)) strict++;
-    else if(isChordLine(i === 0 ? t + ' G' : 'G ' + t)) { /* a bar line, a repeat mark, or a label like "Intro:" first */ }
+    else if(isChordLine(i === 0 ? t + ' G' : 'G ' + t) && !(i === 0 && SECTION_WORD.test(t))) { /* a bar line, a repeat mark, or a label like "Intro:" first */ }
     else{
       if(t.length > 40) return null;                             // never a chord
       const p = split(t), name = p.core && repairChord(p.core);

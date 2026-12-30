@@ -2,6 +2,9 @@
  * Paste chords and Share to ChartShark.
  *
  * What is closed here:
+ * - spellings, brackets, labels, chords written together, the "not moved" message, the names of moved notes, Key lines, key
+ *   changes and names from titles (pastechords 6 to 9), in Node against tables written BY HAND, then through the screen with
+ *   the STORED PDF read back (pastechords 10);
  * - the chord reader and transposer (js/chordtext.js), in Node, against a table written BY HAND: which lines are chords,
  *   what a chord becomes a number of semitones away, the key names, the song and artist taken from a page title, the capo
  *   a chart says, how hard each chord shape is, and the easiest capo (every capo scored by hand);
@@ -22,6 +25,8 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const C = await import(pathToFileURL(path.join(ROOT, 'js', 'chordtext.js')).href);
+/* The modules of the app under test (--root, and plant-faults' scratch copy), not always the ones beside this file. */
+const from = async root => ({C: await import(pathToFileURL(path.join(root, 'js', 'chordtext.js')).href), SW: await import(pathToFileURL(path.join(root, 'js', 'chordswap.js')).href)});
 
 /* ---------- the table, written by hand ---------- */
 const CHORD_LINES = [
@@ -109,6 +114,197 @@ function unitLoop(){
   const none = C.bestCapo(C.readChart('Just some words').rows, '', 0);
   if(none.capo !== 0 || none.shapes.length || none.hard.length) bad.push('bestCapo with no chords: ' + JSON.stringify(none));
   assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
+}
+
+/* ---------- chords that end in a bracket, and the other spellings (by hand, every one two semitones up) ---------- */
+const SPELLINGS = [
+  ['C(add9)', 'D(add9)'], ['Am7(b5)', 'Bm7(b5)'], ['D7(b9)', 'E7(b9)'], ['(C(add9))', '(D(add9))'], ['C(add9),', 'D(add9),'], ['(G)', '(A)'], ['G),', 'A),'],
+  ['C7(b9,#11)', 'D7(b9,#11)'], ['C7(#9b13)', 'D7(#9b13)'], ['C7(b9/#11)', 'D7(b9/#11)'], ['G(no3)', 'A(no3)'], ['Am7(11)', 'Bm7(11)'], ['Cm(Maj7)', 'Dm(Maj7)'],
+  ['C7(+5)', 'D7(+5)'], ['C7(-5)', 'D7(-5)'], ['FMaj7', 'GMaj7'], ['CMAJ7', 'DMAJ7'], ['CMin7', 'DMin7'], ['CMIN', 'DMIN'], ['CDim', 'DDim'], ['CDIM7', 'DDIM7'],
+  ['CAug', 'DAug'], ['CAUG', 'DAUG'], ['CSus4', 'DSus4'], ['CSUS2', 'DSUS2'], ['CAdd9', 'DAdd9'], ['CADD9', 'DADD9'], ['C7Alt', 'D7Alt'], ['C7ALT', 'D7ALT'],
+  ['Cdom7', 'Ddom7'], ['CDom7', 'DDom7'], ['Fma7', 'Gma7'], ['FMa9', 'GMa9'], ['Cº7', 'Dº7'], ['CØ7', 'DØ7'], ['C△7', 'D△7'], ['CΔ', 'DΔ'], ['Cno3', 'Dno3'],
+  ['Comit3', 'Domit3'], ['Cno5', 'Dno5'], ['C6/9', 'D6/9'], ['G/B', 'A/C#'],
+];
+/* minor or major by the suffix, seen as the key read from a chart's first chord */
+const MINORS = ['m', 'm7', 'mi7', 'min', 'Min7', 'MIN', '-7', 'ø7', 'Ø7', 'madd9', 'mMaj7', 'm(Maj7)', 'm7b5'];
+const MAJORS = ['', '7', 'maj7', 'Maj7', 'MAJ7', 'M7', 'ma7', 'Ma7', 'sus4', 'Dim', 'Add9'];
+async function spellingLoop(ctx){
+  const {C, SW} = await from(ctx.root);
+  const bad = [];
+  for(const [from, want] of SPELLINGS){
+    const got = C.moveChord(from, 2, false);
+    if(got !== want) bad.push(`${from} up two -> ${got}, not ${want}`);
+    if(!C.isChordLine(`${from}  G`)) bad.push(`not a chord line: ${from}  G`);
+  }
+  for(const w of ['Emma', 'Ama', 'Gma', 'Cmaz7', 'C7()', 'G(no4)', 'Dino']) if(C.isChordLine(w)) bad.push(`${w} was taken for a chord`);
+  for(const [list, end] of [[MINORS, 'm'], [MAJORS, '']]) for(const x of list){ const k = C.readChart(`C${x}  G`).key; if(k !== 'C' + end) bad.push(`the key of C${x} is ${k || 'nothing'}, not C${end}`); }
+  for(const [ch, want] of [['ADim', 3], ['EAug', 3], ['CDIM', 3], ['Gº', 3], ['AMin7', 0], ['CMin7', 3], ['CMaj7', 0]]) if(C.shapeCost(ch) !== want) bad.push(`shapeCost ${ch} -> ${C.shapeCost(ch)}, not ${want}`);
+  for(const [ch, want] of [['CDim', null], ['CAUG', null], ['C°7', null], ['Cº', null], ['G(no3)', null], ['CMin7', 'Cm'], ['CMaj7', 'C'], ['Fma7', 'F'], ['CmMaj7', 'Cm'], ['C(add9)', 'C'], ['Am7(b5)', 'Am']]){
+    const got = SW.simplifyChord(ch); if(got !== want) bad.push(`simplify ${ch} -> ${got}, not ${want}`);
+  }
+  /* the Chords panel, the swaps and Easiest capo see a chord with its bracket */
+  const rows = C.readChart('C(add9)  G  D').rows;
+  if(SW.chordsIn(rows).join(' ') !== 'C(add9) G D') bad.push('chordsIn: ' + SW.chordsIn(rows).join(' '));
+  const swapped = SW.swapRows(rows, {'C(add9)': 'C'})[0].text;
+  if(swapped.replace(/ +/g, ' ') !== 'C G D') bad.push('C(add9) was not swapped: ' + swapped);
+  const best = C.bestCapo(C.readChart('Bb(add9)  Eb(add9)  F(sus4)').rows, 'Bb', 0);
+  if(best.capo !== 1 || best.shapes.join(' ') !== 'A(add9) D(add9) E(sus4)') bad.push('Easiest capo with brackets: ' + JSON.stringify(best));
+  /* the PDF's letters have no triangle: it is written out */
+  const tri = C.readChart('CΔ7   F△   Dm7').rows.map(r => r.text.replace(/ +/g, ' '))[0];
+  if(tri !== 'Cmaj7 Fmaj7 Dm7') bad.push('triangle chords read as ' + tri);
+  assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
+}
+
+/* ---------- labels, chords written together, and the lines that are words ---------- */
+/* [line, two semitones up] */
+const JOINED = [
+  ['[Intro] G D Em C', '[Intro] A E F#m D'], ['[Verse 1] G D', '[Verse 1] A E'], ['Verse 1: G D', 'Verse 1: A E'], ['Intro (x2): G D', 'Intro (x2): A E'],
+  ['Intro G D Em C', 'Intro A E F#m D'], ['[Part A] G', '[Part A] A'], ['Pre Chorus: C D', 'Pre Chorus: D E'], ['G-D-Em-C', 'A-E-F#m-D'], ['|G|D|Em|C|', '|A|E|F#m|D|'],
+  ['G|D', 'A|E'], ['G///  D///  Em///', 'A///  E///  F#m///'], ['G//', 'A//'], ['G/', 'A/'], ['G//D', 'A//E'], ['G->C', 'A->D'], ['G~', 'A~'], ['Em-C', 'F#m-D'],
+  ['Intro: G-D-Em-C', 'Intro: A-E-F#m-D'], ['|:G  D  Em  C:|', '|:A  E  F#m D:|'], ['C-7', 'D-7'], ['D-7-G7-C', 'E-7-A7-D'], ['G/B-C', 'A/C#-D'],
+];
+const WORD_LINES = ['A man', 'Am I', 'Emma', 'Be a Dad', 'Add a bag', 'Go', 'Ama', 'A man walks down the street', 'Do-do', 'Ding-a-ling', 'C-C-Come on', 'Bad-a-boom',
+  'Tag a', 'Solo e', 'Verse 1', 'Intro to the night', 'Chorus of angels', '[Intro] play softly', '[G]Walking home', 'e|-0-|', 'E|-3-|', '1-2-3', 'D.S. al Coda'];
+/* left behind by a move, and said so; and ordinary words, which are not */
+const MIXED = ['G (hold)', 'G D Em C etc.', 'G  D  then C', 'G  D  (repeat 2x)', '1. G D Em', 'Am  G  *hold*', 'Cmaj13x9 (?)', 'Riff G-D-Em then stop', 'G   D   |   repeat chorus'];
+const PLAIN = ['A man walks down the street', 'Am I wrong', 'Am   *hold*', 'I was a fool', 'A day in A life', 'Emma said hello', 'Add a bag', 'B4 you go home', 'Plan A',
+  'Today is gonna be the day', 'Go now', 'Oh say can you see', 'Be a Dad', 'Capo 3'];
+async function joinedLoop(ctx){
+  const {C, SW} = await from(ctx.root);
+  const bad = [];
+  for(const [l, want] of JOINED){
+    if(!C.isChordLine(l)){ bad.push('not a chord line: ' + l); continue; }
+    const got = C.moveChordLine(l, 2, false);
+    if(got !== want) bad.push(`${JSON.stringify(l)} up two -> ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+  }
+  for(const l of WORD_LINES) if(C.isChordLine(l)) bad.push('words taken for chords: ' + l);
+  for(const [l, want] of [['A', 'chords'], ['e|--3--|', 'tab'], ['G|--0--2--3--|', 'tab'], ['[Chorus]', 'section'], ['Solo', 'section'], ['Verse 2:', 'section']]){
+    const got = C.readChart(l).rows[0].kind; if(got !== want) bad.push(`${l} is ${got}, not ${want}`);
+  }
+  const names = SW.chordsIn(C.readChart('[Verse A] G-D\n|Em|C|').rows).join(' ');
+  if(names !== 'G D Em C') bad.push('chords listed: ' + names);
+  const best = C.bestCapo(C.readChart('[Intro] Bb-Eb  |F|Gm|').rows, 'Bb', 0);
+  if(best.capo !== 3 || best.shapes.join(' ') !== 'G C D Em') bad.push('Easiest capo: ' + JSON.stringify(best));
+  const looks = C.looksLikeChords || (() => false);
+  for(const l of MIXED) if(!looks(l)) bad.push('no message for: ' + l);
+  for(const l of PLAIN) if(looks(l)) bad.push('a message for ordinary words: ' + l);
+  assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
+}
+
+/* ---------- the names of moved chords ---------- */
+/* [the chart's key, a line, semitones, the line as it must read] */
+const NAMED = [
+  ['D', 'D G A C', -2, 'C F G Bb'], ['G', 'G C D Em', -3, 'E A B C#m'], ['G', 'G C D F', -3, 'E A B D'], ['C', 'C F G Am', 3, 'Eb Ab Bb Cm'],
+  ['Am', 'Am E7/G# G F', 2, 'Bm F#7/A# A G'], ['F', 'F Bb C Dm', 1, 'F# B C# D#m'], ['C', 'C F G B7 Em', 6, 'F# B C# F7 A#m'],
+  ['C', 'C E/G# Am Am/G F#m7b5 B/D#', 1, 'Db F/A Bbm Bbm/Ab Gm7b5 C/E'], ['Bb', 'Bb D7/F# Gm F/A Edim', 2, 'C E7/G# Am G/B F#dim'],
+  ['Am', 'Am Am/G Am/F# Am/F', 3, 'Cm Cm/Bb Cm/A Cm/Ab'], ['Dm', 'Dm Bb C A7', 1, 'Ebm B Db Bb7'], ['Em', 'Em F B7', 1, 'Fm Gb C7'],
+  ['C', 'C C#dim Dm F#m7b5 G#dim', 3, 'Eb Edim Fm Am7b5 Bdim'], ['D', 'D D/F# C/Bb', 5, 'G G/B F/Eb'],
+];
+const KEY_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B', 'C#'];
+const PITCH = {C:0, 'B#':0, 'C#':1, Db:1, D:2, 'D#':3, Eb:3, E:4, Fb:4, F:5, 'E#':5, 'F#':6, Gb:6, G:7, 'G#':8, Ab:8, A:9, 'A#':10, Bb:10, B:11, Cb:11};
+async function namingLoop(ctx){
+  const {C} = await from(ctx.root);
+  const bad = [];
+  const how = (k, n) => C.speller ? C.speller(k, n) : C.useFlats(k, n);
+  for(const [key, line, n, want] of NAMED){
+    const got = C.moveChordLine(line, n, how(key, n)).replace(/ +/g, ' ');
+    if(got !== want) bad.push(`${key}: ${line} by ${n} -> ${got}, not ${want}`);
+  }
+  /* every major and minor key, every move, every root: the pitch that sounds is right and the name is a plain one */
+  let count = 0;
+  for(const root of KEY_NAMES) for(const key of [root, root + 'm']) for(let n = -11; n <= 11; n++){
+    if(!n) continue;
+    const spell = how(key, n);
+    for(const [r, pc] of Object.entries(PITCH)) for(const suffix of ['', 'm', 'dim', 'm7b5']) for(const bass of [0, 3, 4, 7, 9]){
+      const low = bass ? ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][(pc + bass) % 12] : '';
+      const from = r + suffix + (low ? '/' + low : ''), got = C.moveChord(from, n, spell), m = /^([A-G][#b]?)(m7b5|dim|m|)(?:\/([A-G][#b]?))?$/.exec(got);
+      count++;
+      const at = p => (p + n + 24) % 12;
+      if(!m || m[2] !== suffix || PITCH[m[1]] !== at(pc) || (low && PITCH[m[3]] !== at(pc + bass)) || [m[1], m[3]].some(x => /^(?:E#|B#|Fb|Cb)$/.test(x || ''))){
+        if(bad.length < 30) bad.push(`${key}: ${from} by ${n} -> ${got}`);
+      }
+    }
+  }
+  /* no move: the chart's own spelling */
+  for(const n of [0, 12, -12]) if(C.moveChordLine('A# Cb E#/B#', n, how('F', n)) !== 'A# Cb E#/B#') bad.push(`a move of ${n} respelled the chart`);
+  console.log(`  ${count} moved chords checked`);
+  assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
+}
+
+/* ---------- Key lines, key changes, a second capo, {chorus}, and names from titles ---------- */
+const KEY_LINES = [['Key: E minor', 'Em'], ['Key: E major', 'E'], ['Key: E min', 'Em'], ['Key of E', 'E'], ['Key: Bb maj', 'Bb'], ['Key: F# minor', 'F#m'], ['Key: EM', 'E'],
+  ['Key: Em', 'Em'], ['{key: E minor}', 'Em'], ['{key: EM}', 'E'], ['{key: Bb major}', 'Bb'], ['{key: Am}', 'Am']];
+/* [text, the chart's key, its rows as kind:text] */
+const CHANGES = [
+  ['Key: C\nC G\nKey: D\nD A', 'C', ['chords:C G', 'key:D', 'chords:D A']],
+  ['Key: C\nC\nKey: C\nKey of C major\nG', 'C', ['chords:C', 'chords:G']],
+  ['Capo 3\nKey: Bb\nG\nKey: C\nA', 'G', ['chords:G', 'key:C', 'chords:A']],
+  ['{capo: 2}\n{key: G}\nG\n{key: A}\nA\nKey: B\nB', 'G', ['chords:G', 'key:B', 'chords:A', 'chords:B']],
+  ['Capo 2\nG\nCapo 2\nCapo 4\nD\n{capo: 5}\nNo capo\nA', 'G', ['chords:G', 'words:Capo 4', 'chords:D', 'words:Capo 5', 'words:No capo', 'chords:A']],
+  ['{soc}\nG\n{eoc}\n{chorus}\n{chorus: Final}', 'G', ['section:Chorus', 'chords:G', 'section:Chorus', 'section:Final']],
+];
+/* [a title, song, artist, what a {title:} line gives when that differs] */
+const BY_TITLES = [
+  ['Stand By Me', 'Stand By Me', ''], ['Day By Day', 'Day By Day', ''], ['Down By The River - Kettle Hill', 'Down By The River', 'Kettle Hill'],
+  ['Walk by the Lake - Kettle Hill', 'Walk by the Lake', 'Kettle Hill'], ['Step By Step Chords by The Testers', 'Step By Step', 'The Testers'],
+  ['Lantern Song by Kettle Hill', 'Lantern Song', 'Kettle Hill', ['Lantern Song by Kettle Hill', '']], ['Stand by Me Chords by The Testers', 'Stand by Me', 'The Testers'],
+];
+async function keyLineLoop(ctx){
+  const {C} = await from(ctx.root);
+  const bad = [];
+  for(const [l, want] of KEY_LINES){ const c = C.readChart(l + '\nC  G'); if(c.key !== want || c.rows.length !== 1) bad.push(`${l} -> key ${c.key || 'nothing'} (not ${want}), rows ${c.rows.map(r => r.kind)}`); }
+  for(const [t, key, rows] of CHANGES){
+    const c = C.readChart(t), got = c.rows.map(r => r.kind + ':' + r.text);
+    if(c.key !== key || JSON.stringify(got) !== JSON.stringify(rows)) bad.push(`${JSON.stringify(t)} -> ${c.key} ${JSON.stringify(got)}`);
+  }
+  for(const [t, song, artist, own = [song, artist]] of BY_TITLES){
+    const got = C.nameFromTitle(t), line = C.nameFromTitle(t, false);
+    if(got.song !== song || got.artist !== artist) bad.push(`title ${t} -> ${JSON.stringify(got)}`);
+    if(line.song !== own[0] || line.artist !== own[1]) bad.push(`{title: ${t}} -> ${JSON.stringify(line)}`);
+  }
+  assert(!bad.length, bad.length + ' wrong:\n  ' + bad.join('\n  '));
+}
+
+/* ---------- all of it through the screen ---------- */
+const MOVED_TEXT = `Key: C
+[Intro] C G Am F
+|C|G|
+C(add9)   Am7(b5)   D7(b9)
+walking home again
+G  D  then C
+
+Key: D
+Verse 2: D-A
+the lamps are lit
+{chorus}`;
+const MOVED_PDF = ['Test Chart Key: D', '[Intro] D A Bm G', '|D|A|', 'D(add9) Bm7(b5) E7(b9)', 'walking home again', 'G D then C', 'Key: E', 'Verse 2: E-B', 'the lamps are lit', 'Chorus'];
+async function movedLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: MOVED_TEXT, song: 'Test Chart', artist: '', up: 2});
+    await page.waitForFunction(() => /mixed with words|page/.test(document.querySelector('.pastebox [data-sum]').textContent), null, {timeout: 10000});
+    await sleep(600);
+    const sum = await page.locator('.pastebox [data-sum]').textContent();
+    assert(/One line looks like chords mixed with words and was not moved/.test(sum), 'the line that was left behind is not said: ' + sum);
+    const names = await page.locator('.pastebox [data-chordgrid] input').evaluateAll(is => is.map(i => i.dataset.name).join(' '));
+    assert(names === 'D A Bm G D(add9) Bm7(b5) E7(b9) E B', 'the Chords panel lists ' + names);
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page)).find(x => x.song === 'Test Chart');
+    const lines = await storedText(page, made.id);
+    assert(JSON.stringify(lines) === JSON.stringify(MOVED_PDF), 'the stored chart reads:\n  ' + lines.join('\n  '));
+
+    /* a {title:} line with "by" in the name fills Song whole */
+    await openBox(page);
+    await fill(page, {text: '{title: Walk by the Lake}\n{artist: The Testers}\n[A]When the night [F#m]has come'});
+    const got = [await page.locator('.pastebox [data-k=song]').inputValue(), await page.locator('.pastebox [data-k=artist]').inputValue()];
+    assert(got[0] === 'Walk by the Lake' && got[1] === 'The Testers', 'a {title} was cut at "by": ' + JSON.stringify(got));
+    await throwAway(page);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
 }
 
 /* ---------- Paste chords through the screen ---------- */
@@ -464,6 +660,11 @@ async function signsAndPauseLoop(ctx){
 
 export const loops = [
   {name: 'pastechords 5: ♯ ♭ ♮ are read and printed as # b n, never "?"; quick typing draws the pages once, and Add inside that pause saves the current text', run: signsAndPauseLoop},
+  {name: 'pastechords 6: chords that end in a bracket and every common spelling are read, moved, listed, simplified and given the right key and capo shapes', run: spellingLoop},
+  {name: 'pastechords 7: labels in front and chords written together are read and moved, words stay words, and a line left behind is noticed', run: joinedLoop},
+  {name: 'pastechords 8: moved chords are named by their place in the new key, in every key and every move at the right pitch', run: namingLoop},
+  {name: 'pastechords 9: "Key:" lines in words, key changes, a second capo and {chorus} are kept; "by" in a title does not cut the name', run: keyLineLoop},
+  {name: 'pastechords 10: a chart with brackets, labels, chords written together and a key change is moved on the stored PDF, and the line left behind is said', run: movedLoop},
   {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, the key beside a capo, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},
