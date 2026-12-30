@@ -61,9 +61,9 @@ export async function checkQuiet(t, what, lines = [], codes = []){
 /* ---------- sending ---------- */
 /* To the "Ready to send" box, answering the marks question when it comes. */
 export async function toReady(page, {marks = false} = {}){
-  const box = page.locator('.modal [data-marks]'), ready = dialog(page, 'Ready to send');
+  const box = page.locator('.modal [data-item="with"]'), ready = dialog(page, 'Ready to send');
   await box.or(ready).first().waitFor({timeout: 30000});
-  if(await box.count()){ if(marks) await box.check(); await page.click('.modal [data-ok]'); }
+  if(await box.count()) await page.click(`.modal [data-item="${marks ? 'with' : 'without'}"]`);
   await ready.waitFor({timeout: 30000});
   return ready;
 }

@@ -1657,12 +1657,12 @@ async function stepSplitBook(t){
 /* Share: chosen songs from the Library, then a setlist from its screen. The downloaded zips are read back. */
 async function stepShare(t){
   const {page} = t, errs = t.errors.length;
-  /* asked only when a chosen song has pen marks: left unticked, Next */
+  /* asked only when a chosen song has pen marks: then Without annotations */
   /* then "Ready to send": nothing downloads by itself; Save file does it (this browser has no share sheet) */
   const passMarks = async () => {
     const ready = page.locator('.modal h2', {hasText: 'Ready to send'});
-    await page.locator('.modal [data-marks]').or(ready).first().waitFor();
-    if(await page.locator('.modal [data-marks]').count()) await page.click('.modal [data-ok]');
+    await page.locator('.modal [data-item="without"]').or(ready).first().waitFor();
+    if(await page.locator('.modal [data-item="without"]').count()) await page.click('.modal [data-item="without"]');
     await ready.waitFor();
     let early = 0; const on = () => early++;
     page.on('download', on);
