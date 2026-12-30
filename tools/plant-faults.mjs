@@ -1457,6 +1457,8 @@ const FAULTS = [
     loop: 'viewer faults 8', why: 'page 2 upright, the tablet turned sideways and back, shows page 1'},
   {id: 'stage-even-page-crosses-songs', file: 'js/viewer.js', find: 'n:doc.numPages, right:0,', replace: 'n:doc.numPages,',
     loop: 'viewer faults 8', why: 'the next song, turned upright, opens on page 2 because the last one was on page 2'},
+  {id: 'stage-kept-pages-stay-white', file: 'js/viewer.js', find: "  cv.addEventListener('contextrestored', redraw);     // one kept in the cache", replace: "  // one kept in the cache",
+    loop: 'viewer faults 9', why: 'after the tablet resets its graphics on a break page, the turn lands on a white page kept from before'},
   {id: "review-pagecount-worker-left", file: "js/util.js", find: "finally{ task.destroy(); }", replace: "finally{ }",
     loop: "viewer faults 1", why: "a file pdf.js cannot open leaves its worker holding the bytes (the page count of an import)"},
   {id: "review-print-box-unordered", file: "js/print.js", find: "const r = [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];", replace: "const r = n;",

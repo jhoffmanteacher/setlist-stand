@@ -8,7 +8,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {TMP, assert, sha256, sleep, idbAll, PDFLib, annotSettled} from './harness.mjs';
+import {TMP, assert, sha256, sleep, idbAll, PDFLib, annotSettled, WEBKIT} from './harness.mjs';
+import {launchBrowser} from './browser.mjs';
 
 const {PDFDocument, StandardFonts, rgb} = PDFLib;
 const BAD_CHART = 'This chart could not be opened. Your music is safe.', BAD_PAGE = 'This page could not be shown. Your music is safe.';
@@ -396,6 +397,7 @@ export const loops = [
     noErrors(s);
   } finally { await s.close(); }
 }},
+
 {name: 'viewer faults 7: a song left while it was still opening holds up nothing: Next works at once in the song opened after it, and when the slow one is done it changes nothing, not even a turn under way', async run(ctx){
   const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
   try{
@@ -498,4 +500,66 @@ export const loops = [
   } finally { await s.close(); }
 }},
 
+{name: 'viewer faults 9: after the tablet resets its graphics the page, its marks and the pages kept for the next turn are drawn again, not white', async run(ctx){
+  if(WEBKIT) return;               // the reset is made with Chromium's DevTools protocol
+  /* a browser of its own, drawing on a (software) graphics process, which is then crashed: the loops' own browser draws without one */
+  const browser = await launchBrowser({args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-process-crash-limit']});
+  try{
+    const s = await ctx.session({browser, viewport: UPRIGHT, hasTouch: true, deviceScaleFactor: 2}), page = s.page;
+    try{
+      await s.context.addInitScript(() => localStorage.setItem('ss-ready', '0'));     // no background pass: only what a turn keeps
+      await s.goto();
+      const c = await importFiles(page, [await chart('Here', 2), await chart('There', 2)]);
+      await idbPut(page, 'ink', c.Here.id + ':1', {updated: Date.now(), strokes: [{id: 's1', t: 'pen', c: '#d62828', w: .02, p: [[.2, .5], [.8, .5]], updated: Date.now()}]});
+      await putSet(page, 'vf9', [c.Here.id, {brk: 'Intermission'}, c.There.id]);
+      await page.reload(); await page.waitForSelector('#libList, #view');
+      await page.click('#tSets'); await page.click('#view [data-play="vf9"]');
+      await showing(page, c.Here.title, [1], 'setup: the set');
+      /* dark pixels of the page and red pixels of the marks on the stage (read from a copy: the canvas itself is left alone) */
+      const pixels = () => page.evaluate(() => [...document.querySelectorAll('#stage .sheet canvas')].map(cv => {
+        const t = document.createElement('canvas'); t.width = 200; t.height = 260;
+        const x = t.getContext('2d', {willReadFrequently: true}); x.drawImage(cv, 0, 0, 200, 260);
+        const d = x.getImageData(0, 0, 200, 260).data; let dark = 0, red = 0;
+        for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100){ if(d[i] < 128 && d[i + 1] < 128) dark++; else if(d[i] > 150 && d[i + 1] < 128) red++; }
+        return {dark, red};
+      }));
+      const settled = () => waitFor(() => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return V.cache.size > 1 && [...V.cache.keys()].every(k => V.cache.settled.has(k)); }), 'setup: the pages kept for a turn were not drawn');
+      const cdp = await browser.newBrowserCDPSession();
+      const reset = async () => {
+        await page.evaluate(() => {
+          const p = window.__probe = document.createElement('canvas'); p.width = p.height = 1000;
+          p.getContext('2d').fillRect(0, 0, 1000, 1000);
+          window.__reset = false; p.addEventListener('contextrestored', () => { window.__reset = true; });
+        });
+        await sleep(500);
+        await cdp.send('Browser.crashGpuProcess').catch(() => {});
+        await waitFor(() => page.evaluate(() => window.__reset), 'setup: this browser did not reset its graphics, so nothing is proved', 15000);
+        await sleep(600);
+      };
+      /* a chart on screen */
+      await settled();
+      const before = await pixels();
+      assert(before.length === 2 && before[0].dark > 20 && before[1].red > 100, 'setup: page and mark: ' + fmt(before));
+      await reset();
+      await waitFor(async () => JSON.stringify(await pixels()) === JSON.stringify(before), async () => `after the graphics reset the page and its mark are not back: before ${fmt(before)}, now ${fmt(await pixels())}`);
+      await page.keyboard.press('ArrowRight');
+      await showing(page, c.Here.title, [2], 'a turn after the reset');
+      assert((await pixels())[0].dark > 20, 'the page turned to after the reset is white: ' + fmt(await pixels()));
+      /* a break page on screen: no canvas there to speak for the pages kept either side of it */
+      await page.keyboard.press('ArrowRight');
+      await waitFor(async () => await title(page) === 'Intermission', 'setup: the break');
+      await settled();
+      await reset();
+      await page.keyboard.press('ArrowRight');
+      await showing(page, c.There.title, [1], 'the turn from the break after a reset');
+      assert((await pixels())[0].dark > 20, 'the next song\'s page, kept from before the reset, came up white: ' + fmt(await pixels()));
+      await page.keyboard.press('ArrowLeft');
+      await waitFor(async () => await title(page) === 'Intermission', 'back to the break');
+      await page.keyboard.press('ArrowLeft');
+      await showing(page, c.Here.title, [2], 'back into the song before the break');
+      assert((await pixels())[0].dark > 20, 'the page of the song before the break, kept from before the reset, came up white: ' + fmt(await pixels()));
+      noErrors(s);
+    } finally { await s.close(); }
+  } finally { await browser.close(); }
+}},
 ];

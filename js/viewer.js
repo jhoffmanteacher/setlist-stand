@@ -297,6 +297,10 @@ export function toolsFit(){
 let tt = 0;
 export function redrawForTools(){ clearTimeout(tt); tt = setTimeout(() => { if(viewer.classList.contains('on')) draw(); }, 60); }
 const stageSize = per => ({W:Math.floor((stage.clientWidth - 16 - (per - 1) * 6) / per), H:stage.clientHeight - 16});
+/* Every page drawn again, the kept ones too: after a resize, and after the tablet reset its graphics ('contextrestored': every
+   canvas comes back empty, and stays white until drawn again). */
+let rt = 0;
+function redraw(){ clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); }
 /* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them.
    When other pages come up (not a redraw of the same ones), a first tap on Clear page is forgotten: it was for the pages that left
    (2026-12-21). A redraw keeps it, or a tool bar whose rows change with "Tap again" would forget it every time. */
@@ -330,6 +334,7 @@ export async function paintPage(doc, pn, W, H, cr, onTask, cleanup){
   const sc = Math.min(W / (v1.width * cr.w), H / (v1.height * cr.h));
   const cw = Math.floor(v1.width * cr.w * sc), ch = Math.floor(v1.height * cr.h * sc);
   const cv = document.createElement('canvas');
+  cv.addEventListener('contextrestored', redraw);     // one kept in the cache is not on the stage, so it says so itself (see redraw())
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
   const vp = pg.getViewport({scale:sc * dpr});
   try{
@@ -355,6 +360,7 @@ export function renderPage(pn, W, H, crop, src = V){
     const snap = id ? snapOf(snapKey(id, pn, W, H, dpr, cr)) : null;
     if(snap){
       const cv = await snapCanvas(snap);
+      cv?.addEventListener('contextrestored', redraw);
       if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};
     }
     const p = await paintPage(doc, pn, W, H, cr, t => { task = t; if(late) stop(); }).catch(e => { tooMuch(e, id, pn); throw e; });
@@ -641,8 +647,7 @@ export function initViewer(){
     else if(turn < 0){ e.preventDefault(); if(!e.repeat) prev(); }
     else if(k === 'Escape'){ if(!$('#wdMenu').hidden) widthMenu(false); else if(V.annot) setAnnot(false); else closeViewer(); }   // one layer at a time (back means this too: js/backnav.js)
   });
-  let rt;
-  const redraw = () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); };
+  stage.addEventListener('contextrestored', redraw, true);      // the pages and marks on screen (capture: the event does not bubble)
   addEventListener('resize', () => { twoFit(); redraw(); });      // the button at once; the pages after the 150 ms wait
   /* the bar's height changes when its buttons wrap to a second row (a narrow window, Split View): the stage follows and the pages are sized again */
   if(window.ResizeObserver){
