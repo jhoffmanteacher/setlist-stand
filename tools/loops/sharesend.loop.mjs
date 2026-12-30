@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {FIX, TMP, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, openSetMenu} from './harness.mjs';
-import {CROPS, songsOf, importFixtures, buildLibrary, passMarks} from './share-lib.mjs';
+import {CROPS, songsOf, importFixtures, buildLibrary, passMarks, saveFromReady, readPackage} from './share-lib.mjs';
 import {songAct} from './songrow.mjs';
 
 const STUB = mode => {
@@ -200,6 +200,8 @@ async function loopDialog(ctx){
       const d = await ready(page);
       await sleep(400);
       assert(!got.length, mode + ': downloaded on its own');
+      const buttons = await d.locator('.btns button').allTextContents();
+      assert(JSON.stringify(buttons) === JSON.stringify(['Cancel', 'Save file', 'Send file…', 'Get a code']), mode + ': buttons ' + JSON.stringify(buttons));
       /* closing the share sheet leaves the dialog, quietly */
       await page.evaluate(() => { window.__share = 'abort'; document.querySelector('#toast').textContent = ''; });
       await d.locator('[data-send]').click(); await sleep(300);
@@ -232,16 +234,20 @@ async function loopDialog(ctx){
       assert(!(await page.locator('#toast').textContent()), mode + ': a toast after the dialog was closed');
     });
   }
-  /* no share sheet: saved at once, as before */
+  /* no share sheet: the same box first, and Save file saves the zip and says so */
   const s = await ctx.session();
   try{
     await s.context.addInitScript(NONE);
     const {page} = s;
     await s.goto(); await importFixtures(page);
     const one = (await songsOf(page))[0];
-    const [dl] = await Promise.all([page.waitForEvent('download'), songAct(page, 'share', one.id)]);
-    assert(dl.suggestedFilename().endsWith(' - ChartShark share.zip'), dl.suggestedFilename());
-    const d = dialog(page, 'Package saved'); await d.waitFor();
+    const dl = await saveFromReady(page, () => songAct(page, 'share', one.id), 'no share sheet');
+    assert(dl.name.endsWith(' - ChartShark share.zip'), dl.name);
+    const pk = await readPackage(dl.file), stored = await fileHashes(page);
+    assert(pk.names.join() === 'files/s1.pdf,share.json' && sha256(pk.pdfs.s1) === stored[one.id], 'the zip saved is not the package of that song: ' + pk.names);
+    const d = dialog(page, 'Package saved');
+    const words = await d.locator('p').first().textContent();
+    assert(words === `1 song is in ${dl.name}. Send it to the other person by AirDrop, email, Drive or any way you like.`, 'the saved box says: ' + words);
     assert(await d.locator('button').count() === 1, 'the old dialog has only Done');
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
@@ -391,7 +397,7 @@ export const loops = [
   {name: 'share 7: song menu Share sends a one-page PDF; another library imports it with the same details, crop and bytes and no marks', run: loopSong},
   {name: 'share 8: a setlist package inside a PDF picked with Add PDFs keeps its order and breaks, and the cover page is never a song', run: loopAddFiles},
   {name: 'share 9: a package PDF shared to ChartShark asks the package question, then asks about the ordinary PDF beside it', run: loopShareTarget},
-  {name: 'share 10: Ready to send: the PDF on Android and iPad, no download on its own, closed sheet, failed send (quiet once closed), Save file, one sheet, and no share sheet as before', run: loopDialog},
+  {name: 'share 10: Ready to send: the PDF on Android and iPad, no download on its own, closed sheet, failed send (quiet once closed), Save file, one sheet, and with no share sheet the same box, then Save file and Package saved', run: loopDialog},
   {name: 'share 11: a broken, cut-off or hostile wrapper PDF is refused and changes nothing; a failed read after the mark adds no song; an ordinary PDF still adds', run: loopHostile},
   {name: 'share 12: a package over the share limit is offered as the zip and the PDF wrapper is never built', run: loopBig},
   {name: 'share 13: New version, Split a songbook and setlist Import from a file refuse a package PDF and change nothing', run: loopNotAChart},

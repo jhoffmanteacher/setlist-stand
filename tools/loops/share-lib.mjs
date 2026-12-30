@@ -1,7 +1,7 @@
 /* Shared by the share loops (share.loop.mjs, shareimport.loop.mjs): the fixture library worth sharing, and reading a package. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {FIX, JSZip, assert, idbAll} from './harness.mjs';
+import {FIX, JSZip, assert, idbAll, sleep, download} from './harness.mjs';
 
 export const FIXTURES = ['one-page.pdf', 'two-page.pdf', 'three-page.pdf'];
 export const NOTE = 'Private note: capo on 3, ask Dana';           // the text note that must never leave the tablet
@@ -37,13 +37,37 @@ export async function buildLibrary(page){
 }
 
 /* A library with marks is asked about them before the package is made (js/share.js): the box stays as it is found (unticked
-   unless `include`), then Next. A share of songs with no marks has no box. */
+   unless `include`), then Next. A share of songs with no marks has no box. Where there is no share sheet, "Ready to send" is
+   then answered with Save file, so the caller gets its download and the "Package saved" box. A share that is refused for
+   having too much in it stops at "Too much to send". */
 export async function passMarks(page, {include = false} = {}){
-  const box = page.locator('.modal [data-marks]');
-  await box.or(page.locator('.modal h2', {hasText: /Ready to send|Package saved/})).first().waitFor({timeout: 30000});
-  if(!(await box.count())) return;
-  if(include) await box.check();
-  await page.click('.modal [data-ok]');
+  const box = page.locator('.modal [data-marks]'), made = page.locator('.modal h2', {hasText: /^(Ready to send|Too much to send)$/});
+  await box.or(made).first().waitFor({timeout: 30000});
+  if(await box.count()){
+    if(include) await box.check();
+    await page.click('.modal [data-ok]');
+    await made.waitFor({timeout: 30000});
+  }
+  if(await page.locator('.modal [data-save]').count() && !(await page.locator('.modal [data-send]').count())) await page.click('.modal [data-save]');
+}
+/* On a computer with no share sheet: `act` makes a package (of songs with no marks, or past the marks box). "Ready to send"
+   must show, with Save file and no Send file, NOTHING may download until Save file is tapped, and that tap downloads the zip
+   and shows "Package saved". Returns {name, file}; the box is left open. */
+export async function saveFromReady(page, act, what = 'share'){
+  const early = [], on = d => early.push(d.suggestedFilename());
+  page.on('download', on);
+  try{
+    await act();
+    const ready = page.locator('.modal [role=dialog]', {hasText: 'Ready to send'});
+    await ready.waitFor({timeout: 30000}).catch(() => { throw new Error(`${what}: no "Ready to send" box (downloads so far: ${early.join() || 'none'})`); });
+    await sleep(500);
+    assert(!early.length, `${what}: downloaded before any tap: ${early.join()}`);
+    const buttons = await ready.locator('.btns button').allTextContents();
+    assert(JSON.stringify(buttons) === JSON.stringify(['Cancel', 'Save file', 'Get a code']), `${what}: with no share sheet the buttons are ${JSON.stringify(buttons)}`);
+    const dl = await download(page, () => page.click('.modal [data-save]'));
+    await page.locator('.modal [role=dialog]', {hasText: 'Package saved'}).waitFor({timeout: 8000});
+    return dl;
+  } finally { page.off('download', on); }
 }
 export async function closeDone(page){
   const dlg = page.locator('.modal [role=dialog]', {hasText: 'Package saved'});

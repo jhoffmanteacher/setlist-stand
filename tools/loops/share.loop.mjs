@@ -109,7 +109,7 @@ async function loopLongName(ctx){
     await page.click('#tSets');
     await page.click('#view [data-set]');
     await page.waitForSelector('#view [data-setmenu]');
-    const pk = await readPackage((await download(page, () => openSetMenu(page, 'share'))).file);
+    const pk = await readPackage((await download(page, async () => { await openSetMenu(page, 'share'); await passMarks(page); })).file);
     await closeDone(page);
     const sl = pk.share.setlist;
     assert(sl && sl.name.length <= 200 && long.startsWith(sl.name) && sl.name.length >= 199, `the package's setlist name is ${sl && sl.name.length} characters, want the first 200 of ${long.length}`);

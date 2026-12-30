@@ -642,9 +642,9 @@ const FAULTS = [
     loop: 'sync 1e', why: 'after Google refuses the token the Library still says "connected"'},
   {id: 'offline-still-sends', file: 'js/drive.js', find: '    if(navigator.onLine === false) throw new DriveError(\'offline\');\n', replace: '',
     loop: 'sync 1e', why: 'with no internet the app still tries every request and waits for it to fail'},
-  {id: 'csp-second-host', file: 'index.html', find: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/;', replace: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com;',
+  {id: 'csp-second-host', file: 'index.html', find: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/;', replace: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://accounts.google.com https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/;',
     loop: 'sync 1g', also: ['checks'], why: 'the Content-Security-Policy lets the page send data to a second Google host'},
-  {id: 'csp-bare-host-back', file: 'index.html', find: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/;', replace: 'connect-src \'self\' blob: data: https://www.googleapis.com;',
+  {id: 'csp-bare-host-back', file: 'index.html', find: 'connect-src \'self\' blob: data: https://www.googleapis.com/drive/v3/ https://www.googleapis.com/upload/drive/v3/ https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/;', replace: 'connect-src \'self\' blob: data: https://www.googleapis.com https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/;',
     loop: 'sync 1g', also: ['checks'], why: 'the Content-Security-Policy lets the page send data to every path of www.googleapis.com again (Storage, the OAuth paths...), not only the two Drive paths the app uses'},
   {id: 'sw-handles-google', file: 'sw.js', find: '  if (new URL(req.url).origin !== self.location.origin) return;\n', replace: '',
     loop: 'sync 1g', why: 'the service worker answers (and caches) requests to Google'},
@@ -1503,6 +1503,61 @@ const FAULTS = [
   {id: 'reformat-junk-kept', file: 'js/reformat.js', find: 'const fixed = fixChartText(text);', replace: 'const fixed = {text, fixed: 0};',
     loop: 'reformat 1', why: 'a web page\'s junk lines and a scan\'s misread chord names stay in the text that is saved'},
   /* left out on purpose: "paint() without its null-mark check" (js/ink.js) cannot be reached: upgradeInk() drops a mark that is not an object before any page is drawn (an equivalent mutant) */
+  {id: 'drop-sent-unscrambled', file: 'js/dropsend.js', find: 'await putPart(id, n, await seal(key, id, n, parts, plain), {signal});', replace: 'await putPart(id, n, new Uint8Array(plain), {signal});',
+    loop: 'drop 2', why: 'the charts wait at the drop-off as anyone can read them'},
+  {id: 'drop-part-number-not-tied', file: 'js/dropcode.js', find: 'utf8(`${SALT}|${id}|${n}|${total}`)', replace: 'utf8(`${SALT}|${id}|${total}`)',
+    loop: 'drop 2', why: 'parts are not tied to their place: swapped parts would be accepted, and another version of the app cannot read them'},
+  {id: 'drop-one-iteration', file: 'js/dropcode.js', find: 'ROUNDS = 600000;', replace: 'ROUNDS = 1;',
+    loop: 'drop 2', why: 'the key derivation is no longer slow, so stored bytes can be opened by trying every code'},
+  {id: 'drop-code-in-problem-log', file: 'js/dropui.js', find: "keep([entry, ...codes()]);", replace: "keep([entry, ...codes()]); localStorage.setItem('ss-problems', JSON.stringify([{t:1, kind:'drop', msg:entry.code}]));",
+    loop: 'drop 1:', why: 'the code is written in the Problem log, which the person is asked to copy to others'},
+  {id: 'drop-code-in-address', file: 'js/dropsend.js', find: 'code = newCode();\n', replace: "code = newCode(); fetch('./?c=' + code).catch(() => {});\n",
+    loop: 'drop 2', why: 'the code leaves the tablet in the address of a request'},
+  {id: 'drop-code-as-document-name', file: 'js/dropcode.js', find: "const id = [...new Uint8Array(await derive('id', 128))]", replace: 'const id = [...utf8((code + code).slice(0, 16))]',
+    loop: 'drop 2', why: 'the delivery is named after the code itself, so the code is sent with every request'},
+  {id: 'drop-stop-leaves-parts', file: 'js/dropsend.js', find: 'const undo = () => {\n', replace: 'const undo = () => {\n    return;\n',
+    loop: 'drop 5', why: 'Stop or a failed send leaves the header and parts at the drop-off'},
+  {id: 'drop-parts-three-at-a-time', file: 'js/dropsend.js', find: `    for(let n = 0; n < parts; n++){
+      stopIf(signal);
+      const plain = await blob.slice(n * PLAIN, (n + 1) * PLAIN).arrayBuffer();
+      await putPart(id, n, await seal(key, id, n, parts, plain), {signal});
+      say(done += plain.byteLength, blob.size);
+    }`, replace: `    await each(parts, signal, async (n, signal) => {
+      const plain = await blob.slice(n * PLAIN, (n + 1) * PLAIN).arrayBuffer();
+      await putPart(id, n, await seal(key, id, n, parts, plain), {signal});
+      say(done += plain.byteLength, blob.size);
+    });`,
+    loop: 'drop 5', why: 'parts are uploaded three at a time: the database refuses a part whose earlier one is not there yet'},
+  {id: 'drop-tidy-removes-live', file: 'js/dropsend.js', find: 'sweepOld();\n  return new Blob(got', replace: 'sweepOld(); await removeDrop(id, parts).catch(() => {});\n  return new Blob(got',
+    loop: 'drop 6', why: 'fetching takes the live delivery away, so the code works once only'},
+  {id: 'drop-tidy-does-nothing', file: 'js/drop.js', find: 'for(const row of Array.isArray(j) ? j : []){', replace: 'for(const row of []){',
+    loop: 'drop 6', why: 'old deliveries are never cleared and pile up'},
+  {id: 'drop-failed-get-closes-box', file: 'js/dropui.js', find: "if(error){ say(explainError(", replace: "if(error){ m.remove(); toast(explainError(",
+    loop: 'drop 4', why: 'a get that fails closes the box and throws away the typed code'},
+  {id: 'drop-list-keeps-ended', file: 'js/dropui.js', find: '&& e.until > now && e.until < now + 48 * 3600e3', replace: '&& e.until < now + 48 * 3600e3',
+    loop: 'drop 9', why: 'codes that have run out stay under Codes you sent'},
+  {id: 'drop-policy-whole-host', file: 'index.html', find: 'https://firestore.googleapis.com/v1/projects/0-not-set-yet/databases/;', replace: 'https://firestore.googleapis.com;',
+    loop: 'drop 8', why: 'the policy lets the app talk to every Firestore database, not only the drop-off', also: ['checks']},
+  {id: 'drop-stop-one-quick-double-tap', file: 'js/dropui.js', find: ' || (btn.dataset.armed && Date.now() - armedAt.get(btn) < AGAIN)', replace: '',
+    loop: 'drop 10', why: 'one quick double tap on Stop sharing ends a code somebody is about to type'},
+  {id: 'drop-stop-deletes-nothing', file: 'js/dropui.js', find: 'signal => removeDrop(entry.id, entry.parts, {signal}));', replace: 'async () => {});',
+    loop: 'drop 10', why: 'Stop sharing says it stopped and the charts are still there'},
+  {id: 'drop-late-stop-leaves-it', file: 'js/dropui.js', find: 'if(value) removeDrop(value.id, value.parts).catch(() => {});', replace: '',
+    loop: 'drop 14', why: 'Stop as the last piece lands leaves a whole delivery behind that no code points to'},
+  {id: 'drop-code-shared-twice', file: 'js/dropui.js', find: 'if(sending) return;\n    sending = true;', replace: 'sending = true;',
+    loop: 'drop 11', why: 'a second tap calls share() while the sheet is open, and the message lands on the clipboard with a toast'},
+  {id: 'drop-label-always-a-count', file: 'js/share.js', find: "codeLabel || plural(r.count, 'song')", replace: "plural(r.count, 'song')",
+    loop: 'drop 11', why: 'a setlist or a song sent with a code is called "2 songs" in its message and in the list'},
+  {id: 'drop-no-time-limit', file: 'js/drop.js', find: 'follow(signal, part ? tuning.partTimeoutMs : tuning.timeoutMs)', replace: 'follow(signal)',
+    loop: 'drop 12', why: 'a request that is never answered waits for ever'},
+  {id: 'drop-part-offline-at-once', file: 'js/drop.js', find: 'if(!part && !attempt) throw', replace: 'throw',
+    loop: 'drop 12', why: 'a moment without Wi-Fi ends a long send or get'},
+  {id: 'drop-contention-read-as-exists', file: 'js/drop.js', find: 'status === 409 ? await conflict(res)', replace: "status === 409 ? 'exists'",
+    loop: 'drop 13', why: '"too much contention" on a later try is taken for our own piece having landed: a code over a missing piece'},
+  {id: 'drop-lost-header-stays', file: 'js/dropsend.js', find: 'if(e.again) removeHeader(id).catch(() => {});', replace: '',
+    loop: 'drop 14', why: 'a header whose answer was lost stays at the drop-off with nothing under it'},
+  {id: 'drop-sweep-piece-by-piece', file: 'js/drop.js', find: 'try{ await removeHeader(id, {signal:run.ac.signal}); }', replace: 'try{ await erase(id, parts, run.ac.signal); }',
+    loop: 'drop 15', why: "a stranger's empty header that claims 100 pieces costs eleven requests of everybody's sends"},
 ];
 
 const args = process.argv.slice(2);

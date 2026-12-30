@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {FIX, TMP, ROOT, JSZip, assert, sleep, sha256, idbAll, snapshot, normalise, diff, download, openShareMenu, openSetMenu, startServer, openSession} from './harness.mjs';
-import {CROPS, NOTE, songsOf, importFixtures, buildLibrary, closeDone, readPackage, passMarks, checkClean} from './share-lib.mjs';
+import {CROPS, NOTE, songsOf, importFixtures, buildLibrary, closeDone, readPackage, passMarks, saveFromReady, checkClean} from './share-lib.mjs';
 import {songAct} from './songrow.mjs';
 
 const dialog = (page, title) => page.locator('.modal [role=dialog]', {hasText: title});
@@ -119,9 +119,11 @@ async function loopBox(ctx){
     const got = [];
     page.on('download', d => got.push(d));
     const one = (await liveSongs(page))[0];
-    await songAct(page, 'share', one.id);
-    await dialog(page, 'Package saved').waitFor({timeout: 30000});
-    assert(!(await page.locator('.modal [data-marks]').count()), 'the box appeared with no marks');
+    await saveFromReady(page, async () => {                // straight to "Ready to send": no marks box in the way
+      await songAct(page, 'share', one.id);
+      await page.locator('.modal [data-marks], .modal [data-save]').first().waitFor({timeout: 30000});
+      assert(!(await page.locator('.modal [data-marks]').count()), 'the box appeared with no marks');
+    }, 'no marks');
     await page.click('.modal [data-x]'); await noModal(page);
     /* ink only on a page the song does not have, and an erase marker: still no box */
     await page.evaluate(async id => {
@@ -130,8 +132,7 @@ async function loopBox(ctx){
       await st.putInk(id, n + 3, [{id: 'x', t: 'pen', c: '#000000', w: .003, p: [[.5, .5]], updated: 1}]);
       await st.putInk(id, 1, [{id: 'y', deleted: true, updated: 1}]);
     }, one.id);
-    await songAct(page, 'share', one.id);
-    await dialog(page, 'Package saved').waitFor({timeout: 30000});
+    await saveFromReady(page, () => songAct(page, 'share', one.id), 'ink on no page');
     await page.click('.modal [data-x]'); await noModal(page);
   });
   await sender(ctx, async page => {

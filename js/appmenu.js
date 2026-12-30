@@ -15,6 +15,7 @@ import {openManager, inShown, shownColl} from './collections.js';
 import {downloadAll} from './downloadall.js';
 import {chooseTextFile} from './setlisttext.js';
 import {pedalBox} from './pedal.js';
+import {openGetCode} from './dropui.js';
 
 /* Import (Jonathan, 2026-11-28: every way in, in one menu). It opens as a second box over nothing: the menu has closed. */
 const IMPORT_ITEMS = [
@@ -22,6 +23,7 @@ const IMPORT_ITEMS = [
   {id: 'paste', label: 'Paste chords', hint: 'Make a clean chart from chords copied off a web page'},
   {id: 'web', label: 'From a website or another app', hint: 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'},
   {id: 'split', label: 'Split a songbook', hint: 'Cut one big PDF into separate songs'},
+  {id: 'getcode', label: 'Get charts with a code', hint: 'Someone sent you a code from their ChartShark'},
   {id: 'import', label: 'Import a share package', hint: 'Add songs from a file someone sent you'},
   {id: 'chartupdate', label: 'Import chart updates', hint: 'Replace charts with cleaned-up versions from one file'},
   {id: 'setlist', label: 'Setlist from a file', hint: 'Make a setlist from a text file or PDF list'},
@@ -35,6 +37,7 @@ function menuItems(){
   return [
     {group: songs, id: 'import', label: 'Import', hint: 'PDFs, pasted chords, a songbook, a share package, a setlist'},
     {group: songs, id: 'share', label: 'Share songs', hint: 'Send charts to another ChartShark user'},
+    {group: songs, id: 'getcode', label: 'Get charts with a code', hint: 'Someone sent you a code from their ChartShark'},
     {group: back, id: 'sync', label: 'Sync with Google Drive', hint: driveSetUp() ? 'Keep your tablets the same' : 'Connect Google Drive first'},
     {group: back, id: 'backup', label: 'Back up everything', hint: 'Save one file with every PDF, setlist and note'},
     {group: back, id: 'restore', label: 'Restore from backup', hint: 'Bring your library back from a backup file'},
@@ -50,6 +53,7 @@ function importBox(opener){
     if(name === 'files') $('#file').click();
     else if(name === 'split') $('#splitFile').click();
     else if(name === 'import') $('#shareFile').click();
+    else if(name === 'getcode') openGetCode();
     else if(name === 'chartupdate') $('#chartUpdateFile').click();
     else if(name === 'setlist') chooseTextFile();
     else if(name === 'paste') return openPaste();
@@ -62,6 +66,7 @@ export function openAppMenu(opener){
   return menuBox({title: 'Menu', side: true, items: menuItems(), opener, run: name => {
     if(name === 'import') return importBox(opener);
     else if(name === 'share') return shareSongs();
+    else if(name === 'getcode') openGetCode();
     else if(name === 'sync') return syncNow();                       // sync, or the sign-in dialog first
     else if(name === 'backup') return backupNow();                   // the same backup as the reminder's Back up now
     else if(name === 'restore') $('#restoreFile').click();

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-30: Send charts with a code
+- **Send charts straight to another ChartShark, with no email or download.** Share a song, some songs or a setlist as before, then tap **Get a code**. You get something like KX4P-7MTR to text or read out.
+- **To get them, tap the menu (☰), then Get charts with a code**, and type it in. The charts arrive and you choose Add, as with any shared file.
+- **A code works for 24 hours.** Your codes are listed under Get charts with a code, each with Stop sharing.
+- **Only someone with the code can open the charts.** They are scrambled on your tablet before they leave it. The privacy page says how it works.
+- Both of you need the internet and this version of ChartShark. Up to about 100 MB each time.
+- Send file and Save file are still there. On a computer, Share now asks which one you want instead of downloading at once.
+
 ## 2026-12-26: Safer with files from other people
 - **A damaged backup or chart can no longer stop the app from opening**, and one odd PDF can no longer spoil your backups. A song or setlist that can't be read is set aside, and the app says so.
 - **Back up everything checks its own file** before it says "Backup saved". If something can't go in, it names it.
