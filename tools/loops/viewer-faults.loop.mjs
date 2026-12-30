@@ -5,6 +5,7 @@
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
+ * 10 and on (2026-12-30): a note saved after the tablet was turned.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -562,4 +563,47 @@ export const loops = [
     } finally { await s.close(); }
   } finally { await browser.close(); }
 }},
+
+{name: 'viewer faults 10: a note written, changed or deleted after the tablet was turned with its box open shows on the page at once', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Note', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Note.id}"]`);
+    await showing(page, c.Note.title, [1], 'setup: the song');
+    await page.click('#vMore'); await page.click('.modal.menubox [data-item="#vAnn"]'); await annotSettled(page);      // upright, Annotate is in Tools
+    await page.click('#tools [data-tool=text]');
+    const painted = () => page.evaluate(() => { const cv = document.querySelector('#stage .ink'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 3; i < d.length; i += 4) if(d[i] > 20) n++; return n; });
+    const stored = async () => ((await idbAll(page, 'ink'))[c.Note.id + ':1']?.strokes || []).filter(x => !x.deleted);
+    const at = async (fx, fy) => { const b = await page.locator('#stage .sheet').boundingBox(); await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy); await page.waitForSelector('.modal textarea'); };
+    /* turns the tablet with the box open, and waits for the page to be drawn anew at the new size */
+    const turn = async size => {
+      await page.evaluate(() => { window.__was = document.querySelector('#stage .ink'); });
+      await page.setViewportSize(size);
+      await page.waitForFunction(() => { const cv = document.querySelector('#stage .ink'); return cv && cv !== window.__was; });
+      await sleep(200);
+    };
+    /* new */
+    await at(.3, .5); await turn(SIDEWAYS);
+    await page.fill('.modal textarea', 'watch the coda'); await page.click('.modal [data-ok]'); await sleep(300);
+    assert((await stored()).map(x => x.text).join() === 'watch the coda', 'setup: the note was not stored: ' + fmt(await stored()));
+    const one = await painted();
+    assert(one > 100, 'the note written after turning the tablet is not on the page: ' + one + ' pixels painted');
+    /* changed: longer text, so more is painted */
+    await at(.32, .505); await turn(UPRIGHT);
+    await page.fill('.modal textarea', 'watch the coda and count four before it'); await page.click('.modal [data-ok]'); await sleep(300);
+    const long = await painted();
+    await page.setViewportSize({width: 800, height: 1270}); await sleep(700);      // drawn once more: what it should look like
+    const redrawn = await painted();
+    assert(long > one && Math.abs(long - redrawn) < redrawn * .1, `the changed note was not painted as it is after turning: ${long} pixels, ${redrawn} after the next redraw (it was ${one})`);
+    /* deleted */
+    await at(.32, .505); await turn(SIDEWAYS);
+    await page.click('.modal [data-del]'); await sleep(300);
+    assert(!(await stored()).length, 'setup: the note was not deleted: ' + fmt(await stored()));
+    assert(await painted() === 0, 'the note deleted after turning the tablet is still on the page: ' + await painted() + ' pixels painted');
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
 ];

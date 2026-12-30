@@ -638,6 +638,8 @@ const FAULTS = [
     loop: 'the stylus draws with Annotate off', why: 'the stylus does nothing until Annotate is tapped'},
   {id: 'stylus-erases-with-annotate-off', file: 'js/ink.js', find: "const tool = stylus && V.tool !== 'hl' ? 'pen' : V.tool;", replace: "const tool = V.tool;",
     loop: 'the stylus draws with Annotate off', why: 'with the eraser chosen last, a stylus stroke erases marks with Annotate off'},
+  {id: 'note-painted-on-old-canvas', file: 'js/ink.js', find: 'const cv = onStageNow(pn); if(cv) paint(cv, next);', replace: 'const cv = (onStageNow.kept ||= onStageNow(pn)); if(cv) paint(cv, next);',
+    loop: 'viewer faults 10', why: 'a note saved after the tablet was turned is painted on the canvas that left the screen, so it does not show'},
   {id: 'signin-state-not-checked', file: 'js/googleauth.js', find: '  if(p.get(\'state\') !== trip.state) return {ok:false, kind:\'mismatch\'};                              // it was, but this answer is not for it\n', replace: '',
     loop: 'sync 1b', why: 'a sign-in answer is accepted whatever its state: another site (or a crafted link) can sign the app in to somebody else\'s Drive'},
   {id: 'signin-answer-left-in-address', file: 'js/googleauth.js', find: '  try{ history.replaceState(null, \'\', location.pathname + location.search); }catch(e){}\n', replace: '',
