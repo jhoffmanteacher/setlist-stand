@@ -1,7 +1,8 @@
 /* Paste chords (Menu -> Import; also where shared text lands, js/sharein.js): chords and words copied from any web page
    become a clean chart PDF, added to the library like any other PDF.
 
-   The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the
+   The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste; what the
+   button pastes is a new song, so the key change, the capo picked and the Play as boxes start over), the
    song, artist and version, the key with - and + (transpose by semitones), the capo (None to 9) with an Easiest capo button
    (the capo whose shapes are easiest while the song sounds the same, js/chordtext.js; the key shown is the SOUNDING key),
    the text size (Fit, or a size), and a picture of the pages as they will be. On a wide, tall enough landscape window the box
@@ -241,6 +242,8 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
         /* a new song: what the first line or a {title} or {artist} line put in the names goes with the old one */
         for(const [k, named] of [['song', namedFrom], ['artist', namedArtist]]) if((put && field(k).value === put[k]) || (named && field(k).value === named)) field(k).value = '';
         put = looked = null; namedFrom = namedArtist = '';
+        /* and its key change and Play as boxes; the capo starts at what the new text says (read() sees a capo it has not read) */
+        steps = 0; readCapo = -1; panel.reset('');
         ta.value = t; ta.scrollTop = 0; draw();
       }catch(e){ toast('The browser did not let ChartShark read the clipboard. Touch and hold in the box, then tap Paste.'); ta.focus(); }
     };

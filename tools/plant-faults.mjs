@@ -466,6 +466,8 @@ const FAULTS = [
     loop: 'share 1', why: 'Share is pressable with nothing ticked'},
   {id: 'text-key-line-long-spaces', file: 'js/chordtext.js', find: "const one = t.replace(/\\s+/g, ' ');", replace: 'const one = t;',
     loop: 'textlimits 1', why: 'a line with a very long run of spaces holds up the app for minutes while the key and capo tests read it'},
+  {id: 'paste-keeps-key-change', file: 'js/pasteimport.js', find: "steps = 0; readCapo = -1; panel.reset('');", replace: '',
+    loop: 'paste box 8', why: 'the next song pasted with the button is moved by the last one\'s key change and keeps its capo'},
   {id: 'pdf-text-gap-uncapped', file: 'js/pdftext.js', find: 'const cols = (n, len = 0) => Math.min(len < LINE_MAX ? GAP_MAX : 1, Math.max(0, Math.round(n) || 0));', replace: 'const cols = n => Math.max(0, Math.round(n) || 0);',
     loop: 'textlimits 1', why: 'words millions of points apart in a PDF become millions of spaces'},
   {id: 'package-unpacks-uncapped', file: 'js/sharepack.js', find: 'export const unpacked = (size, max) => Math.min(max, size * limits.ratio + limits.slack);', replace: 'export const unpacked = (size, max) => max;',
