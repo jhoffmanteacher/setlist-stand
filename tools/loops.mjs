@@ -41,12 +41,13 @@ const root = opt('--root') ? path.resolve(opt('--root')) : ROOT;
 await acquireSlot('loops');            // one browser run at a time, and only when the Mac is not busy
 const server = await startServer({root});
 const browser = await launchBrowser();
+const liveBrowser = liveUrl ? await launchBrowser({live: true}) : null;      // for the loops that need the deployed site (browser.mjs)
 const o = {seed: Number(opt('--seed') || 1), case: opt('--case') == null ? null : Number(opt('--case')), cases: opt('--cases') == null ? null : Number(opt('--cases')), verbose: args.includes('--verbose'), wait: Number(opt('--wait') || 0)};
 const ctx = {root, opts: o, base: server.base, server, live: liveUrl, library: privatePath('setlist-stand-from-mobilesheets.zip'), msb: privatePath('MobileSheets_2026-11-18.msb'),
   browser, session: o => openSession(server.base, {browser, ...o})};
 /* Under SS_BROWSER=webkit these loops SKIP: they drive Chromium's DevTools protocol (CDP), which WebKit does not have. */
 const CDP = 'needs Chromium DevTools (CDP) to count reloads or throttle the network';
-const WEBKIT_SKIP = [[/^update /, CDP], [/^kill switch/, CDP], [/^offline h:/, CDP]];
+const WEBKIT_SKIP = [[/^update /, CDP], [/^kill switch/, CDP], [/^offline h:/, CDP], [/^drop fake: a browser/, 'the block is a Chromium launch argument']];
 let failed = 0, n = 0;
 const failedNames = [];
 const skippedWebkit = [];
@@ -58,7 +59,7 @@ for(const l of all){
   const missing = (l.needs || []).filter(k => !ctx[k]);
   if(missing.length){ console.log(`SKIP: ${l.name} (needs ${missing.join(', ')})`); continue; }
   const t0 = Date.now();
-  try{ await l.run(ctx); console.log(`PASS: ${l.name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
+  try{ await l.run((l.needs || []).includes('live') ? {...ctx, browser: liveBrowser} : ctx); console.log(`PASS: ${l.name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
   catch(e){
     failed++; failedNames.push(l.name);
     const msg = String(e && e.message || e).replace(/\r/g, '').split('\n');
@@ -67,7 +68,7 @@ for(const l of all){
     if(process.env.SS_TRACE) console.log(e.stack);
   }
 }
-await browser.close(); server.close();
+await browser.close(); if(liveBrowser) await liveBrowser.close(); server.close();
 if(skippedWebkit.length) console.log(`skipped under WebKit (${skippedWebkit.length}): ${skippedWebkit.join('; ')}`);
 if(failedNames.length) console.log(`failed loops: ${failedNames.join('; ')}`);
 console.log(failed ? `${failed} of ${n} loops FAILED` : `all ${n} loops ran clean`);
