@@ -29,7 +29,7 @@ export async function openViewer(entries, qi, page = 1){
   if(!entries.some(e => e.type === 'song')) return;
   stopReady();                                // pages kept for an earlier queue go
   heavy.clear(); slow.clear(); stuck.clear();
-  prune([]); V.queue = entries; V.hist = [];
+  prune([]); V.queue = entries; V.hist = []; V.busy = false;
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
   if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
@@ -51,7 +51,7 @@ export function closeViewer(){
   inkReset();                 // a gesture still open (no pen-up arrived) saves to its own song and page now
   setAnnot(false);
   viewer.classList.remove('on');
-  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null;
+  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false;
   zoomReset(false);
   if(V.doc){ killDoc(V.doc); V.doc = null; }
   prune([]);                                  // songs prepared for a turn that never came: closed, their pages released
@@ -494,8 +494,9 @@ function updateChrome(){
   else nu.hidden = true;
 }
 async function goTo(qi, page){
-  V.busy = true;
-  try{ await show(qi, page); } finally{ V.busy = false; }
+  V.busy = true; const q = V.queue;
+  /* a song still opening when the viewer was closed finishes later: busy is then the next queue's, not its own */
+  try{ await show(qi, page); } finally{ if(V.queue === q) V.busy = false; }
 }
 /* No turn while a stroke, an erase or a note drag is under way (pedal, keys, buttons or a second finger): the mark
    belongs to the page it started on, and that page must stay on the screen until the pen lifts. */

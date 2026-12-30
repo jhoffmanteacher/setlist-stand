@@ -4,6 +4,7 @@
  * the stage SHOWS (its canvases' pixels, the placeholder, the counter) are read back; pdf.js workers are counted at the
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
+ * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,6 +77,15 @@ async function playNewSet(page, setId, items){
 const title = page => page.locator('#vTitle').textContent();
 const sub = page => page.locator('#vSub').textContent();
 const pageNo = async page => +((/Page (\d+)/.exec(await sub(page)) || [])[1] || 0);
+const UPRIGHT = {width: 800, height: 1280}, SIDEWAYS = {width: 1280, height: 800};
+/* Waits until the stage shows these pages of this title (and the line under the title says so). */
+const showing = (page, t, pages, what) => waitFor(async () => {
+  const st = await stageNow(page);
+  return await title(page) === t && JSON.stringify(st.sheets) === JSON.stringify(pages) && !st.bad.length && await pageNo(page) === pages[0];
+}, async () => `${what}: want "${t}" pages ${JSON.stringify(pages)}, shows "${await title(page)}" ${await sub(page)} ${fmt(await stageNow(page))}`);
+/* Writes a setlist (items as playNewSet takes them). The page needs a reload before the app lists it. */
+const putSet = (page, setId, items) => idbPut(page, 'sets', setId, {id: setId, name: 'Faults ' + setId, colls: [], created: Date.now(), updated: Date.now(),
+  items: items.map((x, i) => typeof x === 'string' ? {type: 'song', id: x} : {type: 'break', id: setId + 'b' + i, name: x.brk})});
 /* What the stage shows: the placeholder's text, or the page numbers of the sheets drawn. */
 const stageNow = page => page.evaluate(() => ({bad: [...document.querySelectorAll('#stage .badpage')].map(b => b.textContent),
   sheets: [...document.querySelectorAll('#stage .sheet .ink')].map(c => +c.dataset.pn)}));
@@ -386,4 +396,67 @@ export const loops = [
     noErrors(s);
   } finally { await s.close(); }
 }},
+{name: 'viewer faults 7: a song left while it was still opening holds up nothing: Next works at once in the song opened after it, and when the slow one is done it changes nothing, not even a turn under way', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Alpha', 1), await chart('Slow', 7), await chart('Charlie', 4), await chart('Later', 2)]);
+    await putSet(page, 'vf7a', [c.Alpha.id, c.Slow.id]);
+    await putSet(page, 'vf7b', [c.Charlie.id, c.Later.id]);
+    await page.reload(); await page.waitForSelector('#libList, #view');
+    /* two charts are slow to open, as a big or damaged PDF is: only the end of their opening waits, everything else is the real pdf.js */
+    await page.evaluate(async ids => {
+      const {get} = await import('./js/store.js');
+      const real = window.pdfjsLib, slow = new Map();
+      window.__gates = {};
+      for(const [name, id] of Object.entries(ids)){
+        let open; const wait = new Promise(r => { open = r; });
+        window.__gates[name] = {open, asked: 0};
+        slow.set((await get('files', id)).size, {name, wait});
+      }
+      window.pdfjsLib = Object.create(real, {getDocument: {value: src => {
+        const g = slow.get(src.data?.length);            // read first: pdf.js hands the bytes to its worker
+        const task = real.getDocument(src);
+        if(!g) return task;
+        window.__gates[g.name].asked++;
+        const promise = task.promise.then(async d => { await g.wait; return d; });
+        return new Proxy(task, {get(t, k){ if(k === 'promise') return promise; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; }});
+      }}});
+    }, {Slow: c.Slow.id, Later: c.Later.id});
+    const asked = name => waitFor(() => page.evaluate(n => window.__gates[n].asked > 0, name), `setup: "${name}" was never opened`);
+    const play = async set => { await toLibrary(page); await page.click('#tSets'); await page.click(`#view [data-play="${set}"]`); };
+    await play('vf7a');
+    await showing(page, c.Alpha.title, [1], 'setup: the first set');
+    await page.keyboard.press('ArrowRight');
+    await asked('Slow'); await sleep(400);
+    assert(await title(page) === c.Alpha.title, 'setup: the slow song did not stay slow');
+    /* leave while it is still opening, and open something else */
+    await page.click('#vBack');
+    await play('vf7b');
+    await showing(page, c.Charlie.title, [1], 'setup: the second set');
+    await page.keyboard.press('ArrowRight');
+    await showing(page, c.Charlie.title, [2], 'Next after leaving a song that was still opening did nothing');
+    await page.click('#vNext');
+    await showing(page, c.Charlie.title, [3], 'the Next button after leaving a song that was still opening did nothing');
+    await page.keyboard.press('ArrowLeft');
+    await showing(page, c.Charlie.title, [2], 'Previous after leaving a song that was still opening did nothing');
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Charlie.title, [3], 'Next');
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Charlie.title, [4], 'Next');
+    /* a turn into the next song is under way when the first slow one finishes */
+    await page.keyboard.press('ArrowRight');
+    await asked('Later'); await sleep(300);
+    await showing(page, c.Charlie.title, [4], 'setup: the turn into the next song should still be waiting');
+    await page.evaluate(() => window.__gates.Slow.open());
+    await sleep(800);
+    await showing(page, c.Charlie.title, [4], 'the song left behind changed the song open now');
+    await page.keyboard.press('ArrowLeft'); await sleep(600);
+    await showing(page, c.Charlie.title, [4], 'the song left behind ended the wait for the turn under way (Previous turned a page in the middle of it)');
+    await page.evaluate(() => window.__gates.Later.open());
+    await showing(page, c.Later.title, [1], 'the turn under way did not arrive');
+    await page.keyboard.press('ArrowRight');
+    await showing(page, c.Later.title, [2], 'Next after the slow turn arrived did nothing');
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
 ];
