@@ -353,7 +353,7 @@ export function renderPage(pn, W, H, crop, src = V){
   const doc = src.doc, id = src.id;          // taken now: V.doc moves on when a turn changes song, and a late page must never be drawn from the next song's PDF
   if(heavy.has(id + ':' + pn)) return Promise.reject(Object.assign(new Error('This page has too much to draw.'), {heavy:true}));
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  let task = null, late = false;               // late: over its time before pdf.js had a task to cancel
+  let task = null, late = false;               // late: ended (over its time, or passed by) before pdf.js had a task to cancel
   const stop = () => { if(task) try{ task.cancel(); }catch(e){} };
   const pr = (async () => {
     /* a page the background pass has already drawn and kept (js/prerender.js) comes back from its picture; any trouble with that and it is drawn as before */
@@ -363,10 +363,14 @@ export function renderPage(pn, W, H, crop, src = V){
       cv?.addEventListener('contextrestored', redraw);
       if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};
     }
+    /* pdf.js's worker answers only when it is free. A page ended while we waited is never asked to be drawn: once asked, the
+       worker reads and unpacks it however soon it is cancelled, and every page after it waits. */
+    await doc.getPage(pn);
+    if(late) throw new Error('This page was passed by.');
     const p = await paintPage(doc, pn, W, H, cr, t => { task = t; if(late) stop(); }).catch(e => { tooMuch(e, id, pn); throw e; });
     return {cv:p.cv, cw:p.cw, ch:p.ch, crop};
   })();
-  V.cache.put(key, pr, W * H * dpr * dpr);
+  V.cache.put(key, pr, W * H * dpr * dpr, () => { late = true; stop(); });
   /* a page nobody is looking at (the spread ahead, a readied song, one turned away from before it was done) has a time limit:
      this drawing ends; the document on screen (or being opened) and its other pages stay */
   timeLimit(pr, () => !looking(doc, id, pn), () => {
@@ -456,7 +460,15 @@ export async function draw(){
   const {W, H} = stageSize(V.per);
   const pns = [];
   for(let i = 0; i < V.per; i++){ const p = V.page + i; if(p <= V.n) pns.push(p); }
-  const keys = pns.map(p => pageKey(V, p, W, H, cropOf(V.song, p) || FULL_CROP));
+  const keyFor = p => pageKey(V, p, W, H, cropOf(V.song, p) || FULL_CROP);
+  const keys = pns.map(keyFor);
+  /* Quick turns: a page passed by and still being drawn is ended, so the one asked for does not wait behind all of them. Wanted are
+     the spread to show and the one either side. Not while Crop is open: it draws pages of its own. */
+  if($('#cropper').hidden){
+    const want = new Set();
+    for(let p = Math.max(1, V.page - V.per); p < V.page + 2 * V.per && p <= V.n; p++) want.add(keyFor(p));
+    V.cache.stopBut(tagOf(V.doc) + ':', want);
+  }
   const free = V.cache.hold(keys);                  // these pages must not be evicted before they are on the stage
   try{
     /* a page that fails to draw gets the placeholder in its place: the stage always moves to the page (and song) V holds,

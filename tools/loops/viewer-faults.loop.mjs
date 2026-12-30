@@ -5,7 +5,8 @@
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
- * 10 to 12 (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast, the Crop screen turned.
+ * 10 to 13 (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast, the Crop screen turned,
+ * quick turns through a long chart.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -726,6 +727,64 @@ export const loops = [
     await waitFor(async () => (await idbAll(page, 'songs'))[c.Turned.id].crop?.all, 'Crop whole song saved nothing', 8000);
     const all = (await idbAll(page, 'songs'))[c.Turned.id].crop.all;
     assert(all.x < 35 / 612 && all.y + all.h > 1 - 85 / 792, 'after a turn Auto\'s box was taken for the person\'s own: page 2\'s music is cut by ' + fmt(all));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 13: quick turns end the pages passed by (drawing or still waiting for pdf.js), keep the finished ones, and a turn back draws an ended page', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Quick', 14)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Quick.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Quick.title, [1], 'setup: the song');
+    const settled = () => waitFor(() => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [...V.cache.keys()].every(k => V.cache.settled.has(k)); }), 'the pages were not drawn');
+    await settled();
+    /* every drawing from here on is held (a slow scan), and each one asked for is written down */
+    await page.evaluate(async () => {
+      const {V} = await import('./js/viewer.js');
+      const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      window.__asked = []; window.__held = true; window.__go = [];
+      P.render = function(a){
+        const task = real.call(this, a), rec = {pn: this.pageNumber, ended: false};
+        window.__asked.push(rec);
+        if(!window.__held) return task;
+        let go, no; const gate = new Promise((ok, err) => { go = ok; no = err; });
+        window.__go.push(go);
+        return {promise: Promise.all([task.promise, gate]), cancel(){ rec.ended = true; task.cancel(); no(new Error('ended')); }};
+      };
+    });
+    const release = () => page.evaluate(() => { window.__held = false; for(const go of window.__go) go(); window.__go = []; });
+    const pending = () => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [...V.cache.keys()].filter(k => !V.cache.settled.has(k)).map(k => +k.split(':')[1]).sort((a, b) => a - b); });
+    const press = async (k, n) => { for(let i = 0; i < n; i++){ await page.keyboard.press(k); await sleep(120); } };
+    await press('ArrowRight', 6);                  // to page 7
+    const asked = await page.evaluate(() => window.__asked.map(r => [r.pn, r.ended]));
+    assert(JSON.stringify(await pending()) === '[6,7]', `after six quick turns these pages are still being drawn: ${JSON.stringify(await pending())}, only 7 and the page before it are wanted`);
+    assert(JSON.stringify(asked.filter(r => r[1]).map(r => r[0])) === '[3,4,5]', 'the pages passed by were not ended (page, ended): ' + JSON.stringify(asked));
+    await release();
+    await showing(page, c.Quick.title, [7], 'the page asked for did not arrive');
+    await settled();
+    /* back to a page that was ended: it is drawn now, and shows */
+    await press('ArrowLeft', 4);
+    await showing(page, c.Quick.title, [3], 'a turn back to a page that was ended');
+    const dark = await page.evaluate(() => { const cv = document.querySelector('#stage .sheet canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i] < 100 && d[i + 3] > 200) n++; return n; });
+    assert(dark > 500, 'the page turned back to is blank: ' + dark + ' dark pixels');
+    await settled();
+    assert(await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [2, 3, 4].every(p => [...V.cache.keys()].some(k => +k.split(':')[1] === p)); }), 'the pages either side of page 3 are not readied (an ended page counts as too slow)');
+    /* pdf.js is busy (it has not even handed over the pages yet): a page passed by meanwhile is never asked to be drawn */
+    await page.evaluate(async () => {
+      const {V} = await import('./js/viewer.js'), doc = V.doc, get = doc.getPage.bind(doc);
+      window.__asked = []; window.__wait = [];
+      doc.getPage = pn => window.__wait ? new Promise(r => window.__wait.push(r)).then(() => get(pn)) : get(pn);
+    });
+    await press('ArrowRight', 9);                  // to page 12
+    await page.evaluate(() => { const w = window.__wait; window.__wait = null; for(const r of w) r(); });
+    await showing(page, c.Quick.title, [12], 'the page asked for did not arrive after the wait');
+    await settled();
+    const drawnNow = await page.evaluate(() => window.__asked.map(r => r.pn).sort((a, b) => a - b));
+    assert(!drawnNow.includes(9) && !drawnNow.includes(10) && drawnNow.includes(12), 'pages passed by while pdf.js was busy were drawn all the same: ' + JSON.stringify(drawnNow));
     noErrors(s);
   } finally { await s.close(); }
 }},

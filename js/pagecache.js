@@ -26,19 +26,26 @@ export class PageCache extends Map {
     this.settled = new Set();      // keys whose render has ended
     this.held = new Set();         // the canvases the cache keeps
     this.pinned = new Set();       // keys that must not be evicted now
+    this.stops = new Map();        // key of a render still running -> ends its drawing (see stopBut)
   }
   /* The entry for key, made the newest, or undefined. */
   hit(key){ const p = this.get(key); if(p){ this.delete(key); this.set(key, p); } return p; }
-  /* Adds a render. estimate: pixels it will probably take, used until it has ended. */
-  put(key, promise, estimate){
+  /* Adds a render. estimate: pixels it will probably take, used until it has ended. stop: ends its drawing. */
+  put(key, promise, estimate, stop){
     this.set(key, promise); this.px.set(key, estimate);
+    if(stop) this.stops.set(key, stop);
     promise.then(r => {
       if(this.get(key) !== promise){ this.later(r.cv); return; }       // evicted or cleared while it ran
-      this.px.set(key, r.cv.width * r.cv.height); this.settled.add(key); this.held.add(r.cv); this.trim();
+      this.px.set(key, r.cv.width * r.cv.height); this.settled.add(key); this.held.add(r.cv); this.stops.delete(key); this.trim();
     }, () => { if(this.get(key) === promise) this.drop(key); });
     this.trim();
   }
-  drop(key){ this.delete(key); this.px.delete(key); this.settled.delete(key); }
+  drop(key){ this.delete(key); this.px.delete(key); this.settled.delete(key); this.stops.delete(key); }
+  /* Renders still running whose key starts with prefix and is not in keep (a Set): forgotten and ended. The next ask for that
+     page draws it afresh. Finished pages stay. */
+  stopBut(prefix, keep){
+    for(const [key, stop] of [...this.stops]) if(key.startsWith(prefix) && !keep.has(key)){ this.drop(key); stop(); }
+  }
   total(){ let n = 0; for(const v of this.px.values()) n += v; return n; }
   /* Keeps these keys out of eviction until the returned function is called (draw() holds the pages it will show). */
   hold(keys){ for(const k of keys) this.pinned.add(k); return () => { for(const k of keys) this.pinned.delete(k); this.trim(); }; }
