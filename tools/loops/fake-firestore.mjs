@@ -104,7 +104,7 @@ export function newDropServer({project} = {}){
   const server = {
     project: project || null,
     docs: new Map(),                 // 'drops/<id>' or 'drops/<id>/parts/<n>' -> {fields, createTime, updateTime}
-    requests: [], faults: [], lost: [], offline: false, full: false, latency: 0,
+    requests: [], faults: [], lost: [], doubled: [], offline: false, full: false, latency: 0,
     now: () => Date.now() + skew,
     advance(ms){ skew += ms; },
     clearLog(){ server.requests.length = 0; },
@@ -114,6 +114,8 @@ export function newDropServer({project} = {}){
     failNext(status, {times = 1, match = () => true, error} = {}){ server.faults.push({status, error, times, match}); },
     /* The request is carried out (the part IS written) but its answer never arrives. */
     loseAnswerNext({times = 1, match = () => true} = {}){ server.lost.push({times, match}); },
+    /* The request is carried out twice and the second answer arrives: a browser that sent a POST again by itself. */
+    carryTwiceNext({times = 1, match = () => true} = {}){ server.doubled.push({times, match}); },
     /* Inspection for loops. */
     bytes(id, n){ const d = server.docs.get(`drops/${id}/parts/${n}`); if(!d) throw new Error(`fake-firestore: no part ${n} of ${id}`); return Buffer.from(d.fields.data.bytesValue, 'base64'); },
     drops(){
@@ -359,7 +361,12 @@ export function newDropServer({project} = {}){
       return done(code, json);
     }
     let status = 200, json;
-    try{ json = route(method, path, body, owner); }
+    const twice = server.doubled.find(f => f.times > 0 && f.match(e));
+    if(twice){ twice.times--; server.doubled = server.doubled.filter(f => f.times > 0); }
+    try{
+      if(twice) route(method, path, body, owner);
+      json = route(method, path, body, owner);
+    }
     catch(err){ if(!(err instanceof Answer)) throw err; status = err.code; json = err.json; }
     const lost = server.lost.find(f => f.times > 0 && f.match(e));
     if(lost){ lost.times--; server.lost = server.lost.filter(f => f.times > 0); return done('answer lost'); }

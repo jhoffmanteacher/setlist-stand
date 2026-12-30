@@ -28,9 +28,10 @@ async function loopStopSharing(ctx){
       assert(await page.locator('.codebox [data-code]').count() === 1 && await page.locator('.modal').count() === 1, `${what}: "Your code" is not what is left`);
     };
 
-    /* a double tap within 400 ms only arms it */
+    /* a double tap within 400 ms only arms it: here 200 ms between the two, timed inside the tablet (a second tap after that does
+       end the code: "done" below) */
     drop.clearLog();
-    await stop.evaluate(el => { el.click(); el.click(); });
+    await stop.evaluate(async el => { el.click(); await new Promise(r => setTimeout(r, 200)); el.click(); });
     await sleep(600);
     assert(await stop.textContent() === 'Tap again', 'after a fast double tap the button reads ' + await stop.textContent());
     assert(!drop.requests.length, 'a fast double tap ended the code: ' + drop.requests.length + ' requests');

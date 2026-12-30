@@ -142,6 +142,14 @@ export function makeCases({project, now = Date.now()}){
   commit('url-safe base64 goes in', 200, [part(B, 80, '-_8')]);
   get('and comes back as ordinary base64', 200, `drops/${B}/parts/80`, {check: j => same(j.fields, {data: {bytesValue: '+/8='}})});
 
+  /* What a part and a header may hold. */
+  const X = newId();
+  commit('create header of 2 parts', 200, [header(X, 2)]);
+  commit('a part with an extra field', 403, [{update: doc(`drops/${X}/parts/0`, {data: {bytesValue: bytes(10)}, note: {stringValue: 'x'}}), currentDocument: {exists: false}}]);
+  commit('a part whose data is text', 403, [{update: doc(`drops/${X}/parts/0`, {data: {stringValue: 'not bytes'}}), currentDocument: {exists: false}}]);
+  commit('header with v 0', 403, [header(newId(), 3, {v: int(0)})]);
+  commit('header with v as text', 403, [header(newId(), 3, {v: {stringValue: '1'}})]);
+
   /* No holes: a part goes in only when the one before it is there, so no piece can be left that the delete order cannot reach. */
   const G = newId(), R = newId(), S = newId();
   commit('create header of 3 parts', 200, [header(G, 3)]);

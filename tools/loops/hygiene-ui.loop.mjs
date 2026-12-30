@@ -903,7 +903,7 @@ const SETMENU_ITEMS = (gigHint, colls = true) => [
   ['gig', 'Gig date', gigHint],
   ['ready', 'Ready check', 'Open every chart now to be sure each one is here'],
   ['print', 'Download PDF', 'Save the songs as one PDF'],
-  ['share', 'Share', 'Send this setlist and its songs as one file'],
+  ['share', 'Share', 'Send this setlist and its songs to another ChartShark user'],
   ['dup', 'Duplicate', 'Make a copy of this setlist'],
   ['rename', 'Rename', 'Change the name'],
   ...(colls ? [['colls', 'Collections', 'Choose which collections it is in']] : [])];

@@ -12,7 +12,7 @@ import {installFakeFirestore} from './fake-firestore.mjs';
 export const PLAIN = 1000000 - 28;
 export const SENTENCE = {
   offline: 'Cannot reach the online drop-off. Check the internet connection, then try again.',
-  full: 'The online drop-off has used up its free amount for now. Try again tomorrow. Until then, charts can be shared as a file.',
+  full: 'The online drop-off has used up its free amount for now. It usually works again the next day. Until then, charts can be shared as a file.',
   busy: 'The online drop-off is busy right now. Wait a minute, then try again.',
   none: 'There are no charts for that code. Check each letter and number. A code works for 24 hours, so if it is older, ask for a new one.',
   ended: 'That code no longer works. A code lasts 24 hours, so ask for a new one.',

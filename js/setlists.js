@@ -87,7 +87,7 @@ const setMenuItems = (st, n) => [
   {id: 'gig', label: 'Gig date', hint: gigOf(st) ? `${gigLong(gigOf(st))} (tap to change)` : 'Set or change the date of this gig'},
   {id: 'ready', label: 'Ready check', hint: 'Open every chart now to be sure each one is here', disabled: !n},
   {id: 'print', label: 'Download PDF', hint: 'Save the songs as one PDF', disabled: !n},
-  {id: 'share', label: 'Share', hint: 'Send this setlist and its songs as one file', disabled: !n},
+  {id: 'share', label: 'Share', hint: 'Send this setlist and its songs to another ChartShark user', disabled: !n},
   {id: 'dup', label: 'Duplicate', hint: 'Make a copy of this setlist'},
   {id: 'rename', label: 'Rename', hint: 'Change the name'},
   ...(state.colls.length ? [{id: 'colls', label: 'Collections', hint: 'Choose which collections it is in'}] : []),

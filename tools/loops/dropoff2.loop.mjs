@@ -191,7 +191,13 @@ async function loopSending(ctx){
     await page.click('.modal [data-getcode]');
     box = dialog(page, 'Not sent'); await box.waitFor({timeout: 30000});
     assert((await box.textContent()).includes(SENTENCE.other), 'the box: ' + await box.textContent());
-    assert(drop.requests.filter(isHeaderPut).length === 3 && !drop.requests.some(isDelete), 'three taken names: ' + drop.requests.length + ' requests');
+    assert(drop.requests.filter(isHeaderPut).length === 3, 'three taken names: ' + drop.requests.length + ' requests');
+    /* each taken name is asked to give up its header alone (the database refuses when it holds a part), and nothing more */
+    await until(() => drop.requests.filter(isDelete).length >= 3, 'the taken names were not tidied: ' + drop.requests.filter(isDelete).length);
+    const written = e => JSON.parse(e.body).writes;
+    const tried = drop.requests.filter(isHeaderPut).map(e => written(e)[0].update.name);
+    const deleted = drop.requests.filter(isDelete).map(e => written(e).map(w => w.delete).join());
+    assert(deleted.sort().join() === tried.sort().join(), 'deletes after three taken names: ' + deleted.join(' | '));
     await box.locator('[data-x]').click();
 
     /* one taken name, then a send watched: a second tap does nothing, parts go up one at a time and in order */

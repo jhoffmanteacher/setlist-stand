@@ -1554,10 +1554,30 @@ const FAULTS = [
     loop: 'drop 12', why: 'a moment without Wi-Fi ends a long send or get'},
   {id: 'drop-contention-read-as-exists', file: 'js/drop.js', find: 'status === 409 ? await conflict(res)', replace: "status === 409 ? 'exists'",
     loop: 'drop 13', why: '"too much contention" on a later try is taken for our own piece having landed: a code over a missing piece'},
-  {id: 'drop-lost-header-stays', file: 'js/dropsend.js', find: 'if(e.again) removeHeader(id).catch(() => {});', replace: '',
+  {id: 'drop-lost-header-stays', file: 'js/dropsend.js', find: 'removeHeader(id).catch(() => {});', replace: '',
     loop: 'drop 14', why: 'a header whose answer was lost stays at the drop-off with nothing under it'},
   {id: 'drop-sweep-piece-by-piece', file: 'js/drop.js', find: 'try{ await removeHeader(id, {signal:run.ac.signal}); }', replace: 'try{ await erase(id, parts, run.ac.signal); }',
     loop: 'drop 15', why: "a stranger's empty header that claims 100 pieces costs eleven requests of everybody's sends"},
+  {id: 'drop-part-sent-twice-fails', file: 'js/drop.js', find: "if(err.kind !== 'exists') fail(err);", replace: "if(err.kind !== 'exists' || !err.again) fail(err);",
+    loop: 'drop 16', why: 'a piece the browser sent again by itself answers "already there" on the first try, and the send fails'},
+  {id: 'drop-header-twice-stays', file: 'js/dropsend.js', find: 'removeHeader(id).catch(() => {});', replace: 'if(e.again) removeHeader(id).catch(() => {});',
+    loop: 'drop 16', why: 'a header the browser sent again by itself stays at the drop-off with nothing under it'},
+  {id: 'drop-header-failure-not-undone', file: 'js/dropsend.js', find: "e.kind === 'busy') undo();", replace: "e.kind === 'busy') void 0;",
+    loop: 'drop 17', why: 'Stop, no answer or a used-up free amount while the header is made leaves a header behind'},
+  {id: 'drop-header-later-try-not-undone', file: 'js/dropsend.js', find: 'else if(e.again || !e.kind', replace: 'else if(!e.kind',
+    loop: 'drop 17', why: 'the header landed on the first try and a later try was refused for another reason: it stays'},
+  {id: 'drop-stop-again-too-short', file: 'js/dropui.js', find: 'const AGAIN = 400,', replace: 'const AGAIN = 20,',
+    loop: 'drop 10', why: 'an ordinary double tap, 200 ms apart, ends the code'},
+  {id: 'drop-hundred-deletes-a-commit', file: 'js/drop.js', find: `top -= 10){
+    const writes = [];
+    for(let n = top; n >= 0 && n > top - 10; n--) writes.push({delete:docName(id, n)});
+    if(top < 10)`, replace: `top -= 100){
+    const writes = [];
+    for(let n = top; n >= 0 && n > top - 100; n--) writes.push({delete:docName(id, n)});
+    if(top < 100)`,
+    loop: 'drop 18', why: 'the database looks up at most 20 documents a request: a delivery of 25 pieces can never be ended or swept'},
+  {id: 'drop-list-keeps-five', file: 'js/dropui.js', find: 'JSON.stringify(list.slice(0, KEPT))', replace: 'JSON.stringify(list.slice(0, 5))',
+    loop: 'drop 19', why: 'only five codes are kept: the older ones cannot be read again or stopped'},
 ];
 
 const args = process.argv.slice(2);

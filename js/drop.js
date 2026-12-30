@@ -15,7 +15,7 @@ export const tuning = {retries:3, partRetries:5, pauseMs:1000, timeoutMs:20000, 
 const OTHER = 'The online drop-off did not work as expected. Try again later. Until then, charts can be shared as a file.';
 const MESSAGES = {
   offline: 'Cannot reach the online drop-off. Check the internet connection, then try again.',
-  full:    'The online drop-off has used up its free amount for now. Try again tomorrow. Until then, charts can be shared as a file.',
+  full:    'The online drop-off has used up its free amount for now. It usually works again the next day. Until then, charts can be shared as a file.',
   busy:    'The online drop-off is busy right now. Wait a minute, then try again.',
   none:    'There are no charts for that code. Check each letter and number. A code works for 24 hours, so if it is older, ask for a new one.',
   ended:   'That code no longer works. A code lasts 24 hours, so ask for a new one.',
@@ -125,8 +125,9 @@ export async function putPart(id, n, bytes, {signal} = {}){
   try{
     await commit([{update:{name:docName(id, n), fields:{data:{bytesValue:toBase64(bytes)}}}, currentDocument:{exists:false}}], signal, true);
   }catch(err){
+    /* `exists` is our own piece, on any try: a browser sends a POST again by itself when the connection dies before the answer.
+       Pieces only go up after our own createDrop() made their header under a random name. */
     if(err.kind !== 'exists') fail(err);
-    if(!err.again) fail(new DropError('odd', {status:409}));      // on a later try it is our own earlier one that landed
   }
 }
 export async function readDrop(id, {signal} = {}){

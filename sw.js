@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-30-1';
+const VERSION = '2026-12-30-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -179,10 +179,10 @@ const HASHES = {
   'js/drivebackup.js': '4a4119d12db2c7bfcd8c1a93b1425ee4fe802164752012390f8f34a4a59559e4',
   'js/driveconfig.js': '40d2d34a011e08376794c6b50996c4ce05df8d379f1432620296e6277347bea0',
   'js/driveops.js': 'c28b19026c8a8d0984beb965998b9e96fb4d0935f05270e47b996c465186e81a',
-  'js/drop.js': 'ee34cfcc422a639642cc82aa1a7120fe683a2381a5d03d68045a7e0ff9f30c8d',
+  'js/drop.js': 'c25bf20e22310ed1d99eb0c1171f072e24c21599e54495d3c9f67fd6d0ba19f8',
   'js/dropcode.js': '88782c3179fe9949097999d923e3400e1363618f7983016ff1dccce865696773',
   'js/dropconfig.js': '692ed7a1dcede1c92a873651e363076250c83526f121d9a6581916466c8019f6',
-  'js/dropsend.js': '3ccbe67d98939b1830608dbea5a6a29d6c15f0c0cefca9335e5c5c06a8ef5983',
+  'js/dropsend.js': '69e6f7b2e5fd25cc76569b8a7d72ac54709e6d3ee3ad3151c65362d3d9145878',
   'js/dropui.js': '4608f790bd41e25f658c5642dd21273f4cb3091d0ceb14348e6cdb6b844bf664',
   'js/errors.js': '55ee81614f4a40dbb33e74c8e2c900918b764489e4c27ba375c2c48413b6fd7a',
   'js/gigdate.js': '643caf285e01f169211f68007f0cf97bd6b8a8df6746fe27afa0708dcbb5a4fd',
@@ -212,7 +212,7 @@ const HASHES = {
   'js/restoreplan.js': '326672ed948d5165cab38b30f576902549e51d046732e74bf58f00f81f070715',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
   'js/setlistpdf.js': '24f339a5a4bbdfb6166b22998a4cdc30d120bda7cadc607efd6c661f02144b34',
-  'js/setlists.js': '3c0e9673b0922b0ac50292fb15dbc43aee6ba01053cbc2fb14350b2a39b1e3aa',
+  'js/setlists.js': 'a5cdcfe941b191a07fd3671a85e027359f37eea529a9e21a296930a25e29c10f',
   'js/setlisttext.js': 'd995782e16611e124f37c39648de459e7a6982c4fc3fd5f7b288e9b12fb79c84',
   'js/share.js': 'ec417501338a3b7a7095d522ea42942e0ded28ee17103870e5bf05788bd707ea',
   'js/shareimport.js': '3c5802221ba51db809d4db072ef7c258c4b0be71e26270b00066da2c477d6711',

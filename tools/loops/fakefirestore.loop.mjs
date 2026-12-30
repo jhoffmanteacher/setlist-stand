@@ -46,6 +46,9 @@ async function switches(){
   await is(read(), 200, 'fresh');
   server.advance(24 * 3600e3 + 1000); await is(read(), 403, 'a day later');
   assert(server.requests.length === 9 && server.requests.every(e => e.method && e.path && e.status !== null), 'the log: ' + server.requests.length);
+  server.advance(-24 * 3600e3 - 1000); server.docs.clear();
+  server.carryTwiceNext(); await is(make(), 409, 'carried out twice, the second answer');
+  assert(server.docs.size === 1, 'carried out twice left ' + server.docs.size + ' documents');
   await is(server.handle({method: 'PATCH', path: '/documents/drops/' + id, body: {}}), 501, 'what is not modelled');
 }
 

@@ -41,11 +41,12 @@ export async function sendDrop(blob, {signal, say = () => {}} = {}){
     try{ await createDrop(id, parts, {signal}); }
     catch(e){
       if(e.kind === 'exists'){
-        /* On a later try it is almost surely our own header whose answer was lost: it has no part yet, so it can go alone. */
-        if(e.again) removeHeader(id).catch(() => {});
+        /* The name is taken, almost surely by our own header, sent twice by us or by the browser. The database refuses this
+           delete while the header has a part, so a delivery that holds anything cannot be hurt. */
+        removeHeader(id).catch(() => {});
         if(tries < 3) continue;
       }
-      else if(!e.kind || e.kind === 'offline' || e.kind === 'busy') undo();   // Stop, or no answer: the header may have landed
+      else if(e.again || !e.kind || e.kind === 'offline' || e.kind === 'busy') undo();   // Stop, no answer: the header may have landed
       throw e;
     }
     until = Date.now() + 24 * 3600e3;
