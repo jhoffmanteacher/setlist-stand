@@ -742,7 +742,93 @@ async function letterLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- wide tab under chords, and section names at the foot of a page (2026-12-31) ---------- */
+/* Every line of a chart PDF, page by page, with the columns it was DRAWN in (Courier: 0.6 of the size a letter, left margin 40).
+   The heading and the "N / M" foot are left out. */
+const drawnPages = (page, bytes) => page.evaluate(async bytes => {
+  const doc = await pdfjsLib.getDocument({data: new Uint8Array(bytes)}).promise, out = [];
+  for(let p = 1; p <= doc.numPages; p++){
+    const tc = await (await doc.getPage(p)).getTextContent(), rows = new Map();
+    for(const it of tc.items){
+      if(!it.str.trim() || (tc.styles[it.fontName] || {}).fontFamily !== 'monospace') continue;
+      const y = Math.round(it.transform[5]), col = Math.round((it.transform[4] - 40) / (it.transform[0] * 0.6));
+      rows.set(y, [...(rows.get(y) || []), {col, s: it.str}]);
+    }
+    out.push([...rows.keys()].sort((a, b) => b - a).map(y => rows.get(y).sort((a, b) => a.col - b.col).reduce((l, i) => l.padEnd(i.col) + i.s, '').trimEnd()));
+  }
+  doc.destroy();
+  return out;
+}, bytes);
+const storedBytes = (page, id) => page.evaluate(async id => {
+  const S = await import(new URL('js/store.js', location.href).href);
+  return [...new Uint8Array(await (await S.get('files', id)).arrayBuffer())];
+}, id);
+
+const STRINGS = ['e', 'B', 'G', 'D', 'A', 'E'];
+/* six bars of 20 columns: "e|-----------------0-|...": bar lines at columns 1, 21, 41, 61, 81, 101 and 121 */
+const TAB_BARS = STRINGS.map((n, i) => n + '|' + Array.from({length: 6}, (_, b) => `---${(i + b) % 4}---2`.padEnd(19, '-') + '|').join(''));
+const at = list => list.reduce((l, [col, s]) => l.padEnd(col) + s, '');
+const BAR_CHORDS = at([[2, 'G'], [22, 'Cadd9'], [42, 'D/F#'], [62, 'Em7'], [82, 'Am7'], [102, 'Dsus4']]);
+const TAB_PLAIN = STRINGS.map(n => n + '|' + '-'.repeat(118));
+const PLAIN_CHORDS = at([[2, 'G'], [40, 'Em'], [85, 'Cmaj7']]);      // Cmaj7 lies across column 88, where the page ends
+const WIDE_TEXT = [BAR_CHORDS, ...TAB_BARS, 'the words under the tab stay', '', PLAIN_CHORDS, ...TAB_PLAIN].join('\n');
+const WIDE_WANT = [
+  BAR_CHORDS.slice(0, 82).trimEnd(), ...TAB_BARS.map(t => t.slice(0, 82)),        // cut after the bar line at column 81
+  BAR_CHORDS.slice(82), ...TAB_BARS.map(t => t.slice(82)),
+  'the words under the tab stay',
+  PLAIN_CHORDS.slice(0, 85).trimEnd(), ...TAB_PLAIN.map(t => t.slice(0, 85)),     // no bar line: before the chord name, not through it
+  'Cmaj7', ...TAB_PLAIN.map(t => t.slice(85)),
+];
+
+async function layoutLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: WIDE_TEXT, song: 'Wide Tab', artist: ''});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page)).find(x => x.song === 'Wide Tab');
+    const got = (await drawnPages(page, await storedBytes(page, made.id))).flat();
+    assert(JSON.stringify(got) === JSON.stringify(WIDE_WANT), 'chords over a wide tab did not wrap with it, column for column:\n  ' + got.join('\n  '));
+
+    /* a section name never stays alone at the foot of a page, at any height on it */
+    const filler = 'Filler line\n', tall = Array.from({length: 60}, (_, i) => `e|---${i % 10}-------|`).join('\n');
+    const CASES = [
+      ['a blank line after the name', '[Chorus]\n\nG   C\nla la la\n' + 'more words\n'.repeat(5), 20, 44],
+      ['two names', '[Verse]\n\n[Chorus]\n\nG   C\nla la la\n' + 'more words\n'.repeat(5), 20, 44],
+      ['a tab taller than a page', '[Solo]\n\n' + tall, 0, 40],
+    ];
+    const bad = [];
+    for(const [what, tail, from, to] of CASES){
+      const made = await page.evaluate(async ([tail, filler, from, to]) => {
+        const {readChart} = await import(new URL('js/chordtext.js', location.href).href), {makeChartPdf} = await import(new URL('js/chordpdf.js', location.href).href);
+        const out = [];
+        for(let n = from; n <= to; n++){
+          const rows = readChart(filler.repeat(n) + '\n' + tail).rows;
+          out.push({n, lines: rows.filter(r => r.kind !== 'blank').length, bytes: [...(await makeChartPdf({song: 'X', rows, size: 16})).bytes]});
+        }
+        return out;
+      }, [tail, filler, from, to]);
+      for(const m of made){
+        const pages = await drawnPages(page, m.bytes), all = pages.flat();
+        if(all.length !== m.lines) bad.push(`${what}, ${m.n} lines above: ${all.length} lines drawn of ${m.lines}`);
+        pages.forEach((p, i) => {
+          if(!p.length) bad.push(`${what}, ${m.n} lines above: page ${i + 1} is empty`);
+          else if(/^\[.*\]$/.test(p.at(-1))) bad.push(`${what}, ${m.n} lines above: page ${i + 1} ends with ${p.at(-1)}`);
+          const solo = p.indexOf('[Solo]');
+          if(solo >= 0 && p.length - solo - 1 < 2) bad.push(`${what}, ${m.n} lines above: only ${p.length - solo - 1} lines of the tab under its name`);
+        });
+      }
+    }
+    assert(!bad.length, bad.slice(0, 12).join('\n  '));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'pastechords 12: chords over a wide tab wrap with it at the same columns, at a bar line, never through a chord; a section name is never left alone at the foot of a page', run: layoutLoop},
   {name: 'pastechords 5: ♯ ♭ ♮ are read and printed as # b n, never "?"; quick typing draws the pages once, and Add inside that pause saves the current text', run: signsAndPauseLoop},
   {name: 'pastechords 6: chords that end in a bracket and every common spelling are read, moved, listed, simplified and given the right key and capo shapes', run: spellingLoop},
   {name: 'pastechords 7: labels in front and chords written together are read and moved, words stay words, and a line left behind is noticed', run: joinedLoop},

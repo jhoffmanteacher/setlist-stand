@@ -7,7 +7,10 @@
      ("Key: G", "Key: G · Capo 2", or "Capo 2" alone when there is no key; the title leaves room for it).
    - A chord line and the words under it are one block: it never splits across pages, and a line too long for the page
      wraps both at the same column (at a space in the words where no chord sits across it).
-   - A section name stays on the page with what follows it; "N / M" at the foot when there is more than one page.
+   - A chord line straight above guitar tab is one block with it: all wrapped at the same column (at a bar line of the tab
+     when there is one in the right half), never through a chord name.
+   - A section name stays on the page with what follows it (blank lines and further names between them too; two lines of it
+     are enough when it is taller than a page); "N / M" at the foot when there is more than one page.
    - No dates or ids are written (updateMetadata off), so the same text and settings give the same bytes: Add PDFs' duplicate
      check then says "already in your library" for a chart pasted twice.
    - ♯ ♭ ♮ are drawn as # b n (as js/print.js does). Any other character the built-in fonts cannot draw becomes "?" (they know
@@ -41,6 +44,15 @@ function cutAt(chords, words, w){
 }
 const lead = s => s.length - s.trimStart().length;
 
+/* Where to cut a chord line and the tab under it: after a bar line all the strings have, else at `w`; never inside a chord. */
+function tabCut(chords, run, w){
+  const free = b => b >= chords.length || chords[b] === ' ' || chords[b - 1] === ' ';
+  for(let b = w; b > w / 2; b--)
+    if(free(b) && run.some(t => t[b - 1] === '|') && run.every(t => b > t.length || t[b - 1] === '|')) return b;
+  for(let b = w; b > 0; b--) if(free(b)) return b;
+  return w;                                                    // one "chord" wider than the page
+}
+
 /* Rows into blocks of output lines: [{lines:[{kind, text}], keep}]; keep = stay with the next block (a section name). */
 function blocks(rows, w){
   const out = [];
@@ -61,11 +73,20 @@ function blocks(rows, w){
       continue;
     }
     if(r.kind === 'blank'){ out.push({lines:[r]}); continue; }
-    if(r.kind === 'tab'){
-      /* the strings of a tab are one block, wrapped all at the same column, so they never interleave */
-      let run = [r.text]; while(rows[i + 1] && rows[i + 1].kind === 'tab') run.push(rows[++i].text);
-      const lines = [];
-      while(run.some(t => t.length)){ lines.push(...run.map(t => ({kind:'tab', text:t.slice(0, w)}))); run = run.map(t => t.slice(w)); if(run.some(t => t.length)) lines.push({kind:'blank', text:''}); }
+    const above = r.kind === 'chords' && next && next.kind === 'tab';
+    if(r.kind === 'tab' || above){
+      /* the strings of a tab are one block, wrapped all at the same column, so they never interleave; a chord line straight
+         above them is wrapped with them, so each chord stays over its bar */
+      let chords = above ? r.text : '', run = above ? [] : [r.text];
+      while(rows[i + 1] && rows[i + 1].kind === 'tab') run.push(rows[++i].text);
+      const lines = [], more = () => chords.trim() || run.some(t => t.length);
+      while(more()){
+        const b = above && (chords.length > w || run.some(t => t.length > w)) ? tabCut(chords, run, w) : w;
+        if(chords.slice(0, b).trim()) lines.push({kind:'chords', text:chords.slice(0, b).trimEnd()});
+        if(run.some(t => t.length)) lines.push(...run.map(t => ({kind:'tab', text:t.slice(0, b)})));
+        chords = chords.slice(b); run = run.map(t => t.slice(b));
+        if(more()) lines.push({kind:'blank', text:''});
+      }
       out.push({lines}); continue;
     }
     const lines = []; let t = r.text;
@@ -113,12 +134,21 @@ export async function makeChartPdf({song = '', artist = '', version = '', key = 
   y -= 14;
 
   const bottom = MARGIN + 14, bl = blocks(rows, w);
-  const height = b => b.lines.length * lh;
+  const height = b => b.lines.length * lh, full = PAGE[1] - MARGIN - bottom;
+  const blank = b => b.lines[0] && b.lines[0].kind === 'blank';
+  let split = -1;                                                // a block too tall for any page: it starts under its name
   for(let i = 0; i < bl.length; i++){
     const b = bl[i];
     let need = height(b);
-    if(b.keep && bl[i + 1]) need += height(bl[i + 1]);
-    if(y - need < bottom && y < PAGE[1] - MARGIN - 1){
+    if(b.keep){                                                  // with the blank lines and names under it, and what they lead to
+      let j = i + 1, above = need;
+      while(j < bl.length && above <= full && (bl[j].keep || blank(bl[j]))) above += height(bl[j++]);
+      if(bl[j] && above <= full){
+        need = above + height(bl[j]);
+        if(need > full){ need = above + Math.min(2, bl[j].lines.length) * lh; split = j; }
+      }
+    }
+    if(i !== split && y - need < bottom && y < PAGE[1] - MARGIN - 1){
       if(b.lines[0].kind === 'blank') continue;                  // a blank line never starts a page
       newPage();
     }
