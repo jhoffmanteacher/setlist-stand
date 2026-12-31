@@ -414,7 +414,8 @@ export const loops = [
     await box.waitFor({timeout: 10000});
     const text = (await box.innerText()).replace(/\s+/g, ' ');
     assert(/Backup saved, but 1 song could not be put in it: "Song c" \(its chart could not be read\)/.test(text), 'the box does not name the chart: ' + text);
-    assert(text.includes('This backup does not clear the reminder to back up') && /Add PDFs.*delete the damaged one, then back up again/.test(text), 'the box does not say what to do: ' + text);
+    assert(text.includes('This backup does not clear the reminder to back up') && /Reload ChartShark and back up again first.*Add PDFs.*put the new copy in its setlists.*delete the damaged one.*pen marks go with it/.test(text),
+      'the box does not say to reload first, or what deleting costs: ' + text);
     await box.locator('[data-x]').click();
     assert((await libraryJson(file)).songs.map(x => x.id).sort().join() === 'a,b,d', 'the other songs are not in the backup');
     assert(await lastBackup(page) === '1000', 'a backup that lacks a chart was counted: ' + await lastBackup(page));

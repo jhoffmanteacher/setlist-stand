@@ -18,6 +18,7 @@ import {makeBackup, backupName, LAST_BACKUP} from './backup.js';
 import {all, get} from './store.js';
 import {putFile, trashFile, ensureBackups, findBackups, listBackups} from './driveops.js';
 import {daysAgo, lastBackup} from './nudge.js';
+import {DriveError} from './drive.js';
 
 export const DRIVE_BACKUP = 'ss-drive-backup';        // localStorage: when THIS tablet last sent a backup copy to Drive (ms, when packing began)
 export const EVERY_DAYS = 7, KEEP = 4;
@@ -63,7 +64,7 @@ const whyNot = e => e && e.kind === 'offline' ? 'the connection was lost' : e &&
   : e && e.kind === 'denied' ? 'Google did not give this app permission' : e && e.kind === 'big' ? "the browser could not read Google's upload address" : 'something went wrong';
 
 /* -> {state:'notdue'} | {state:'saved', name, mb, skipped, left, unread, removed} (removed: -1 = the tidy-up failed) | {state:'stopped'} | {state:'full'}
-      | {state:'toobig', mb} | {state:'failed', why}. `ctx`: the sync's shared object (layout, say, signal); `stopped`: () => the person pressed Stop. */
+      | {state:'toobig', mb} | {state:'failed', why} | {state:'failed', plain} (an error with its own sentence that is not Drive's). `ctx`: the sync's shared object (layout, say, signal); `stopped`: () => the person pressed Stop. */
 export async function driveBackup(ctx, stopped){
   try{
     const signal = ctx.signal;
@@ -93,6 +94,7 @@ export async function driveBackup(ctx, stopped){
   }catch(e){
     if(stopped() || (e && e.name === 'AbortError')) return {state:'stopped'};
     if(e && e.kind === 'full') return {state:'full'};
+    if(e && e.plain && !(e instanceof DriveError)) return {state:'failed', plain:e.plain};      // makeBackup(): this tablet's storage, say
     return {state:'failed', why:whyNot(e)};
   }
 }

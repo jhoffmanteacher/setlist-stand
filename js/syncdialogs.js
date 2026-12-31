@@ -71,7 +71,8 @@ function backupLines(b){
     if(b.unread && b.unread.length){
       const one = b.unread.length === 1;
       P.push(`${one ? 'This chart' : 'These charts'} could not be read on this tablet, so ${one ? 'it is' : 'they are'} not in the copy: ${some(b.unread)}.`);
-      P.push('This copy does not clear the reminder to back up. To fix that: add the PDF again with Add PDFs (tap Add anyway if it asks), check the new copy, then delete the damaged one.');
+      /* Back up everything, not Sync: this tablet's note holds the next copy in Drive back for a week */
+      P.push('This copy does not clear the reminder to back up. Reload ChartShark and use Back up everything first. If it still cannot be read: add its PDF again with Add PDFs (tap Add anyway if it asks), put the new copy in its setlists, then delete the damaged one. Its pen marks go with it.');
     }
     if(b.removed > 0) P.push(`${b.removed} older ${b.removed === 1 ? 'copy was' : 'copies were'} moved to the bin in your Google Drive.`);
     if(b.removed < 0) P.push('Older backup copies could not be tidied up; they are left in the Backups folder.');
@@ -79,6 +80,7 @@ function backupLines(b){
   else if(b.state === 'stopped') P.push('The backup copy was stopped. The sync itself is done; a copy is made at a later sync.');
   else if(b.state === 'full') P.push('Your Google Drive is full, so no backup copy was saved. The sync itself is done.');
   else if(b.state === 'toobig') P.push(`Your library (${b.mb} MB) is too big for a backup copy in Google Drive. Use Back up everything instead.`);
+  else if(b.state === 'failed' && b.plain) P.push(`${b.plain} The sync itself is done.`);      // this tablet's trouble, in its own words: Google is not to blame
   else if(b.state === 'failed') P.push(`The backup copy could not be saved in Google Drive (${b.why}). The sync itself is done; it is tried again at the next sync.`);
   return P.length ? `<div class="syncrep syncbackup"><p>${P.map(esc).join('</p><p>')}</p></div>` : '';
 }

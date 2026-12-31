@@ -130,14 +130,15 @@ function named(r, what){
   return (what === 'song' ? '' : `the ${what} `) + `"${t.length > 60 ? t.slice(0, 60) + '…' : t}"`;
 }
 /* What could not go into a backup is said in a box that stays until OK. `unread`: the charts that could not be read. They come
-   first in the list, and a backup without them does not count, so the box says how to fix that. */
+   first in the list, and a backup without them does not count, so the box says how to fix that: a reload often mends a read, and deleting
+   a song takes its pen marks and setlist places with it, so that comes last. */
 function showLeft(others, unread){
   const left = [...unread.map(n => n + ' (its chart could not be read)'), ...others];
   const one = left.length === 1, songs = left.every(n => n.startsWith('"'));
   const count = one ? `1 ${songs ? 'song' : 'thing'}` : `${left.length} ${songs ? 'songs' : 'things'}`;
   const m = modal(`<h2>Not everything is in this backup</h2><p>Backup saved, but ${count} could not be put in it:</p>
     <ul class="duplist">${left.slice(0, 12).map(n => `<li>${esc(n)}</li>`).join('')}${left.length > 12 ? `<li>and ${left.length - 12} more</li>` : ''}</ul>
-    <p>Nothing on this tablet was changed. ${unread.length ? 'This backup does not clear the reminder to back up, because a chart could not be read. To fix that: add its PDF again with Add PDFs (tap Add anyway if it asks), check the new copy, delete the damaged one, then back up again.'
+    <p>Nothing on this tablet was changed. ${unread.length ? 'This backup does not clear the reminder to back up, because a chart could not be read. Reload ChartShark and back up again first. If it still cannot be read: add its PDF again with Add PDFs (tap Add anyway if it asks), put the new copy in its setlists, then delete the damaged one. Its pen marks go with it.'
       : 'For a song or its marks: add its PDF again with Add PDFs, check the new copy, then back up again.'}</p>
     <div class="btns"><button class="pri" data-x>OK</button></div>`);
   m.classList.add('backupleft');

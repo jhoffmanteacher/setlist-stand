@@ -382,6 +382,7 @@ async function loopUnreadable(ctx){
     assert(SAVED.test(r.text), 'no backup copy was saved: ' + r.text);
     assert(r.text.includes(`This chart could not be read on this tablet, so it is not in the copy: "${bad.title}".`) && !/only on this tablet/.test(r.text), 'the report does not name the chart that is not in the copy, or says more than is known: ' + r.text);
     assert(r.text.includes('This copy does not clear the reminder to back up.'), 'the report does not say the copy does not count: ' + r.text);
+    assert(/Reload ChartShark.*Add PDFs.*put the new copy in its setlists.*delete the damaged one.*pen marks go with it/.test(r.text), 'the report does not say to reload first, or what deleting costs: ' + r.text);
     assert(copies(g).length === 4 && isPart(g, copies(g)[0].id), `${copies(g).length} copies in the Backups folder, expected 4 with the newest marked as lacking a chart`);
     assert(Number(await ls(A, 'ss-drive-backup')) > 0 && await ls(A, 'ss-last-backup') == null, `the notes after a copy that lacks a chart: ss-drive-backup ${await ls(A, 'ss-drive-backup')}, ss-last-backup ${await ls(A, 'ss-last-backup')}`);
     const zip = await JSZip.loadAsync(copies(g)[0].bytes);
@@ -440,6 +441,22 @@ async function loopPartMany(ctx){
   } finally { await A.close(); }
 }
 
+/* ---------- o: storage that does not answer while the copy is packed is said as that, not as trouble with Google ---------- */
+async function loopStorage(ctx){
+  const A = await startA(ctx);
+  try{
+    await syncedQuietly(A);
+    const g = A.google;
+    for(const x of live(await libraryOf(A))) await breakChart(A, x.id);          // (nothing to send: Drive has them all)
+    const r = await syncTap(A);
+    finished(r, 'the Sync with no chart that reads');
+    assert(/storage is not answering, so no backup was made/.test(r.text) && /The sync itself is done/.test(r.text), 'the report does not say the storage is not answering: ' + r.text);
+    assert(!/saved in Google Drive|something went wrong|Saved a backup copy/.test(r.text), 'the report blames Google, or says a copy was saved: ' + r.text);
+    assert(!copies(g).length && await ls(A, 'ss-drive-backup') == null, 'a copy was made or noted');
+    noErrors(A);
+  } finally { await A.close(); }
+}
+
 export const loops = [
   {name: 'sync backup a: the first Sync makes ONE copy in a marked Backups folder, byte for byte the backup Back up everything makes; a tablet restored from it holds the library; it counts as a backup', run: loopFirst},
   {name: 'sync backup b: the backup reminder goes quiet after a copy and comes back with a change; a second Sync the same day makes no copy and still says "Everything is up to date"', run: loopQuiet},
@@ -455,4 +472,5 @@ export const loops = [
   {name: 'sync backup l: a chart this tablet cannot read does not stop the copy; the report names it, the copy is marked and does not count as a backup', run: loopUnreadable},
   {name: 'sync backup m: a copy that lacks a chart does not stop the other tablet from making a full one the same day', run: loopPartTwo},
   {name: 'sync backup n: after many copies that lack a chart only the last 4 and the newest full one are left', run: loopPartMany},
+  {name: 'sync backup o: a tablet whose storage does not answer while the copy is packed is told that, not that Google failed; the sync is finished', run: loopStorage},
 ];
