@@ -118,7 +118,13 @@ if(window.ssBoot && window.ssBoot.started) window.ssBoot.started();      // ever
   await dropLeftover(resuming);
   let persistent;
   try{ persistent = await openStore(); }
-  catch(e){      // nothing is read or written: either the library was made by a newer version (this copy was rolled back), or the upgrade could not be saved
+  catch(e){      // nothing is read or written: the storage will not open, the library was made by a newer version (this copy was rolled back), or the upgrade could not be saved
+    if(e && e.name === 'NoStorage'){
+      $('#warn').innerHTML = `<p class="warn" role="alert" data-nostorage>${esc(e.plain)} <button type="button">Reload</button></p>`;
+      $('#warn button').addEventListener('click', () => location.reload());
+      logProblem('library', e.message, {quiet: true});
+      return;
+    }
     const newer = e && e.name === 'VersionError';
     $('#warn').innerHTML = '<p class="warn" role="alert">' + (newer
       ? 'Your library was saved by a newer version of ChartShark than this copy. It was left alone. Do not add or restore anything here: see BREAK-GLASS.md, situation (a).'

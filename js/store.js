@@ -12,9 +12,12 @@ export const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const STORE_NAMES = ['songs', 'files', 'sets', 'ink', 'colls'];
 export const DB_VERSION = 2;
 export let MEM = null;
-let dbp, upgrading = false;
+let dbp, upgrading = false, opened = false;
+/* A connection that failed or closed is forgotten, so the next call opens a new one. */
+const forget = p => { if(dbp === p) dbp = null; };
 function db(){
-  if(!dbp) dbp = new Promise((res, rej) => {
+  if(dbp) return dbp;
+  const p = new Promise((res, rej) => {
     const r = indexedDB.open('setlist-stand', DB_VERSION);
     r.onupgradeneeded = () => { upgrading = true; for(const n of STORE_NAMES) if(!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
     /* A tab still running the older app (version 1) keeps the database open and cannot be told to let go: the upgrade waits
@@ -23,25 +26,47 @@ function db(){
     r.onsuccess = () => {
       const d = r.result;
       /* A newer app in another tab wants to upgrade the database: let go at once so it is never blocked by this tab. */
-      d.onversionchange = () => { d.close(); dbp = null; dispatchEvent(new Event('ss-db-changed')); };
+      d.onversionchange = () => { d.close(); forget(p); dispatchEvent(new Event('ss-db-changed')); };
+      d.onclose = () => forget(p);      // the browser closed it (WebKit, after a while in the background)
+      opened = true;
       dispatchEvent(new Event('ss-db-open'));
       res(d);
     };
     r.onerror = () => rej(r.error);
   });
-  return dbp;
+  p.catch(() => forget(p));      // one failed open must not be remembered for ever
+  dbp = p;
+  return p;
 }
 /* A failed request reports its error on the request (e.target.error); the transaction's own `error` is still null at that
    moment in Safari, which would hide a "tablet is full" error behind a generic one. */
 const txErr = (t, e) => (e && e.target && e.target.error) || t.error || new Error('The save failed');
-async function tx(store, mode, fn){
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(store, mode); const r = fn(t.objectStore(store));
-    t.oncomplete = () => res(r && r.result); t.onerror = e => rej(txErr(t, e));
-    t.onabort = () => rej(t.error || new Error('aborted'));     // a full disk at commit aborts without an error event
-  });
+const isGone = e => !!e && (e.name === 'InvalidStateError' || (e.name === 'UnknownError' && /connection|lost/i.test(String(e.message || ''))));
+/* EVERY transaction goes through here. body(t, resolve, reject) is called at once with the new transaction (no await before its first
+   request). When the connection is gone it is opened once more and the body run again, but only when nothing can have been written:
+   transaction() itself threw, or it only reads. A write that had started is never repeated (it could have been saved). */
+async function withTx(stores, mode, body){
+  for(let again = false;; again = true){
+    const p = db();
+    let d = null, started = false;
+    try{
+      d = await p;
+      return await new Promise((res, rej) => { const t = d.transaction(stores, mode); started = true; body(t, res, rej); });
+    }catch(e){
+      const gone = isGone(e);
+      if(gone){ forget(p); if(d) try{ d.close(); }catch(err){} }
+      if(!again && gone && (!started || mode === 'readonly')) continue;
+      /* explainError (js/errors.js) says for this: the storage stopped answering, reload */
+      if(e && opened && (gone || !d) && e.name !== 'VersionError' && e.name !== 'QuotaExceededError') e.storageGone = true;
+      throw e;
+    }
+  }
 }
+const tx = (store, mode, fn) => withTx(store, mode, (t, res, rej) => {
+  const r = fn(t.objectStore(store));
+  t.oncomplete = () => res(r && r.result); t.onerror = e => rej(txErr(t, e));
+  t.onabort = () => rej(t.error || new Error('aborted'));     // a full disk at commit aborts without an error event
+});
 /* The newest `updated` of any record in any store but `files` (songs, setlists, collections, ink pages, and deletion markers): what
    the backup reminder compares with the time of the last backup (js/nudge.js). It is kept in memory as writes happen: put(),
    putAll() and update() here are the only write paths, so each one tells seen() what it wrote, and load() / initChanged() read it
@@ -108,9 +133,7 @@ async function putAllRaw(ops){
     return;
   }
   if(!ops.length) return;
-  const d = await db();
-  await new Promise((res, rej) => {
-    const stores = [...new Set(ops.map(storeOf))], t = d.transaction(stores, 'readwrite');
+  await withTx([...new Set(ops.map(storeOf))], 'readwrite', (t, res, rej) => {
     let stale = null;
     t.oncomplete = () => res();
     t.onerror = e => rej(stale || txErr(t, e));
@@ -137,9 +160,8 @@ async function putAllRaw(ops){
    fn returns the new record, or undefined to leave it as it is. Resolves to what was written (or undefined). */
 export async function update(store, key, fn){
   if(MEM){ const v = fn(MEM[store].get(key)); if(v !== undefined){ seenRec(store, v); MEM[store].set(key, v); } return v; }
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(store, 'readwrite'), st = t.objectStore(store);
+  return withTx(store, 'readwrite', (t, res, rej) => {
+    const st = t.objectStore(store);
     let out;
     t.oncomplete = () => { if(out !== undefined) seenRec(store, out); res(out); };
     t.onerror = e => rej(txErr(t, e));
@@ -152,15 +174,33 @@ export async function update(store, key, fn){
   });
 }
 
-/* Returns true when on-device storage works, false when it fell back to memory. */
+const HAD = 'ss-had-library';
+/* A library was here before: the mark below, or any other setting of the app (a version from before the mark). The problem log alone
+   is not one (a browser that never stored anything writes it too). */
+function hadLibrary(){
+  try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('ss-') && k !== 'ss-problems') return true; } }catch(e){}
+  return false;
+}
+/* Returns true when on-device storage works, false when this browser gives none and never had a library (kept in memory then). A
+   library that cannot be opened throws 'NoStorage' (js/main.js offers Reload): it must never look empty. */
 export async function openStore(){
-  try{ await db(); return true; }
-  catch(e){
-    /* A database made by a NEWER version of the app (this code was rolled back): never fall back to memory, where whatever is
-       added or restored is lost on reload. main.js says so and stops; a reload after the next update opens it. */
-    if(e && (e.name === 'VersionError' || upgrading)) throw e;      // ...or an upgrade that was started and failed (a full tablet): the library is still on disk
-    MEM = Object.fromEntries(STORE_NAMES.map(n => [n, new Map()])); return false;
+  let err;
+  for(const wait of [200, 500, 1000, 0]){      // one try, then three more: WebKit can fail and work a moment later
+    try{ await db(); try{ localStorage.setItem(HAD, '1'); }catch(e){} return true; }
+    catch(e){
+      /* A database made by a NEWER version of the app (this code was rolled back): never fall back to memory, where whatever is
+         added or restored is lost on reload. main.js says so and stops; a reload after the next update opens it. */
+      if(e && (e.name === 'VersionError' || upgrading)) throw e;      // ...or an upgrade that was started and failed (a full tablet): the library is still on disk
+      err = e;
+      if(wait) await new Promise(r => setTimeout(r, wait));
+    }
   }
+  if(hadLibrary()){
+    const e = new Error('storage could not be opened: ' + ((err && err.message) || err));
+    e.name = 'NoStorage'; e.plain = 'ChartShark could not open its storage on this tablet. Your music is still stored on it. Reload to try again.';
+    throw e;
+  }
+  MEM = Object.fromEntries(STORE_NAMES.map(n => [n, new Map()])); return false;
 }
 
 /* ---------- records ----------
@@ -373,9 +413,8 @@ export async function getInkPages(songId, n, {keep = true} = {}){
   let recs;
   if(MEM) recs = keys.map(k => MEM.ink.get(k));
   else {
-    const d = await db();
-    recs = await new Promise((res, rej) => {
-      const t = d.transaction('ink', 'readonly'), st = t.objectStore('ink'), reqs = keys.map(k => st.get(k));
+    recs = await withTx('ink', 'readonly', (t, res, rej) => {
+      const st = t.objectStore('ink'), reqs = keys.map(k => st.get(k));
       t.oncomplete = () => res(reqs.map(r => r.result)); t.onerror = e => rej(txErr(t, e));
       t.onabort = () => rej(t.error || new Error('aborted'));
     });
@@ -391,9 +430,8 @@ export async function getInkPages(songId, n, {keep = true} = {}){
 /* Every ink page as [key, stored value], in ONE read (a sync compares them with Drive; nothing is upgraded or written here). */
 export async function inkEntries(){
   if(MEM) return [...MEM.ink.entries()];
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction('ink', 'readonly'), st = t.objectStore('ink'), ks = st.getAllKeys(), vs = st.getAll();     // the same key order
+  return withTx('ink', 'readonly', (t, res, rej) => {
+    const st = t.objectStore('ink'), ks = st.getAllKeys(), vs = st.getAll();     // the same key order
     t.oncomplete = () => res(ks.result.map((k, i) => [k, vs.result[i]])); t.onerror = e => rej(txErr(t, e));
     t.onabort = () => rej(t.error || new Error('aborted'));
   });
@@ -402,9 +440,8 @@ export async function inkEntries(){
 export async function delInkFor(songId){
   const [lo, hi] = inkRange(songId);
   if(MEM){ for(const k of [...MEM.ink.keys()]) if(k >= lo && k <= hi) MEM.ink.delete(k); return; }
-  const d = await db();
-  await new Promise((res, rej) => {
-    const t = d.transaction('ink', 'readwrite'), st = t.objectStore('ink');
+  await withTx('ink', 'readwrite', (t, res, rej) => {
+    const st = t.objectStore('ink');
     st.openKeyCursor(IDBKeyRange.bound(lo, hi)).onsuccess = e => { const c = e.target.result; if(c){ st.delete(c.key); c.continue(); } };
     t.oncomplete = res; t.onerror = e => rej(txErr(t, e));
     t.onabort = () => rej(t.error || new Error('aborted'));
