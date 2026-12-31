@@ -11,6 +11,7 @@
  *   e  random edits, syncs and cut-off syncs on two tablets against a model of what each side last agreed on
  *   f  Drive took an upload and its answer was lost: the next sync names what was replaced, and calls no later edit a change on both
  *   g  a second tab whose sync fails after the first one synced leaves the record of what was agreed alone
+ *   h  a second tab that goes on after the first one synced reads what was agreed again: no false "changed on both"
  */
 import {assert, sleep, backupNow, restoreZip, idbAll} from './harness.mjs';
 import {syncTap, tapSync, finishSync, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
@@ -401,6 +402,29 @@ async function loopTabs(ctx){
   });
 }
 
+async function loopTabsGoOn(ctx){
+  await withPair(ctx, async (A, B) => {
+    const {gig, spare} = roles(await libraryOf(A));
+    await B.page.evaluate(async id => { const st = await import('./js/store.js'), d = await import('./js/deleteops.js'); await st.putAll(await d.deleteOps('set', id)); await st.load(); }, spare.id);
+    await fin(B, 'B sends a deletion');
+    /* a second tab of tablet A waits at the deletion question; the first tab syncs an edit; one more is made; the second tab goes on */
+    const page = await A.context.newPage();
+    await page.goto(ctx.base); await page.waitForSelector('#libList [data-open]');
+    const T2 = {...A, page};
+    const box = await tapSync(T2);
+    assert(/^Deleted on your other tablet/.test(box.title), 'the second tab is not at the deletion question: ' + box.title);
+    await note(A, gig.id, 'x1'); await fin(A, 'tab 1');
+    await note(A, gig.id, 'x2');
+    await page.locator('.modal').last().getByRole('button', {name: 'Done', exact: true}).click();
+    const r = await finishSync(T2);
+    assert(r.state === 'finished', 'the second tab did not finish: ' + r.title + ': ' + r.text.slice(0, 300));
+    quiet(r, 'only this tablet edited, while the second tab waited at its question');
+    await page.close();
+    quiet(await fin(A, 'tab 1 again'), 'after both tabs');
+    assert((await notes(A, gig.id)).slice(-2).join() === 'x1,x2', 'an edit was lost: ' + await notes(A, gig.id));
+  });
+}
+
 export const loops = [
   {name: 'sync both a: an edit made offline and then replaced is named, whichever tablet syncs first, once; a change on one tablet is not', run: loopStory},
   {name: 'sync both b: a sync cut off or stopped after it replaced something names it; cut off before, it does not, and the next one does', run: loopCut},
@@ -409,4 +433,5 @@ export const loops = [
   {name: 'sync both e: random edits, syncs and cut-off syncs on two tablets name exactly what was changed on both and replaced', run: loopRandom},
   {name: 'sync both f: Drive took an upload and its answer was lost: the next sync names what was replaced, once; a later edit on one tablet is not a change on both', run: loopLost},
   {name: 'sync both g: a second tab that fails after the first one synced does not put the older record of what was agreed back', run: loopTabs},
+  {name: 'sync both h: a second tab that waited at the deletion question while the first one synced calls no one-sided edit a change on both', run: loopTabsGoOn},
 ];

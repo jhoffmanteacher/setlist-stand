@@ -100,8 +100,12 @@ export async function runSync(ui = {}){
   const {execSkips, limitedIds, keptIds, repaired, wrote} = ctx;
   /* Saved after every write too: an app closed mid-run must not call what it already brought a change of its own. */
   /* A storage too full to take the new map must not keep the old one: it would call later one-sided edits changes on both. */
+  /* Another tab may have synced since this run read the map (it can wait long at the deletion question). What it agreed since is taken
+     over before each save (each survey() saves before it decides), the newer time winning: neither written back old nor called a change
+     on both. Nothing stored (gone, another folder, could not be saved): ours stay. */
   ctx.saveAgreed = () => {
     if(!ctx.agreed) return;
+    for(const [key, u] of readAgreed(ctx.layout.home).at) if(!(ctx.agreed.get(key) >= u)) ctx.agreed.set(key, u);
     try{ localStorage.setItem(AGREED, JSON.stringify({home:ctx.layout.home, at:Object.fromEntries(ctx.agreed), out:Object.fromEntries(ctx.out)})); }
     catch(e){ try{ localStorage.removeItem(AGREED); }catch(e2){} }
   };
