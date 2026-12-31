@@ -6,7 +6,7 @@
    it is on Drive, PDF and record; a file that holds no chart goes to the Drive bin instead. A song that comes down brings its
    pages of marks in the same write (js/syncmarks.js reads and merges them). Everything a run shares (the report, the listings, the
    counters, what was written and sent) is in the run's `ctx` (see js/sync.js). */
-import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending, pageSpan} from './store.js';
+import {all, get, putAll, update, stamp, newSong, upgradeInk, inkRecord, reconcile, syncPending, pageSpan, MAX_U} from './store.js';
 import {unique} from './shareimport.js';
 import {KINDS} from './syncmerge.js';
 import {downloadBlob, putFile, patchFile, trashFile, fileProps, recordFileName, pdfFileName, recordProps, pdfProps, TooBig} from './driveops.js';
@@ -87,14 +87,15 @@ async function sendPdf(ctx, rec){
   return true;
 }
 /* A song's page count put right from its stored PDF, never fewer than the pages that have marks (as makeBackup() does). false: its PDF
-   is not there or does not open. Saved here only: the next sync sends it. */
+   is not there or does not open. Saved here only: the next sync sends it. It is stamped one step past what it was, not with now:
+   an edit or a deletion made on the other tablet meanwhile still wins, and two tablets that mend it make the same record. */
 async function mendPages(ctx, rec){
   const stored = await storedPdf(ctx, rec);
   if(!stored || !stored.blob) return false;
   let n;
   try{ n = Math.min(MAX_PAGES, await pdfPageCount(stored.bytes)); }catch(e){ return false; }
   for(let p = n + 1, end = await pageSpan(rec); p <= end; p++) if(upgradeInk(await get('ink', rec.id + ':' + p)).record.strokes.some(s => !s.deleted)) n = p;
-  try{ await putAll([{store:'songs', key:rec.id, value:{...rec, pages:n, updated:stamp(rec)}, ifUpdated:rec.updated}]); }
+  try{ await putAll([{store:'songs', key:rec.id, value:{...rec, pages:n, updated:Math.min(MAX_U, rec.updated + 1)}, ifUpdated:rec.updated}]); }
   catch(err){ if(!err || err.name !== 'StaleWrite') throw err; ctx.rep.changedMeanwhile++; }
   return true;
 }
@@ -219,7 +220,9 @@ async function keepOldChart(ctx, here, rec, ops, incoming = new Map()){
   return {made, moved};
 }
 async function download(ctx, a){
-  const {rep, lib, local, signal, skip, unskip, wrote, limitedIds} = ctx, LIMIT = ctx.limit;
+  const {rep, lib, local, signal, unskip, wrote, limitedIds} = ctx, LIMIT = ctx.limit;
+  /* a mixed song has newer details of this tablet's that go up only after this download: not got, they are still a change to sync */
+  const skip = (...x) => { ctx.skip(...x); if(a.mixed) syncPending(); };
   const here = local.byId[a.kind].get(a.id) || null, ifUpdated = here && here.updated != null ? here.updated : null;
   const r = a.rec ? {rec:a.rec} : await fetchRecord(ctx, a.kind, a.id);
   if(r.skip){ if(!a.ghost) skip(a.kind, here || {id:a.id}, r.skip); return; }       // a ghost row's marker is asked for again next time
@@ -241,7 +244,7 @@ async function download(ctx, a){
       if(!pf){ skip('song', rec, 'its PDF is not in Drive (yet)'); return; }
       if(pf.h !== h){ skip('song', rec, 'its PDF in Drive is not the one its details name'); return; }
       if(pf.size > LIMIT.pdf){ skip('song', rec, 'its PDF is too big'); return; }
-      if(ctx.spent + pf.size > LIMIT.run){ limitedIds.add('song:' + a.id); return; }
+      if(ctx.spent + pf.size > LIMIT.run){ limitedIds.add('song:' + a.id); if(a.mixed) syncPending(); return; }
       let blob;
       try{ blob = await downloadBlob(pf.fileId, {signal, maxBytes:LIMIT.pdf}); }
       catch(err){
@@ -313,12 +316,14 @@ export async function repairPdfs(ctx, sv){
     if(rec.deleted) continue;
     const re = sv.lib.records.song.get(id), li = sv.local.index.song.get(id), h = String(rec.hash || '').toLowerCase();
     if(!re || re.d || !li || re.c !== li.c || !HEX64.test(h)) continue;
+    /* both hold the same damaged record (an older version sent it): nothing is planned for it, so it is mended from here */
+    if(PROBLEM.song(rec)){ check(); await heldBack(ctx, 'song', rec); continue; }
     const pf = sv.lib.pdfs.get(id);
     if(pf && pf.h === h) continue;
     check();
     if(ctx.full){ syncPending(); return; }
     try{ if(await sendPdf(ctx, rec)) repaired.add(id); }
-    catch(err){ if(err instanceof DriveError && err.status === 404) continue; if(err instanceof DriveError && err.kind === 'full'){ ctx.full = err; syncPending(); return; } if(perFile(err)){ if(++ctx.refusals >= 5) throw err; skip('song', rec, refusedText(err)); syncPending(); continue; } throw err; }
+    catch(err){ if(err instanceof DriveError && err.status === 404){ syncPending(); continue; } if(err instanceof DriveError && err.kind === 'full'){ ctx.full = err; syncPending(); return; } if(perFile(err)){ if(++ctx.refusals >= 5) throw err; skip('song', rec, refusedText(err)); syncPending(); continue; } throw err; }
   }
 }
 /* A song whose deletion is already on Drive and which this tablet has deleted (or never had) must not leave its PDF behind (a

@@ -3,7 +3,8 @@
  * line offers Sync, worked out from the clock alone. Nothing may go to Google without a tap: the whole loop asserts zero requests.
  */
 import {assert, sleep, backupNow} from './harness.mjs';
-import {startA, saveSong, saveSet, addCopies, live} from './sync-kit.mjs';
+import {startA, startPair, roles, pdfFileId, saveSong, saveSet, addCopies, live} from './sync-kit.mjs';
+import {newVersionUi, makePdf} from './sync-ink-kit.mjs';
 import {libraryOf, openTablet, syncTap, readDrive} from './sync-two.mjs';
 
 const DAY = 864e5;
@@ -140,8 +141,50 @@ async function loopLeft(ctx){
   } finally { await A.close(); }
 }
 
+/* Two things that are left unsent without a refused upload: newer details here that wait for a chart Google will not give (a mixed
+   song), and a chart put back into Drive that Google answers 404. */
+async function loopWaiting(ctx){
+  const {A, B} = await startPair(ctx);
+  try{
+    const g = A.google, a = roles(await libraryOf(A)).a;
+    const sync = async (t, what) => { const r = await syncTap(t); assert(r.state === 'finished', `${what}: ${r.title}: ${r.text.slice(0, 400)}`); await sleep(500); return r; };
+    const due = async what => {
+      const on = async () => { const l = await line(A); return !!l && /your last sync/.test(l.text); };
+      assert(await on(), `${what}: no sync reminder right after the sync: ${JSON.stringify(await line(A))}`);
+      await A.page.reload(); await A.page.waitForSelector('#libList'); await sleep(700);
+      assert(await on(), `${what}: no sync reminder after a reload: ${JSON.stringify(await line(A))}`);
+    };
+    const p = await makePdf(2, 'waiting.pdf');
+    await newVersionUi(B, a.id, p.file);
+    await sync(B, 'Sync B');
+    await sleep(100);
+    await saveSong(A, a.id, {artist: 'Edited on A'});
+    await A.page.evaluate(async () => { (await import('./js/sync.js')).LIMIT.run = 1; });      // (the reload in due() puts it back)
+    const r0 = await sync(A, 'Sync A, past the most one sync gets');
+    assert(/not downloaded this time/.test(r0.text), 'the chart left for the next Sync is not said: ' + r0.text);
+    await due('a song whose newer details wait for a chart left to the next sync');
+    const chart = pdfFileId(g, a.id);
+    g.failNext(400, {reason: 'badRequest', times: 1000, match: e => e.by === 'A' && e.kind === 'download' && decodeURIComponent(e.path.split('/').pop()) === chart});
+    const r1 = await sync(A, 'Sync A, the chart refused');
+    assert(r1.text.includes('Google would not give or take it (400'), 'the refused chart is not said: ' + r1.text);
+    await due('a song whose newer details wait for its chart');
+    g.faults.length = 0;
+    await sync(A, 'Sync A, the chart given');
+    assert(readDrive(g).recs.song.get(a.id).artist === 'Edited on A' && !/your last sync/.test((await line(A) || {}).text || ''), 'the details did not go once the chart came');
+
+    g.files.delete(pdfFileId(g, a.id));
+    g.failNext(404, {reason: 'notFound', times: 1, match: e => e.by === 'A' && e.kind === 'upload' && (e.body || '').includes('"k":"pdf"')});
+    await sync(A, 'Sync A, the chart refused on its way back');
+    assert(!pdfFileId(g, a.id) && !g.faults.some(f => f.times > 0), 'the loop is not testing what it says: the chart did not meet the 404');
+    await due('a chart that could not be put back into Drive');
+    await sync(A, 'Sync A again');
+    assert(pdfFileId(g, a.id), 'the chart was not put back into Drive');
+  } finally { await A.close(); await B.close(); }
+}
+
 export const loops = [
   {name: 'sync reminder 1: "Last synced N days ago." after 7 days (words and buttons with the backup reminder, every tab, never in the viewer, a year ahead = never, redraws when picked up) and zero requests to Google', run: loopRemind},
   {name: 'sync reminder 2: no songs here, synced 9 days ago: the line still shows', run: loopNoSongs},
   {name: 'sync reminder 3: what a sync could not send (refused by Google, removed meanwhile, a chart missing here, Drive full) keeps the reminder on, after a reload too, until it has gone', run: loopLeft},
+  {name: 'sync reminder 4: newer details that wait for a chart Google will not give, and a chart that could not be put back, keep the reminder on', run: loopWaiting},
 ];
