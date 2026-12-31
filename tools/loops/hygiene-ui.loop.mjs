@@ -691,7 +691,7 @@ const APP_ITEMS = (hintSync, coll = '') => [
   ['restore', 'Restore from backup', 'Bring your library back from a backup file'],
   ['drive', 'Google Drive settings', 'Connect or disconnect'],
   ['colls', 'Collections', 'Make, rename or delete a collection'],
-  ['dlall', 'Download all setlists', coll ? `Every setlist in ${coll} as a PDF, in one file` : 'Every setlist as a PDF, in one file'],
+  ['dlall', 'Download all setlists', coll ? `Charts and song lists of ${coll}, in one zip file` : 'Setlist charts and song lists, in one zip file'],
   ['pedal', 'Foot pedal', 'Test or set up a Bluetooth page-turn pedal']];
 const MENU = '#menuBtn';
 const checkAppMenu = (page, want, at) => checkMenuBox(page, MENU, 'Menu', 'Menu', want, at, {cancel: 'Close', minItem: 52});
