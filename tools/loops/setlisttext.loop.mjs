@@ -151,9 +151,9 @@ const CASES = [
     text: 'Superstition\r\n---\r\nBreak\r\n[Set break 2]\r\n== Intermission ==\r\nBreak My Stride\r\n***\r\nCafé del Mar\r\n# a comment\r\n\r\n', counts: '2 songs found, 5 breaks, 1 not in your Library (a placeholder)'},
   {name: 'nothing found yet.txt', want: [['P', 'Nothing'], ['B', 'Break'], ['P', 'Also nothing']], text: '1. Nothing\n---\n2. Also nothing\n',
     counts: '0 songs found, 1 break, 2 not in your Library (placeholders)', nothingNote: true},
-  /* a number with only a space after it is part of a placeholder's name where the file does not count it; "1." and "2)" are numbering */
-  {name: 'a number in the name.txt', want: [['P', '7 Nation Army'], ['P', 'Fifty Ways'], ['P', 'Ninety Nine'], ['S', '1999 - Prince'], ['P', 'Quiet One'], ['P', 'Quiet Two']],
-    text: '7 Nation Army\n1. Fifty Ways\n2) Ninety Nine\n3 1999\nQuiet One\nQuiet Two\n', nothingNote: false},
+  /* a number with only a space after it is part of a placeholder's name; "1." and "2)" are numbering */
+  {name: 'a number in the name.txt', want: [['P', '7 Nation Army'], ['P', 'Fifty Ways'], ['P', 'Ninety Nine'], ['S', '1999 - Prince']],
+    text: '7 Nation Army\n1. Fifty Ways\n2) Ninety Nine\n3 1999\n', nothingNote: false},
   {name: 'CR and mixed line ends.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', 'War Pigs - Black Sabbath'], ['S', '1999 - Prince']],
     text: 'Superstition\rCafé del Mar\nWar Pigs - Black Sabbath\r\n1999'},
   {name: 'byte-order mark.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52']],
@@ -418,6 +418,20 @@ const MORE = [
     want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['S', 'Love - Testers'], ...P('Kites', 'Lanterns', 'Harbours', 'Meadows', 'Orchards')]},
   /* "7 Years" alone among lines with no number is that song, never "Years" */
   {name: 'alone.txt', text: 'Valerie\n7 Years\nKites\n', want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['P', 'Kites']]},
+  /* proof: two lines or more that name a song only without their number are numbering, however few and wherever they stand */
+  {name: 'proof among notes.txt', text: 'Green Mill\nLoad in at five\n120 Valerie\n98 Love\n134 Pam\n',
+    want: [...P('Green Mill', 'Load in at five'), ['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers']]},
+  {name: 'proof with two lines.txt', text: '120 Valerie\n98 Love\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers']]},
+  {name: 'proof across sets.txt', text: 'Set 1\n5 Valerie\nSet 2\n5 Love\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers']]},
+  /* one such line alone proves nothing: it stays the whole name */
+  {name: 'one proof.txt', text: 'Valerie\n120 Love\nKites\n', want: [['S', 'Valerie - Testers'], ...P('120 Love', 'Kites')]},
+  /* "1." and "2)" lines are numbering by themselves: they say nothing about a number with only a space after it */
+  {name: 'dots and a name.txt', text: '1. Valerie\n2. Love\n3. Pam\n7 Nation Army\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', '7 Nation Army']]},
+  {name: 'dots and a song.txt', text: '1. Valerie\n2. Love\n3. Pam\n7 Years\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['S', '7 Years - Testers']]},
+  /* most of the file is numbered, but nothing proves it and no number follows another: the names keep them */
+  {name: 'numbers in every name.txt', text: '7 Rivers\n21 Guns\n99 Balloons\n', want: P('7 Rivers', '21 Guns', '99 Balloons')},
+  /* the number of a break line counts as a neighbour */
+  {name: 'a numbered break.txt', text: '1 Valerie\n2 Break\n3 Love\n', want: [['S', 'Valerie - Testers'], ['B', 'Break'], ['S', 'Love - Testers']]},
 ];
 async function moreLoop(ctx){
   const s = await ctx.session();

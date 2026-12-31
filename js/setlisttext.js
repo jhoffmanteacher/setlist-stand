@@ -82,17 +82,17 @@ const titleOf = s => s.title || [s.song, s.version ? `(${s.version})` : '', s.ar
 /* The songs a line could mean: the whole line against the full title ("Song (version) - Artist"), else against the song
    name alone, else against "Song (version)" without the artist ("Song (Part 2)"), else, when the line has " - ", the part
    before as the song name and the part after as the artist. */
-export function matchLine(line, songs){
+export function matchLine(line, songs, songKey = key){
   if(line.length > 2 * LIMITS.maxLine) return [];             // longer than any song name (planText never asks)
   const q = key(line); if(!q) return [];
-  let hit = songs.filter(s => key(titleOf(s)) === q);
-  if(!hit.length) hit = songs.filter(s => key(s.song || s.title) === q);
-  if(!hit.length) hit = songs.filter(s => s.version && key(`${s.song || s.title} (${s.version})`) === q);
+  let hit = songs.filter(s => songKey(titleOf(s)) === q);
+  if(!hit.length) hit = songs.filter(s => songKey(s.song || s.title) === q);
+  if(!hit.length) hit = songs.filter(s => s.version && songKey(`${s.song || s.title} (${s.version})`) === q);
   if(!hit.length && q.includes(' - ')){
     const parts = norm(line).split(' - '), found = new Set();      // each side loses its own leading The/A/An ("Song - The Artist")
     for(let i = 1; i < parts.length; i++){
       const name = key(parts.slice(0, i).join(' - ')), artist = key(parts.slice(i).join(' - '));
-      for(const s of songs) if(key(s.song) === name && key(s.artist) === artist) found.add(s);
+      for(const s of songs) if(songKey(s.song) === name && songKey(s.artist) === artist) found.add(s);
     }
     hit = [...found];
   }
@@ -104,11 +104,15 @@ export function matchLine(line, songs){
    'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'ph' (no match: a placeholder named `name`), 'none'
    (a line too long for a song name: left out). Empty lines and comments ('#') are left out. Resolves to
    {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song).
-   A number with only a space after it is numbering only when the line counts: the number one lower or one higher is anywhere
-   among the numbered lines, or it is 1, or written "01" to "09", or most of the file is numbered (3 lines or more, 70% of the
-   lines that are not breaks or set names). Counting, it comes off, and a whole line that also names another song is a choice of
-   both. Not counting, the whole line is the name ("7 Years" is never the song "Years"). A placeholder loses such a number only
-   when that is sure ("7 Years" over "8 Days a Week" keep theirs). */
+   A number with only a space after it is numbering only when the line counts; otherwise the whole line is the name
+   ("7 Years" is never the song "Years"). A line counts when
+   - the number is 1 or "01" to "09", or one lower or higher than another line's (break lines' numbers included);
+   - or most of the file is numbered this way: 3 such lines or more, 70% of the lines that are no break, set name or "1." line
+     ("1." and "2)" are numbering by themselves and prove nothing about "7 Nation Army");
+   - or it proves numbering (a song without the number, none with it) and so does at least one other line.
+   Counting, the number comes off, and a whole line that also names another song is a choice of both. A placeholder loses the
+   number only when that is sure: it counts by its neighbours and 3 such lines do, or is "0x", or is in the run from 1; or most
+   of the file is numbered and 2 lines or more prove it. */
 export function planText(text, allSongs){
   const songs = allSongs.filter(s => !s.archived);       // an archived song is never used (Jonathan, 2026-12-12): its line matches the live copy, or becomes a placeholder
   const raw = String(text).split(/\r\n|\r|\n/);
@@ -119,18 +123,37 @@ export function planText(text, allSongs){
     if(rows.length >= LIMITS.maxLines) return {error:'too many'};
     rows.push({n:i + 1, t});
   }
-  /* which numbers are numbering (breaks are not counted). Sets of numbers, never a search for each line. */
-  const named = rows.filter(r => { const bare = stripBullet(r.t); return !breakName(bare || r.t) && !SET_HEAD.test(bare || r.t); });
-  const numbered = named.filter(r => NUMBER.test(r.t));
-  const nums = new Set(numbered.map(r => r.num = +NUMBER.exec(r.t)[1]));
-  const most = numbered.length >= 3 && numbered.length >= 0.7 * named.length;
+  /* which numbers are numbering. Sets of numbers, never a search for each line. */
+  /* each spelling is looked up in the Library once, and each song's own name is worked out once: long files stay quick */
+  const found = new Map(), keys = new Map();
+  const songKey = v => { let k = keys.get(v); if(k === undefined) keys.set(v, k = key(v)); return k; };
+  const look = q => { let h = found.get(q); if(!h) found.set(q, h = matchLine(q, songs, songKey)); return h; };
+  const names = q => look(q).length > 0 || (capoOff(q) !== q && look(capoOff(q)).length > 0);
+  const long = t => [...t].length > LIMITS.maxLine;           // longer than any song name
+  const numbered = [], songLines = [];                        // songLines: only a space after the number, no break or set name
+  let base = 0;                                               // lines that could be numbered that way
+  for(const r of rows){
+    const bare = stripBullet(r.t), m = NUMBER.exec(r.t), spaced = SPACE_ONLY.test(r.t);
+    const named = !breakName(bare || r.t) && !SET_HEAD.test(bare || r.t);
+    if(named && (spaced || !m)) base++;
+    if(!m) continue;
+    r.num = +m[1];
+    numbered.push(r);
+    if(!spaced) continue;
+    r.proves = !long(r.t) && names(bare) && !names(r.t);
+    if(named) songLines.push(r);
+  }
+  const proven = numbered.filter(r => r.proves).length >= 2;
+  const nums = new Set(numbered.map(r => r.num));
+  const most = songLines.length >= 3 && songLines.length >= 0.7 * base;
   let run = 0; while(nums.has(run + 1)) run++;              // 1, 2, 3 ... up to here
   for(const r of numbered){
     r.zero = /^\(?#?0[1-9]\D/.test(r.t);
-    r.counts = most || r.num === 1 || r.zero || nums.has(r.num - 1) || nums.has(r.num + 1);
+    r.near = r.num === 1 || r.zero || nums.has(r.num - 1) || nums.has(r.num + 1);
+    r.counts = most || r.near || (proven && !!r.proves);
   }
-  const many = numbered.filter(r => r.counts).length >= 3;
-  for(const r of numbered) r.sure = r.counts && (many || r.zero || (r.num >= 1 && r.num <= run));
+  const many = songLines.filter(r => r.near).length >= 3;
+  for(const r of numbered) r.sure = (r.near && (many || r.zero || (r.num >= 1 && r.num <= run))) || (most && proven);
   const lines = [];
   for(const {n, t, counts, sure} of rows){
     const shown = [...t].length > LIMITS.maxLine ? [...t].slice(0, 60).join('') + '…' : t;
@@ -140,7 +163,7 @@ export function planText(text, allSongs){
     const bare = stripBullet(t), spaced = SPACE_ONLY.exec(t);
     /* the songs one spelling of the line names; without its number first, unless the number may be part of the name */
     const find = (whole, stripped) => {
-      const all = () => matchLine(whole.replace(SIGN, ''), songs), cut = () => stripped ? matchLine(stripped, songs) : [];
+      const all = () => look(whole.replace(SIGN, '')), cut = () => stripped ? look(stripped) : [];
       if(!spaced){ const h = cut(); return h.length || stripped === whole ? h : all(); }       // "99 Luftballons" after a bullet
       if(counts){ const h = cut(), w = all(); return [...h, ...w.filter(s => !h.includes(s))]; }
       const w = all();
