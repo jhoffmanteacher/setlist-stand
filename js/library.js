@@ -179,7 +179,7 @@ async function addPdfs(files){
       try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
       catch(err){
         const failed = todo.length - ok - unread.length - refused.length;
-        await load(); job.close(); hooks.render();
+        await load().catch(() => {}); job.close(); hooks.render();      // storage gone: still say what went wrong
         toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
           : explainError(err));
         return packages;
@@ -275,7 +275,7 @@ async function commitNewVersion(s, r, old){
     await load(); hooks.render();
     toast((copy ? 'New version in place. The old one is in Archived.' : 'New version in place. Its marks were cleared.') + (s.crop ? ' Its crop was cleared.' : ''));
     return true;
-  }catch(err){ await load(); hooks.render(); toast(err && err.name === 'StaleWrite' ? 'That song changed in the meantime. Nothing was changed.' : explainError(err)); return false; }
+  }catch(err){ await load().catch(() => {}); hooks.render(); toast(err && err.name === 'StaleWrite' ? 'That song changed in the meantime. Nothing was changed.' : explainError(err)); return false; }
 }
 /* Reformat's save (js/pasteimport.js): the clean chart's PDF `bytes` (a Uint8Array) with `pages` pages becomes song `s`'s New version.
    `s` is the record Reformat read (a song edited since is refused). The same duplicate question as New version, the same write; no
@@ -337,7 +337,8 @@ async function deleteSong(id){
      shared with sync's "Delete here"; each record gets a time later than its own last one, so the deletion beats what it was made from). */
   try{ await once('delsong', async () => { const ops = await deleteOps('song', id); await track(`Delete ${cutLabel(s.title)}`, keysOf(ops), () => putAll(ops)); }); }       // a read that fails is said plainly too, and nothing is written; Undo brings back the song, its PDF, its marks and its setlist places (js/undo.js)
   catch(err){ toast(explainError(err)); }
-  await load(); hooks.render();
+  await load().catch(() => {});          // storage that stopped answering: the message above stays
+  hooks.render();
 }
 
 /* Returns true when the click was for the library. */

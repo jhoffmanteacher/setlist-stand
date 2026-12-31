@@ -8,7 +8,8 @@ import {FIX, assert, sleep, idbAll, download, openBackupMenu, openAppMenu, resto
 import {songAct, songDelete} from './songrow.mjs';
 
 const NOSTORE = 'ChartShark could not open its storage on this tablet. Your music is still stored on it. Reload to try again.';
-const GONE = "The tablet's storage stopped answering. Reload ChartShark. Your music is still on it.";
+const GONE = "The tablet's storage stopped answering. Your last change may not be saved. Reload ChartShark. Your music is still on it.";
+const FULL = 'The tablet is full. Free up some space, then reload. Your music is still stored on it.';
 const STALE = 'This was changed in another window. Your change was not saved; here is the newest version.';
 
 const waitFor = async (fn, what, ms = 8000) => { const end = Date.now() + ms; let v; while(Date.now() < end){ v = await fn(); if(v) return v; await sleep(80); } throw new Error(typeof what === 'function' ? await what() : what); };
@@ -18,7 +19,7 @@ const inStore = (page, fn, arg) => page.evaluate(`(async () => {
 })()`);
 
 /* In every page of the context: `failopen` (sessionStorage) is how many of the app's opens still fail (only those with a version: the
-   loop's own reads have none); __dbs holds every connection; `ff` moves the clock forward. */
+   loop's own reads have none; `failfull` makes them fail as a full disk); __dbs holds every connection; `ff` moves the clock forward. */
 function hook(){
   window.__dbs = [];
   const open = IDBFactory.prototype.open;
@@ -26,7 +27,8 @@ function hook(){
     const left = Number(sessionStorage.getItem('failopen') || 0);
     if(a.length > 1 && left > 0){
       sessionStorage.setItem('failopen', String(left - 1));
-      const r = {error: new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')};
+      const r = {error: sessionStorage.getItem('failfull') ? new DOMException('Encountered full disk while opening backing store for indexedDB.open.', 'QuotaExceededError')
+        : new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')};
       setTimeout(() => r.onerror && r.onerror({target: r}), 5);
       return r;
     }
@@ -126,11 +128,11 @@ async function loopNoStorage(ctx){
   const s = await session(ctx, ['one-page.pdf']);
   try{
     const {page} = s;
-    const blocked = async what => {
+    const blocked = async (what, says = NOSTORE) => {
       await failOpen(page, 99); await page.reload();
       await page.waitForSelector('#warn [data-nostorage] button', {timeout: 10000}).catch(async () => { throw new Error(`${what}: no "could not open its storage" message; #warn: "${await page.locator('#warn').innerText()}", songs shown: ${await page.locator('#libList [data-open]').count()}`); });
       const msg = (await page.locator('#warn [data-nostorage]').innerText()).replace(/\s+/g, ' ');
-      assert(msg === NOSTORE + ' Reload', `${what}: the message is "${msg}"`);
+      assert(msg === says + ' Reload', `${what}: the message is "${msg}"`);
       assert(await page.evaluate(() => 99 - Number(sessionStorage.getItem('failopen'))) === 4, `${what}: the storage was not tried 4 times`);
       assert(await page.locator('#libList').count() === 0, `${what}: an empty Library is drawn`);
       await page.setInputFiles('#file', path.join(FIX, 'two-page.pdf')); await page.click('#tSets'); await sleep(800);
@@ -141,6 +143,10 @@ async function loopNoStorage(ctx){
     await blocked('a library here');
     await page.click('#warn [data-nostorage] button');               // a real reload, by the button
     await rows(page, 1);
+    await page.evaluate(() => sessionStorage.setItem('failfull', '1'));
+    await blocked('a full tablet', FULL);
+    await page.evaluate(() => sessionStorage.removeItem('failfull'));
+    await page.click('#warn [data-nostorage] button'); await rows(page, 1);
     /* a version from before ss-had-library: any other setting of the app counts */
     await page.evaluate(() => { localStorage.removeItem('ss-had-library'); localStorage.setItem('ss-two', '1'); });
     await blocked('an app used before this version');
@@ -192,6 +198,40 @@ async function loopReopenFails(ctx){
     assert((await gig(page)).join() === before.join(), 'something was written although the storage did not answer');
     await openGig(page); await addBreak(page);                       // it works again without a reload
     await waitFor(async () => (await breaks(page)) === 1, 'the setlist cannot be edited once the storage answers again');
+
+    /* the places that read the library again after the failure: that read fails too, and must not hide the message */
+    await inStore(page, S => S.put('colls', 'c1', {id: 'c1', name: 'Band', created: 1000, updated: 1000}));
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    const [one] = (await songs(page)).map(x => x.id);
+    const stored = async () => JSON.stringify([await idbAll(page, 'songs'), await idbAll(page, 'colls')]);
+    const dies = async (what, ready, go) => {
+      await page.click('#tLib'); await rows(page, 2);
+      await ready();
+      const was = await stored();
+      await failOpen(page, 99); await closeAll(page); await clearToast(page);
+      await go();
+      await sayToast(page, GONE).catch(e => { throw new Error(`${what}: ${e.message}`); });
+      await sleep(700);                                              // the read after the failure has failed too
+      assert(await toast(page) === GONE, `${what}: the message was replaced by "${await toast(page)}"`);
+      assert(!(await problems(page)).some(p => /^promise/.test(p)), `${what}: ${(await problems(page)).join(' | ')}`);
+      await failOpen(page, 0);
+      assert(await stored() === was, `${what}: something was written although the storage did not answer`);
+      await page.reload(); await page.waitForSelector('#libList [data-open]');
+    };
+    await dies('Delete song', async () => { await songAct(page, 'del', one); await page.waitForSelector('.modal.delask'); },
+      () => page.click('.delask [data-ok]'));
+    await dies('Rename collection', async () => {
+      await openAppMenu(page, 'colls'); await page.click('.collmgr [data-mren="c1"]');
+      await page.locator('.collname input').fill('Other Name');
+    }, () => page.click('.collname [data-ok]'));
+    await dies('Copy song', async () => { await songAct(page, 'copy', one); await page.locator('.modal input[type=text]').fill('for later'); },
+      () => page.click('.modal [data-ok]'));
+    await dies('New version', async () => {
+      const [fc] = await Promise.all([page.waitForEvent('filechooser'), songAct(page, 'newversion', one)]);
+      await fc.setFiles(path.join(FIX, 'three-page.pdf'));
+      await page.waitForSelector('.modal.nvask');
+    }, () => page.click('.nvask [data-ok]'));
+    await dies('Add PDFs', async () => {}, () => page.setInputFiles('#file', path.join(FIX, 'three-page.pdf')));
     noPageErrors(s);
   } finally { await s.close(); }
 }
@@ -306,6 +346,43 @@ async function loopTwoCrop(ctx){
     await page.waitForSelector('#cropper', {state: 'hidden', timeout: 5000});
     await sleep(500);
     assert((await page.locator('#cropHint').textContent()) !== STALE, 'a double tap on Crop this page says it was changed in another window');
+
+    /* a new chart, then a deletion, in the other window: the box on the screen is for the old chart and is never saved over the newest */
+    const gone = async (what, says, change) => {
+      if(await page.locator('#viewer.hide').count()){ await page.mouse.click(640, 420); await page.waitForSelector('#viewer:not(.hide)'); }
+      await page.click('#vCrop');
+      await page.waitForFunction(() => /^Page 1 of/.test(document.querySelector('#cropHint').textContent));
+      await change();
+      const stored = async () => JSON.stringify(await rec());
+      const was = await stored();
+      await drag();
+      for(const b of ['#cropPage', '#cropPage', '#cropSong', '#cropReset']){
+        await page.click(b);
+        await waitFor(async () => (await page.locator('#cropHint').textContent()) === says, async () => `${what}, ${b}: the Crop bar says "${await page.locator('#cropHint').textContent()}"`);
+        await sleep(300);
+        assert(await page.locator('#cropper').isVisible(), `${what}, ${b}: the crop screen closed`);
+        assert(await stored() === was, `${what}, ${b}: the newest record was written over: ${await stored()}`);
+      }
+      await page.click('#cropCancel');
+      await page.keyboard.press('Escape');                          // the song closed: a reload opens the Library, not the song
+      await page.waitForSelector('#viewer.on', {state: 'detached', timeout: 5000});
+    };
+    await other.reload(); await other.waitForSelector('#libList [data-open]');
+    await gone('a New version', 'This song has a new chart. Close it and open it again.', async () => {
+      const before = (await rec()).hash;
+      const [fc] = await Promise.all([other.waitForEvent('filechooser'), songAct(other, 'newversion', id)]);
+      await fc.setFiles(path.join(FIX, 'two-page.pdf'));
+      await other.click('.nvask [data-ok]');
+      await waitFor(async () => (await rec()).hash !== before, 'window B: New version did not save');
+    });
+    /* opened again from the Library, the new chart is cropped as usual; then it is deleted elsewhere */
+    await page.reload(); await page.waitForSelector('#libList [data-open]');
+    await openSong(page, id);
+    await gone('a deletion', 'This song was deleted in another window.', async () => {
+      await other.reload(); await other.waitForSelector('#libList [data-open]');
+      await songDelete(other, id);
+      await waitFor(async () => (await rec()).deleted, 'window B: Delete did not save');
+    });
     noPageErrors(s);
   } finally { await s.close(); }
 }

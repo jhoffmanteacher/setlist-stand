@@ -381,6 +381,12 @@ const FAULTS = [
   {id: 'ensurehashes-stale-hash', file: 'js/store.js', find: '&& cur.updated === s.updated ? {...cur, hash}', replace: '? {...cur, hash}',
     loop: 'a missing hash is not filled in', why: 'a PDF replaced while it was being hashed gets the OLD file\'s hash'},
   /* storage that fails, two windows, the reminder (tools/loops/storage.loop.mjs) */
+  {id: 'storage-gone-message-lost', file: 'js/collections.js', find: 'await load().catch(() => {});          // storage that stopped answering', replace: 'await load();          // storage that stopped answering',
+    loop: 'storage: opening again fails too', why: 'reading the library again fails too, and "Something went wrong" takes the place of the message that says to reload'},
+  {id: 'storage-full-at-start-unsaid', file: 'js/store.js', find: "e.plain = isQuota(err) ?", replace: "e.plain = false ?",
+    loop: 'storage: a library that cannot be opened', why: 'a tablet too full to open the storage is told only that it could not be opened, not to free up space'},
+  {id: 'crop-old-box-on-new-chart', file: 'js/crop.js', find: 'const newChart = (s, song) => s.chartAt', replace: 'const newChart = () => false, unused = (s, song) => s.chartAt',
+    loop: 'storage: two windows, crop', why: "after a New version in another window, a second tap saves the old chart's crop box over the new chart"},
   {id: 'store-failed-open-kept', file: 'js/store.js', find: "  p.catch(() => forget(p));      // one failed open must not be remembered for ever\n", replace: '',
     loop: 'storage: one failed open', why: 'one failed open is remembered for ever: the library on disk cannot be opened until the app is closed'},
   {id: 'store-library-shown-empty', file: 'js/store.js', find: "  if(hadLibrary()){", replace: "  if(false){",

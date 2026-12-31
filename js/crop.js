@@ -101,14 +101,28 @@ async function apply(whole){
    A refused save says why and leaves the crop screen open as it was. True when saved. A song another window saved in the meantime is
    read again, so the next tap saves over the newest one. */
 let saving = false;                 // a second tap while the first save runs would look like another window to it
+/* A song another window gave a new chart, or deleted: the chart on the screen is the old one, so its box must never be saved over
+   the newest record. Kept by the song as it was opened; every later tap says the same and writes nothing. */
+const outdated = new WeakMap();
+const newChart = (s, song) => s.chartAt !== song.chartAt || (!!song.hash && s.hash !== song.hash);      // chartAt: a song opened before it had a hash
 async function saveCrop(song, crop, fail){
+  if(outdated.has(song)){ say(outdated.get(song)); return false; }
   if(saving) return false;
   saving = true;
   const next = {...song, crop};
   try{ await saveSong(next); clearUndo(); }       // not on the Undo list: Undo must not jump over it (js/undo.js)
   catch(err){                                                      // the screen stays open: the message goes in its bar, not over its buttons
     if(!err || err.name !== 'StaleWrite') say(explainError(err, fail));
-    else { say(STALE); try{ await load(); const s = songById(song.id); if(s){ V.song = s; draw(); hooks.render(); } }catch(e){} }
+    else {
+      say(STALE);
+      try{
+        await load();
+        const s = songById(song.id), why = !s ? 'This song was deleted in another window.' : newChart(s, song) ? 'This song has a new chart. Close it and open it again.' : '';
+        if(why){ outdated.set(song, why); say(why); }
+        else { V.song = s; draw(); }
+        hooks.render();
+      }catch(e){}
+    }
     return false;
   }
   finally{ saving = false; }
@@ -179,6 +193,7 @@ export function initCrop(){
     if(!st || busy) return;
     pageLine();
     const song = V.song, pn = st.pn; let msg;
+    if(outdated.has(song)){ say(outdated.get(song)); return; }      // before "no crop" is said of the old record
     const crop = song.crop && typeof song.crop === 'object' ? JSON.parse(JSON.stringify(song.crop)) : null;      // a copy, see apply()
     if(crop && crop.pages && crop.pages[pn]){ delete crop.pages[pn]; msg = 'Page crop removed'; }
     else if(crop && crop.all){ crop.all = null; msg = 'Song crop removed'; }

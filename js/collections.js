@@ -100,7 +100,8 @@ let writes = 0;
 async function write(ops, failMsg, label){
   try{ await once('coll' + (++writes), () => track(label, keysOf(ops), () => putAll(ops))); }       // never at the same moment as an Undo
   catch(err){ toast(err && err.name === 'StaleWrite' ? STALE : explainError(err, failMsg)); }
-  await load(); hooks.render();
+  await load().catch(() => {});          // storage that stopped answering: what was said above stays on the screen
+  hooks.render();
 }
 async function newColl(){
   const name = await askName('New collection', '');

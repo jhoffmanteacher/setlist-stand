@@ -1,5 +1,6 @@
 import {splitName, displayName, compareSongs, cutName} from './names.js';
 import {uid, MAX_PAGES} from './util.js';
+import {isQuota} from './errors.js';
 import {MAX_U, timeOf, readTime, repairTimes} from './recdate.js';
 export {MAX_U};                      // defined in js/recdate.js
 
@@ -220,7 +221,9 @@ export async function openStore(){
   }
   if(hadLibrary()){
     const e = new Error('storage could not be opened: ' + ((err && err.message) || err));
-    e.name = 'NoStorage'; e.plain = 'ChartShark could not open its storage on this tablet. Your music is still stored on it. Reload to try again.';
+    e.name = 'NoStorage';
+    e.plain = isQuota(err) ? 'The tablet is full. Free up some space, then reload. Your music is still stored on it.'
+      : 'ChartShark could not open its storage on this tablet. Your music is still stored on it. Reload to try again.';
     throw e;
   }
   MEM = Object.fromEntries(STORE_NAMES.map(n => [n, new Map()])); return false;
