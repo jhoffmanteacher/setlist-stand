@@ -207,7 +207,52 @@ async function loopAdded(ctx){
   } finally { await s.close(); }
 }
 
+/* Search (songMatches in js/names.js): marks, accents, brackets and dashes do not have to be typed. Made-up songs; what each
+   search shows is written out by hand, read from the screen: the Library, then the Add songs picker (the same function). */
+const FIND = [['Route', '', '66'], ['Summer Of \'69', 'Bryan', ''], ['Béyond Café', 'Zoë', ''], ['Don\u2019t Stop', 'Fleet', ''], ['Mr. Jones', 'Crows', ''],
+  ['Yesterday', 'Beatles', ''], ['AC/DC #1 Song', 'Y & Z + Co', ''], ['Подмосковные', 'Хор', '']];
+const SEARCHES = [['route 66', ['Route (66)']], ['summer of 69', ['Summer Of \'69 - Bryan']], ['beyond cafe zoe', ['Béyond Café - Zoë']], ['beyond cafe', ['Béyond Café - Zoë']],
+  ['zoe cafe', []], ['dont stop', ['Don\u2019t Stop - Fleet']], ["don't", ['Don\u2019t Stop - Fleet']], ['mr jones', ['Mr. Jones - Crows']], ['mr. jones', ['Mr. Jones - Crows']],
+  ['yesterday beatles', ['Yesterday - Beatles']], ['Yesterday – Beatles', ['Yesterday - Beatles']], ['“mr, jones”', ['Mr. Jones - Crows']], ['(', ['Route (66)']],
+  ['ac/dc #1', ['AC/DC #1 Song - Y & Z + Co']], ['y & z + co', ['AC/DC #1 Song - Y & Z + Co']], ['подмосковные', ['Подмосковные - Хор']], ['zzz', []]];
+async function loopSearch(ctx){
+  const zip = new JSZip(), base = fs.readFileSync(path.join(FIX, 'one-page.pdf')), tag = Date.now().toString(36);
+  const songs = FIND.map(([song, artist, version], i) => {
+    const id = `find${i}x${tag}`, bytes = Buffer.concat([base, Buffer.from(`\n% find ${i}\n`)]);
+    zip.file(`files/${id}.pdf`, bytes);
+    return {id, title: titleOf([song, artist, version]), song, artist, version, archived: false, pages: 1, hash: sha256(bytes), added: 1700000000000 + i, updated: 1700000000000 + i};
+  });
+  zip.file('library.json', JSON.stringify({app: 'setlist-stand', version: 2, saved: new Date().toISOString(), songs, sets: [{id: 'findset' + tag, name: 'Find', items: [], created: 1700000000000, updated: 1700000000000}], ink: {}}));
+  const f = path.join(TMP, 'library-search-backup.zip');
+  await fsp.writeFile(f, await zip.generateAsync({type: 'nodebuffer'}));
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await restoreZip(page, f);
+    await page.click('#tLib');
+    for(const [q, want] of SEARCHES){
+      await page.fill('#q', q);
+      same((await lists(page))[0] || [], want, `the Library search for "${q}"`);
+    }
+    await page.fill('#q', '');
+    assert((await lists(page))[0].length === FIND.length, 'an empty search does not show every song');
+    await page.click('#tSets');
+    await page.locator('#view [data-set]').first().click();
+    await page.click('#view [data-addto]');
+    await page.locator('.modal .pick').waitFor();
+    for(const [q, want] of [['dont stop', ['Don\u2019t Stop - Fleet']], ['mr jones', ['Mr. Jones - Crows']]]){
+      await page.fill('.modal .pickq', q);
+      await page.waitForFunction(n => document.querySelectorAll('.modal .pick label').length === n, want.length, {timeout: 5000})
+        .catch(async () => { throw new Error(`Add songs, "${q}": ${JSON.stringify(await pickerLabels(page))}`); });
+      same(await pickerLabels(page), want, `the Add songs search for "${q}"`);
+    }
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'library search: accents, apostrophes, full stops, brackets and dashes need not be typed; the Library and the Add songs picker', run: loopSearch},
   {name: 'library order: A to Z by song name in the library, Archived, search and both pickers; a setlist keeps its own order; nothing stored changes', run: loopOrder},
   {name: 'library order by date added: newest first, songs with no date last, Archived and search too, the choice kept after a reload, nothing stored changes', run: loopAdded},
 ];
