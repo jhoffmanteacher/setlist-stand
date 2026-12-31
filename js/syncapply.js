@@ -35,10 +35,15 @@ export const replacedVersion = v => {
 };
 
 /* ---------- this tablet's stored charts ---------- */
-/* A stored chart that will not read is one song's trouble: it is listed and the rest of the sync goes on. Five in a row is the
-   tablet's storage, not a chart: the run stops. (Counted by song: one chart can be tried twice in a run.) */
-function unreadable(ctx, rec){
-  if(ctx.unread.add(rec.id).size >= 5) throw Object.assign(new Error('storage is not answering'), {plain:'This tablet\'s storage is not answering. Reload ChartShark and try again.'});
+/* A stored chart that will not read is one song's trouble: it is listed and the rest of the sync goes on. From the fifth in a row the
+   song's own record is read too (as makeBackup() does): only when that fails as well is the tablet's storage not answering, and the run
+   stops. Damaged charts end up in a row once the good ones are on Drive, so their number alone says nothing. (Counted by song: one
+   chart can be tried twice in a run.) */
+async function unreadable(ctx, rec){
+  if(ctx.unread.add(rec.id).size >= 5){
+    try{ await get('songs', rec.id); }
+    catch(e){ throw Object.assign(new Error('storage is not answering'), {plain:'This tablet\'s storage is not answering. Reload ChartShark and try again.'}); }
+  }
   ctx.skip('song', rec, 'its PDF could not be read on this tablet'); syncPending();
 }
 /* The stored chart of song `rec`: {blob, bytes} (no blob: none is stored), or null when it will not read. */
@@ -47,7 +52,7 @@ async function storedPdf(ctx, rec){
     const blob = await get('files', rec.id), bytes = blob ? await blob.arrayBuffer() : null;
     ctx.unread.clear();
     return {blob, bytes};
-  }catch(e){ unreadable(ctx, rec); return null; }
+  }catch(e){ await unreadable(ctx, rec); return null; }
 }
 
 /* ---------- up: this tablet's version goes to Drive ---------- */
@@ -206,7 +211,7 @@ async function download(ctx, a){
     if(!HEX64.test(h)){ skip('song', rec, 'its details have no checksum'); return; }
     let sameFile = null;
     if(here && !here.deleted && String(here.hash || '').toLowerCase() === h){
-      try{ sameFile = await get('files', a.id); }catch(e){ unreadable(ctx, rec); return; }
+      try{ sameFile = await get('files', a.id); }catch(e){ await unreadable(ctx, rec); return; }
     }
     if(!sameFile){
       const pf = lib.pdfs.get(a.id);

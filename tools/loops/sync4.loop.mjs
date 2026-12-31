@@ -885,11 +885,25 @@ async function loopUnreadable(ctx){
     assert(skippedSongs(f, nine).length === 8 && onDrive(nine[4].id).rec, 'eight songs should be skipped and the ninth sent: ' + f.text);
     await reload(A); finished(await syncTap(A), 'once they read again');
 
-    /* five in a row: the storage is not answering */
+    /* six damaged charts in a row whose records read: not the storage. The run finishes, at this Sync and at the next */
     const five = songsOf('ux', 12, 6);
     await putSongs(A, five);
+    for(const name of ['Rehearsal five', 'Rehearsal five again']){
+      await saveSet(A, 'srehearsal', {name});
+      await armed(A, five);
+      const d = await syncTap(A);
+      finished(d, `${name}: six damaged charts in a row`);
+      assert(skippedSongs(d, five).length === 6, `${name}: the report does not name the damaged charts: ${d.text}`);
+      assert(readDrive(A.google).recs.set.get('srehearsal').name === name, `${name}: the renamed setlist did not reach Drive`);
+      assert(five.every(x => !onDrive(x.id).rec && !onDrive(x.id).pdf), `${name}: something of a damaged song went to Drive`);
+    }
+    /* the records do not read either: the storage is not answering */
     await armed(A, five);
-    failed(await syncTap(A), /This tablet's storage is not answering\. Reload ChartShark and try again\./, 'five in a row');
+    await A.page.evaluate(ids => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function(k){ if(this.name === 'songs' && ids.includes(k)) throw new DOMException('gone', 'NotReadableError'); return get.call(this, k); };
+    }, five.map(x => x.id));
+    failed(await syncTap(A), /This tablet's storage is not answering\. Reload ChartShark and try again\./, 'neither charts nor records read');
     assert(await A.page.evaluate(() => window.__unread) === 5, 'it should stop at the fifth: read ' + await A.page.evaluate(() => window.__unread));
     await reload(A); finished(await syncTap(A), 'after the reload');
     for(const x of five) assert(onDrive(x.id).rec && onDrive(x.id).pdf, `${x.id} did not go to Drive after the reload`);
@@ -934,6 +948,6 @@ export const loops = [
   {name: 'sync 4o: a Drive record nested too deep to read is skipped and listed; the others sync; the next run is the same', run: loopDeep},
   {name: 'sync 4p: a Copy song (live, or archived and deleted on the other tablet) never takes the old chart\'s marks: they go to a new archived copy', run: loopCopyNotHolder},
   {name: 'sync 4q: a damaged record here (a sparse crop list, a crop that is a number) does not stop the sync; the Crop screen repairs it and it then syncs', run: loopDamagedLocal},
-  {name: 'sync 4r: a chart here that will not read is named and the rest of the sync goes on, both ways; five in a row stops the run', run: loopUnreadable},
+  {name: 'sync 4r: a chart here that will not read is named and the rest of the sync goes on, both ways; five or more in a row stop it only when the records do not read either', run: loopUnreadable},
   {name: 'sync 4h: a chart is never lost (a download that replaces this tablet\'s chart keeps it in Archived) and New version does not double', run: loopCharts},
 ];
