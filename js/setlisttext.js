@@ -105,7 +105,7 @@ export function matchLine(line, songs){
    (a line too long for a song name: left out). Empty lines and comments ('#') are left out. Resolves to
    {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song).
    A number with only a space after it is numbering only when the file counts: the numbered line before it is one lower, or
-   the one after it one higher. Counting, it comes off, and a whole line that also names another song is a choice of both.
+   the one after it one higher (a number or two may be missing next to lines that count), or it is written "01". Counting, it comes off, and a whole line that also names another song is a choice of both.
    Not counting, the whole line is the name ("7 Years" is never the song "Years"). */
 export function planText(text, allSongs){
   const songs = allSongs.filter(s => !s.archived);       // an archived song is never used (Jonathan, 2026-12-12): its line matches the live copy, or becomes a placeholder
@@ -121,7 +121,13 @@ export function planText(text, allSongs){
   const numbered = rows.filter(r => NUMBER.test(r.t) && !breakName(stripBullet(r.t)));
   numbered.forEach((r, k) => {
     const num = x => x ? +NUMBER.exec(x.t)[1] : NaN, me = num(r);
-    r.counts = num(numbered[k - 1]) === me - 1 || num(numbered[k + 1]) === me + 1;
+    r.num = me;
+    r.counts = num(numbered[k - 1]) === me - 1 || num(numbered[k + 1]) === me + 1 || /^\(?#?0\d\D/.test(r.t);
+  });
+  const sure = new Set(numbered.filter(r => r.counts)), near = d => d === 2 || d === 3;       // 1, 2, 4: a gap in the counting
+  numbered.forEach((r, k) => {
+    const a = numbered[k - 1], b = numbered[k + 1];
+    if((sure.has(a) && near(r.num - a.num)) || (sure.has(b) && near(b.num - r.num))) r.counts = true;
   });
   const lines = [];
   for(const {n, t, counts} of rows){

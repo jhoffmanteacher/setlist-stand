@@ -91,7 +91,6 @@ export function pieceLines(pieces){
   return lines.filter(l => l.text).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-/* The pages' lines (from pieceLines) as {title, lines (strings, ready for planText)} or {error:'no text'}. */
 const mid = l => l.x + l.w / 2;
 /* The set a line belongs to: of those in the nearest column (by the headings' middles), the one whose heading is lowest. */
 function nearest(sets, l){
@@ -100,6 +99,7 @@ function nearest(sets, l){
 }
 const byPlace = (a, b) => a.y - b.y || a.x - b.x;
 const cutAt = ends => ends.length ? Math.min(...ends.map(e => e.y - e.size * 0.5)) : Infinity;
+/* The pages' lines (from pieceLines) as {title, lines (strings, ready for planText)} or {error:'no text'}. */
 export function layout(pages){
   let title = null;
   const all = [];                                  // the sections in the order they are played

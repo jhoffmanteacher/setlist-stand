@@ -157,3 +157,9 @@ Running list of what the app must do. Source for the work orders.
   - A row whose song is not on this tablet stays in the setlist and is shown, until a sync brings the song or the person removes it.
   - (Claude) A backup that lacks a chart the tablet could not read is saved, but the reminder stays until the chart is put right. When more charts fail than can be read, no backup is made.
   - (Claude) "Verse A" with no colon names a section; "Verse: A" and "[Verse] A" are a chord. A "Key:" line under the first chords is a key change, not the chart's key.
+  - Round 2: storage that stops answering, two windows, Add PDFs, dates after midnight, search, setlist PDFs, marks and Crop while the tablet turns, and the song that comes back.
+  - (Claude, told to him) A gig counts as tonight until 4 in the morning (`gigToday()` in `js/gigdate.js`). A new setlist's date and a backup's name use the real date.
+  - (Claude, told to him) The app opens again on the song that was open when the tablet closed it (`js/reopen.js`), within 6 hours. A chart that makes the tablet close the app comes back at most once.
+  - (Claude) A song's or setlist's edit from a window that holds an old copy is refused, and the newest version is shown. Pen marks are never refused: both windows' marks are merged by id.
+  - (Claude) When storage cannot be opened on a tablet that had a library, nothing is shown or written; the app asks for a reload. Only a browser that never held a library gets the in-memory one.
+  - Item 31 stays as it is (Claude, told to him): hidden layers of a PDF print as they always did.

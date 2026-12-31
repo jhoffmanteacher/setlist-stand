@@ -374,6 +374,9 @@ const MORE = [
   /* the file counts (also across a break): the number comes off; a whole line that is another song is asked about */
   {name: 'counting.txt', text: '6 Love\n7 Years\nBreak\n8 Days\n9 Unknown One\n', choices: {'7 Years': '7 Years - Testers'},
     want: [['S', 'Love - Testers'], ['S', '7 Years - Testers'], ['B', 'Break'], ['S', 'Days - Testers'], ['P', 'Unknown One']]},
+  /* a number is missing, and "01": still numbering */
+  {name: 'gap.txt', text: '1 Valerie\n2 Love\n4 Pam\n9 Unknown One\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', '9 Unknown One']]},
+  {name: 'zero.txt', text: '01 Pam\n05 Unknown One\n', want: [['S', 'Pam - Testers'], ['P', 'Unknown One']]},
   /* it does not count: a number with only a space is part of the name */
   {name: 'loose.txt', text: '7 Years\n12 Days\n7. Years\n99 Nothing\n', want: [['S', '7 Years - Testers'], ['P', '12 Days'], ['S', 'Years - Testers'], ['P', '99 Nothing']]},
 ];
