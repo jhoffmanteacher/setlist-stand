@@ -7,7 +7,7 @@
    The file is untrusted. It is read with the same checks as a share package (share import's own functions: the file's size and
    zip directory, update.json against its recorded CRC-32, every PDF read in pieces against a cap and its SHA-256 compared, opened in
    pdf.js); any problem refuses the whole file with one plain sentence and changes nothing.
-   Matching (matchCharts) is by the target id first, then by name (song, artist and version as compareSongs compares them: case and
+   Matching (matchCharts) is by the target id first (all of the file's ids before any name), then by name (song, artist and version as compareSongs compares them: case and
    accents ignored), and NEVER by hash; the hash only says "already up to date" and "this PDF is also in your library". */
 import {pdfPageCount} from './util.js';
 import {state, sha256, ensureHashes} from './store.js';
@@ -105,7 +105,7 @@ const trimName = s => ({song:String(s.song || '').trim(), artist:String(s.artist
    {chart, kind, song, by, also}
    kind: 'update' (a live, not archived song takes it; by: 'id' or 'name'), 'current' (that song already has exactly this PDF),
    'new' (no song matches: it can be added as a new song), 'twice' (a second chart for a song, or the same PDF again as a new
-   song, that an earlier row already covers: listed, never applied).
+   song, that another row already covers: listed, never applied).
    many: how many songs have the chart's name when more than one does (it is then offered as new, never chosen between);
    other: matched by id although the file names it differently (shown, so a wrong chart is seen before Apply).
    also: the title of ANOTHER song that already holds this very PDF (live or archived), or null. Archived songs are never updated:
@@ -114,12 +114,15 @@ export async function matchCharts(charts){
   await ensureHashes().catch(() => {});
   const live = state.songs.filter(s => !s.archived), byId = new Map(live.map(s => [s.id, s]));
   const covered = new Set(), newHashes = new Set(), rows = [];
+  /* Ids are matched first, wherever they are in the file: a chart matched by name only must not take the song a later one names. */
+  const byTarget = new Map();                             // song id -> the first chart that names it by id
+  for(const c of charts) if(byId.has(c.target) && !byTarget.has(c.target)) byTarget.set(c.target, c);
   for(const chart of charts){
     let song = byId.get(chart.target), by = song ? 'id' : null, many = 0;
     if(!song){
-      const same = live.filter(s => sameName(trimName(s), chart.name));
-      if(same.length === 1){ song = same[0]; by = 'name'; }
-      else if(same.length > 1) many = same.length;          // never chosen between: offered as new, and the list says why
+      const named = live.filter(s => sameName(trimName(s), chart.name)), free = named.filter(s => !byTarget.has(s.id));
+      if(free.length > 1) many = named.length;              // never chosen between: offered as new, and the list says why
+      else if(named.length){ song = free[0] || named[0]; by = 'name'; }          // none free: listed as a second chart for that song
     }
     const other = state.songs.find(s => s.hash === chart.hash && (!song || s.id !== song.id));
     const also = other ? other.title : null;
@@ -128,7 +131,8 @@ export async function matchCharts(charts){
       else { newHashes.add(chart.hash); rows.push({chart, kind:'new', song:null, by:null, also, many}); }
       continue;
     }
-    if(covered.has(song.id)){ rows.push({chart, kind:'twice', song, by, also}); continue; }
+    const first = byTarget.get(song.id);
+    if(first ? first !== chart : covered.has(song.id)){ rows.push({chart, kind:'twice', song, by, also}); continue; }
     covered.add(song.id);
     rows.push({chart, kind:song.hash === chart.hash ? 'current' : 'update', song, by, also, other:by === 'id' && !sameName(trimName(song), chart.name)});
   }
