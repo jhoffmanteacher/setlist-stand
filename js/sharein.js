@@ -67,6 +67,14 @@ async function kindOf(f){
 const onScreen = () => { const t = document.querySelector('#toast'); return t.classList.contains('on') ? t.textContent : ''; };
 /* Add PDFs said only good news: nothing that must not be covered by the next import's toast. */
 const GOOD_NEWS = /^(?:Added \d+ songs?(?:\. )?)?(?:Skipped \d+ already in your library)?\.?$/;
+/* One package. What it says is covered by whatever comes next, so what must not be missed is kept for the end. Hidden
+   first, so that only what THIS import said is read. */
+async function takePackage(f, notes){
+  hideToast();
+  await importPackage(f);
+  const said = onScreen();
+  if(/Back up again|did not update/.test(said)) notes.push(said);
+}
 /* Said after the imports, and after what the last of them said, so that neither covers the other. */
 function say(notes){
   if(!notes.length) return;
@@ -100,14 +108,14 @@ export async function handleShared(got){
   /* Everything that was shared is taken, one after the other, each with its own question. */
   if(pdfs.length || zips.length || texts.length){
     const plain = [];
-    for(const f of pdfs){ if(await packageInPdf(f)) await importPackage(f); else plain.push(f); }
+    for(const f of pdfs){ if(await packageInPdf(f)) await takePackage(f, notes); else plain.push(f); }
     if(plain.length && await askAdd(plain)){
       hideToast();                                       // what is on screen next is what Add PDFs said
       await addFiles(plain);
       const said = onScreen();                           // a "Could not read": the packages that follow would cover it
       if(said && !GOOD_NEWS.test(said)) notes.push(said);
     }
-    for(const f of zips) await importPackage(f);
+    for(const f of zips) await takePackage(f, notes);
     if(other.length) notes.push(`Not a PDF or a package: ${other.slice(0, 3).map(f => f.name).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}.`);
     if(texts.length > 1) notes.push('Only the first text file was opened.');
     const f = texts[0];

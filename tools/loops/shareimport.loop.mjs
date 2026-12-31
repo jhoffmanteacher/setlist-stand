@@ -568,6 +568,46 @@ async function loopSharedUnread(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- share 24: what a package said that must not be missed is still said after the next one ---------- */
+async function loopSharedPutBack(ctx){
+  const one = fs.readFileSync(path.join(FIX, 'one-page.pdf')), two = fs.readFileSync(path.join(FIX, 'two-page.pdf'));
+  const zip = (id, name, buf, pages) => zipOf({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x',
+    songs: [{id, song: name, artist: '', version: '', pages, hash: sha256(buf)}], setlist: null}, {[`files/${id}.pdf`]: buf});
+  const back = await zip('s1', 'Lost', one, 1), fresh = await zip('s2', 'New', two, 2);
+  const s = await ctx.session();
+  try{
+    const {page, base} = s;
+    await s.goto(); await s.swReady();
+    await page.reload(); await s.swReady();
+    /* a song that is here with its PDF gone */
+    await clearToast(page);
+    await sendFile(page, {name: 'back.zip', mimeType: 'application/zip', buffer: back}); await confirmText(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song/);
+    await page.evaluate(() => new Promise((res, rej) => {
+      const r = indexedDB.open('setlist-stand'); r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const t = r.result.transaction('files', 'readwrite'); t.objectStore('files').clear();
+        t.oncomplete = () => { r.result.close(); res(); }; t.onerror = () => rej(t.error); };
+    }));
+    await share(page, {files: [
+      {name: 'back.zip', type: 'application/zip', b64: back.toString('base64')},
+      {name: 'new.zip', type: 'application/zip', b64: fresh.toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    await confirmText(page);
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Back up again/);
+    await confirmText(page);
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song/);
+    await sleep(400);
+    const said = await toastText(page);
+    assert(/Back up again to keep it\./.test(said) && /Added 1 song/.test(said), 'the end says: ' + said);
+    assert(said.split('Back up again').length === 2 && said.split('Added 1 song').length === 2, 'something is said twice: ' + said);
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'share 2: a package imported into another library gives the same songs, details, crops, setlist and PDF bytes; nothing already there changes; one write', run: loopRoundTrip},
   {name: 'share 3: hostile packages are refused with a plain message and change nothing; bad crops are dropped; HTML stays text', run: loopHostile},
@@ -575,4 +615,5 @@ export const loops = [
   {name: 'share 5: one import at a time; Cancel adds nothing and frees the next; the question names the setlist as it will be saved', run: loopOneAtATime},
   {name: 'share 22: a package puts back the PDF of a song that has lost it here, byte for byte, in one write; the record, crop and marks stay; Cancel changes nothing; a song changed meanwhile refuses the whole import', run: loopRepair},
   {name: 'share 23: several things shared to ChartShark: a PDF that could not be read is still said after the package that follows it', run: loopSharedUnread},
+  {name: 'share 24: two packages shared at once: "Back up again" from the first is still said after the second', run: loopSharedPutBack},
 ];
