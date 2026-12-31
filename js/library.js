@@ -131,6 +131,15 @@ async function looksPdf(f){
     return !head.startsWith('PK') && head.includes('%PDF-');
   }catch(e){ return true; }
 }
+/* A read of a picked file can hang for ever (a cloud file with no signal), so Stop does not wait for one: what it answers or
+   fails with later goes nowhere. Never used for the write. */
+const unlessStopped = (job, read) => Promise.race([read, job.onStop]);
+/* What a picked file is: {notPdf}, {pkg} or {hash} (null when it could not be read). */
+async function look(f){
+  if(!(await looksPdf(f))) return {notPdf:true};
+  if(await packageInPdf(f)) return {pkg:true};
+  try{ return {hash:await sha256(await f.arrayBuffer())}; }catch(err){ return {hash:null}; }
+}
 /* Resolves to the share packages among the files, for addFiles() to import (none after Stop). */
 async function addPdfs(files){
   if(!files.length) return [];
@@ -144,11 +153,11 @@ async function addPdfs(files){
     for(const f of files){
       if(job.stopped){ cut = true; break; }
       job.say(`Checking PDF ${++k} of ${files.length}…`);
-      if(!(await looksPdf(f))){ notPdf.push(f.name); continue; }
-      if(await packageInPdf(f)){ packages.push(f); continue; }
-      let hash = null;
-      try{ hash = await sha256(await f.arrayBuffer()); }catch(err){}
-      const dup = !!hash && known.has(hash);
+      const got = await unlessStopped(job, look(f));
+      if(job.stopped){ cut = true; break; }
+      if(got.notPdf){ notPdf.push(f.name); continue; }
+      if(got.pkg){ packages.push(f); continue; }
+      const hash = got.hash, dup = !!hash && known.has(hash);
       if(hash) known.add(hash);
       items.push({f, dup});
     }
@@ -164,7 +173,7 @@ async function addPdfs(files){
       if(job.stopped){ cut = true; break; }
       job.say(`Adding PDF ${++k} of ${todo.length}…`);
       let r;
-      try{ r = await inspect(f); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
+      try{ r = await unlessStopped(job, inspect(f)); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
       if(job.stopped){ cut = true; break; }
       const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
       try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)

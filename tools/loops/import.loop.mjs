@@ -116,6 +116,68 @@ export const loops = [{
   }
 },
 {
+  name: 'import: Stop ends the box while a file never answers (checking and adding); what was added stays; a late answer changes nothing',
+  async run(ctx){
+    const s = await ctx.session(), {page} = s;
+    try{
+      await s.goto();
+      /* a cloud file with no signal: the read of a file named in __stuck (name -> how many reads still answer) never settles */
+      await page.evaluate(() => {
+        const read = Blob.prototype.arrayBuffer;
+        window.__stuck = {}; window.__late = [];
+        Blob.prototype.arrayBuffer = function(){
+          if(this.name in window.__stuck && window.__stuck[this.name]-- <= 0) return new Promise((res, rej) => window.__late.push({res:() => res(read.call(this)), rej}));
+          return read.call(this);
+        };
+      });
+      const stop = async (what, said) => {
+        await page.waitForFunction(() => window.__late.length, null, {timeout: 10000});
+        await clear(page);
+        await page.click('.modal [data-x]');
+        await page.waitForSelector('.modal', {state: 'detached', timeout: 3000}).catch(async () => { throw new Error(`${what}: Stop does not end the box: ${await page.locator('.modal').innerText()}`); });
+        await toastIs(page, said, what);
+        assert(!(await page.evaluate(() => document.body.classList.contains('busy') || document.querySelector('.app').inert)), `${what}: the app is still locked`);
+      };
+      /* a late answer and a late failure */
+      const late = async (what, n) => {
+        await page.evaluate(() => { const l = window.__late.shift(); l.res(); });
+        await sleep(300);
+        assert(await count(page) === n && !(await page.locator('.modal').count()), `${what}: a late answer changed something: ${await count(page)} songs`);
+      };
+
+      const a = await batch('Cloud', 3);
+      await page.evaluate(() => { window.__stuck = {'Cloud 2.pdf': 0}; });
+      await page.setInputFiles('#file', a);
+      await boxSays(page, /^Checking PDF 2 of 3…$/, 'the stuck check');
+      await stop('while checking', /^Stopped\. Nothing was added\.$/);
+      await late('while checking', 0);
+
+      const b = await batch('Signal', 3);
+      await page.evaluate(() => { window.__stuck = {'Signal 2.pdf': 1}; });       // checked, then stuck when it is added
+      await page.setInputFiles('#file', b);
+      await boxSays(page, /^Adding PDF 2 of 3…$/, 'the stuck add');
+      await stop('while adding', /^Stopped\. Added 1 song\.$/);
+      await rows(page, 1);
+      await late('while adding', 1);
+
+      await page.evaluate(() => { window.__stuck = {'Signal 3.pdf': 0}; });
+      await page.setInputFiles('#file', [b[2]]);
+      await stop('a late failure', /^Stopped\. Nothing was added\.$/);
+      await page.evaluate(() => window.__late.shift().rej(new DOMException('gone', 'NotReadableError')));
+      await sleep(300);
+
+      /* the next batch is taken */
+      await page.evaluate(() => { window.__stuck = {}; });
+      await clear(page);
+      await page.setInputFiles('#file', a);
+      await toastIs(page, /^Added 3 songs$/, 'the batch after');
+      await rows(page, 4);
+      assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
+      assert(!(await page.evaluate(() => localStorage.getItem('ss-problems'))), 'a problem was logged: ' + await page.evaluate(() => localStorage.getItem('ss-problems')));
+    } finally { await s.close(); }
+  }
+},
+{
   name: 'import: a PDF with no .pdf in its name is added by its first bytes; anything else picked is named "Not a PDF"',
   async run(ctx){
     const s = await ctx.session(), {page} = s;

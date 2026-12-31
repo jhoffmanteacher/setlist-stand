@@ -176,7 +176,8 @@ export function swallowSecondTap(box, {anywhere = false} = {}){
 }
 /* A waiting dialog with a status line (role=status, so a screen reader reads each change) and a Stop button; Escape presses
    Stop. `job.stopped` turns true when Stop is pressed: the caller decides when to carry on, and where it is safe to stop.
-   job.say(text) changes the line; job.close() removes the box; job.lock(text) takes Stop away (and makes Escape do
+   job.say(text) changes the line; job.close() removes the box; job.onStop resolves when Stop is pressed, for a wait that may
+   never end (race it against this); job.lock(text) takes Stop away (and makes Escape do
    nothing) for the part of a job that cannot be stopped, such as the one write that saves a restored library.
    Open it before the first await of a long job: Escape and Stop then reach this dialog, not the screen behind. */
 export function busy(title, text){
@@ -188,7 +189,7 @@ export function busy(title, text){
   const job = {stopped:false, locked:false, say:t => { if(line.textContent !== t) line.textContent = t; },    // not rewritten when unchanged: a screen reader would read it again
     close:() => { document.body.classList.remove('busy'); m.remove(); },
     lock:t => { job.locked = true; stop.hidden = true; box.focus(); if(t) job.say(t); }};   // hiding the focused Stop would drop focus onto the page behind
-  stop.onclick = () => { if(job.locked) return; job.stopped = true; line.textContent = 'Stopping…'; };
+  job.onStop = new Promise(res => { stop.onclick = () => { if(job.locked) return; job.stopped = true; line.textContent = 'Stopping…'; res(); }; });
   return job;
 }
 export function ask(title, val = ''){
