@@ -111,51 +111,84 @@ async function inspect(file){
 /* Adding PDFs. First every file's hash is compared with the library (live and archived songs) and with the files
    before it in the same batch; PDFs already there are listed in ONE question (skip them, or add anyway).
    Each song is then saved with its PDF in one transaction, so a full tablet never leaves half a song behind.
-   A PDF that holds a share package (js/sharepdf.js) is never added as a song: after the others it goes to Import a share package. */
+   A PDF that holds a share package (js/sharepdf.js) is never added as a song: after the others it goes to Import a share package.
+   One batch at a time, over every way in: a second one would not see the first one's songs yet and add them all again. A box
+   says where it is, with Stop: what was added stays. */
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
+let adding = false;
 export async function addFiles(fileList){
-  const fs = [], packages = [];
-  for(const f of [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) (await packageInPdf(f) ? packages : fs).push(f);
-  if(fs.length) await addPdfs(fs);
-  for(const f of packages) await importPackage(f);          // one at a time: each asks its own question
+  if(adding){ toast('PDFs are still being added. Try again when that is done.'); return; }
+  adding = true;
+  try{ for(const f of await addPdfs([...fileList])) await importPackage(f); }          // one at a time: each asks its own question
+  finally{ adding = false; }
 }
-async function addPdfs(fs){
-  toast(`Adding ${plural(fs.length, 'PDF')}…`);
-  await ensureHashes().catch(() => {});
-  const known = new Set(state.songs.map(s => s.hash).filter(Boolean)), items = [];
-  for(const f of fs){
-    let hash = null;
-    try{ hash = await sha256(await f.arrayBuffer()); }catch(err){}
-    const dup = !!hash && known.has(hash);
-    if(hash) known.add(hash);
-    items.push({f, dup});
-  }
-  const dups = items.filter(x => x.dup);
-  let skipped = 0;
-  if(dups.length && !(await askDuplicates(dups.map(x => x.f.name)))){ skipped = dups.length; }
-  let ok = 0, failed = 0;
-  const unread = [], refused = [];
-  for(const {f, dup} of items){
-    if(dup && skipped) continue;
-    let r;
-    try{ r = await inspect(f); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
-    const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
-    try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
-    catch(err){
-      failed = items.filter(x => !(x.dup && skipped)).length - ok - unread.length - refused.length;
-      await load(); hooks.render();
-      toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
-        : explainError(err));
-      return;
+/* Android's file picker can hand over a PDF with no type and no .pdf in its name: its first bytes say what it is (a zip may hold a
+   stored PDF near its start, so a zip is not one). A file that cannot be read counts as a PDF, so it is named "Could not read". */
+async function looksPdf(f){
+  if(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return true;
+  try{
+    const head = new TextDecoder('latin1').decode(await f.slice(0, 1024).arrayBuffer());
+    return !head.startsWith('PK') && head.includes('%PDF-');
+  }catch(e){ return true; }
+}
+/* Resolves to the share packages among the files, for addFiles() to import (none after Stop). */
+async function addPdfs(files){
+  if(!files.length) return [];
+  let job = busy('Adding PDFs', 'Getting ready…');          // before the first await
+  const packages = [], items = [], notPdf = [], unread = [], refused = [];
+  let ok = 0, skipped = 0, cut = false;                     // cut: Stop left something undone
+  try{
+    await ensureHashes().catch(() => {});
+    const known = new Set(state.songs.map(s => s.hash).filter(Boolean));
+    let k = 0;
+    for(const f of files){
+      if(job.stopped){ cut = true; break; }
+      job.say(`Checking PDF ${++k} of ${files.length}…`);
+      if(!(await looksPdf(f))){ notPdf.push(f.name); continue; }
+      if(await packageInPdf(f)){ packages.push(f); continue; }
+      let hash = null;
+      try{ hash = await sha256(await f.arrayBuffer()); }catch(err){}
+      const dup = !!hash && known.has(hash);
+      if(hash) known.add(hash);
+      items.push({f, dup});
     }
-  }
-  await load(); hooks.render();
+    const dups = items.filter(x => x.dup);
+    if(dups.length && !job.stopped){
+      job.close();                                          // only the question on the screen
+      if(!(await askDuplicates(dups.map(x => x.f.name)))) skipped = dups.length;
+      job = busy('Adding PDFs', 'Getting ready…');
+    }
+    const todo = items.filter(x => !(x.dup && skipped));
+    k = 0;
+    for(const {f} of todo){
+      if(job.stopped){ cut = true; break; }
+      job.say(`Adding PDF ${++k} of ${todo.length}…`);
+      let r;
+      try{ r = await inspect(f); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
+      if(job.stopped){ cut = true; break; }
+      const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
+      try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
+      catch(err){
+        const failed = todo.length - ok - unread.length - refused.length;
+        await load(); job.close(); hooks.render();
+        toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
+          : explainError(err));
+        return packages;
+      }
+    }
+    if(job.stopped && packages.length) cut = true;
+    await load(); job.close(); hooks.render();              // closed first: once a new song shows, it can be tapped
+  } finally { job.close(); }
   const parts = [];
+  if(cut) parts.push('Stopped');
   if(ok) parts.push(`Added ${plural(ok, 'song')}`);
+  else if(cut) parts.push('Nothing was added');
   if(skipped) parts.push(`Skipped ${skipped} already in your library`);
   if(unread.length) parts.push(`Could not read ${unread.join(', ')}`);
   parts.push(...refused.map(why => `${why}, so it was not added`));
+  if(notPdf.length) parts.push(`Not a PDF: ${notPdf.slice(0, 3).join(', ')}${notPdf.length > 3 ? ` and ${notPdf.length - 3} more` : ''}`);
   if(parts.length) toast(parts.join('. ') + (parts.length > 1 ? '.' : ''));
+  return cut ? [] : packages;
 }
 
 /* One question for every PDF that is already in the library. Resolves true for "Add anyway". */
