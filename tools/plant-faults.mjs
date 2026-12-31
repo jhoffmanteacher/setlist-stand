@@ -1456,7 +1456,7 @@ const FAULTS = [
     loop: 'failed saves: setlist', why: 'a refused save is an unhandled rejection with no plain message, as before'},
   {id: 'saves-stale-no-words', file: 'js/saving.js', find: "    toast(stale ? STALE : explainError(err, fail));\n", replace: "    toast(explainError(err, fail));\n",
     loop: 'storage: two windows, one setlist', why: 'an edit refused because another window saved first does not say so'},
-  {id: 'crop-stale-not-read-again', file: 'js/crop.js', find: "if(s){ V.song = s; draw(); hooks.render(); }", replace: "",
+  {id: 'crop-stale-not-read-again', file: 'js/crop.js', find: "else { V.song = s; draw(); }", replace: "",
     loop: 'storage: two windows, crop', why: 'after a crop refused because of another window every further tap is refused too'},
   {id: 'crop-double-tap-stale', file: 'js/crop.js', find: "  if(saving) return false;\n", replace: "",
     loop: 'storage: two windows, crop', why: 'a double tap on Crop says the song was changed in another window'},
