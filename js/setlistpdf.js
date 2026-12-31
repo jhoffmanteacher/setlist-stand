@@ -121,7 +121,7 @@ export function layout(pages){
   let header = [];                                 // page 1's lines above its first heading
   for(const [pi, page] of pages.entries()){
     /* a page number, and on a later page the title printed again, are never songs (Jonathan, 2026-12-13) */
-    let lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && !header.length && title !== null && l.text.toLowerCase() === title.toLowerCase()));
+    let lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && title !== null && l.text.toLowerCase() === title.toLowerCase()));
     const heads = lines.filter(l => SET_HEAD.test(l.text));
     if(pi && header.length) lines = withoutHeader(lines, header, headsTop(heads));
     else if(!pi && heads.length) header = lines.filter(l => l.y < headsTop(heads)).slice(0, HEADER_LINES);
