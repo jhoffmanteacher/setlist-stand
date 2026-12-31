@@ -457,6 +457,26 @@ async function loopStorage(ctx){
   } finally { await A.close(); }
 }
 
+/* ---------- p: the copy counts as a backup for a record dated ahead (another tablet's clock) too: its time passing is no change ---------- */
+async function loopAhead(ctx){
+  const A = await startA(ctx);
+  try{
+    const HOUR = 3600e3, id = live(await libraryOf(A))[0].id;
+    await A.page.evaluate(async ([id, ahead]) => { const st = await import('./js/store.js'); await st.put('songs', id, {...(await st.get('songs', id)), updated: Date.now() + ahead}); }, [id, 2 * HOUR]);
+    await A.page.reload(); await A.page.waitForSelector('#libList [data-open]');
+    const r = await syncTap(A);
+    finished(r, 'the first Sync');
+    assert(SAVED.test(r.text) && await ls(A, 'ss-last-backup'), 'no backup copy was saved and counted: ' + r.text);
+    const nudge = async () => { await A.page.click('#tSets'); await A.page.click('#tLib'); await sleep(400); return A.page.locator('#libNudge').innerText().catch(() => ''); };
+    assert(!/since your last backup/.test(await nudge()), 'the backup reminder shows right after the copy: ' + await nudge());
+    await setClock(A, 3 * HOUR);
+    await A.page.reload(); await A.page.waitForSelector('#libList [data-open]'); await sleep(800);
+    assert(await A.page.evaluate(() => Date.now()) > Number(await ls(A, 'ss-last-backup')) + 2.5 * HOUR, 'test setup: the clock did not move on');
+    assert(!/since your last backup/.test(await nudge()), 'once the time of the record dated ahead has passed, the reminder comes back with nothing changed: ' + await nudge());
+    noErrors(A);
+  } finally { await A.close(); }
+}
+
 export const loops = [
   {name: 'sync backup a: the first Sync makes ONE copy in a marked Backups folder, byte for byte the backup Back up everything makes; a tablet restored from it holds the library; it counts as a backup', run: loopFirst},
   {name: 'sync backup b: the backup reminder goes quiet after a copy and comes back with a change; a second Sync the same day makes no copy and still says "Everything is up to date"', run: loopQuiet},
@@ -473,4 +493,5 @@ export const loops = [
   {name: 'sync backup m: a copy that lacks a chart does not stop the other tablet from making a full one the same day', run: loopPartTwo},
   {name: 'sync backup n: after many copies that lack a chart only the last 4 and the newest full one are left', run: loopPartMany},
   {name: 'sync backup o: a tablet whose storage does not answer while the copy is packed is told that, not that Google failed; the sync is finished', run: loopStorage},
+  {name: 'sync backup p: a record dated ahead is in the copy: the reminder stays off when its time comes', run: loopAhead},
 ];

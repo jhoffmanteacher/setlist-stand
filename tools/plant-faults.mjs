@@ -381,6 +381,8 @@ const FAULTS = [
   {id: 'ensurehashes-stale-hash', file: 'js/store.js', find: '&& cur.updated === s.updated ? {...cur, hash}', replace: '? {...cur, hash}',
     loop: 'a missing hash is not filled in', why: 'a PDF replaced while it was being hashed gets the OLD file\'s hash'},
   /* storage that fails, two windows, the reminder (tools/loops/storage.loop.mjs) */
+  {id: 'drive-copy-ahead-not-noted', file: 'js/drivebackup.js', find: 'String(began)); saveAhead(ahead); }', replace: 'String(began)); }',
+    loop: 'sync backup p', why: 'after a weekly Drive copy the backup reminder comes back, with nothing changed, when the time of a record dated ahead passes'},
   {id: 'storage-gone-message-lost', file: 'js/collections.js', find: 'await load().catch(() => {});          // storage that stopped answering', replace: 'await load();          // storage that stopped answering',
     loop: 'storage: opening again fails too', why: 'reading the library again fails too, and "Something went wrong" takes the place of the message that says to reload'},
   {id: 'storage-full-at-start-unsaid', file: 'js/store.js', find: "e.plain = isQuota(err) ?", replace: "e.plain = false ?",
