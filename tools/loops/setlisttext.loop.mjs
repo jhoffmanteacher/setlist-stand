@@ -151,9 +151,9 @@ const CASES = [
     text: 'Superstition\r\n---\r\nBreak\r\n[Set break 2]\r\n== Intermission ==\r\nBreak My Stride\r\n***\r\nCafé del Mar\r\n# a comment\r\n\r\n', counts: '2 songs found, 5 breaks, 1 not in your Library (a placeholder)'},
   {name: 'nothing found yet.txt', want: [['P', 'Nothing'], ['B', 'Break'], ['P', 'Also nothing']], text: '1. Nothing\n---\n2. Also nothing\n',
     counts: '0 songs found, 1 break, 2 not in your Library (placeholders)', nothingNote: true},
-  /* a number with only a space after it is part of a placeholder's name; "1." and "2)" are numbering */
-  {name: 'a number in the name.txt', want: [['P', '7 Nation Army'], ['P', 'Fifty Ways'], ['P', 'Ninety Nine'], ['S', '1999 - Prince']],
-    text: '7 Nation Army\n1. Fifty Ways\n2) Ninety Nine\n3 1999\n', nothingNote: false},
+  /* a number with only a space after it is part of a placeholder's name where the file does not count it; "1." and "2)" are numbering */
+  {name: 'a number in the name.txt', want: [['P', '7 Nation Army'], ['P', 'Fifty Ways'], ['P', 'Ninety Nine'], ['S', '1999 - Prince'], ['P', 'Quiet One'], ['P', 'Quiet Two']],
+    text: '7 Nation Army\n1. Fifty Ways\n2) Ninety Nine\n3 1999\nQuiet One\nQuiet Two\n', nothingNote: false},
   {name: 'CR and mixed line ends.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52'], ['S', 'War Pigs - Black Sabbath'], ['S', '1999 - Prince']],
     text: 'Superstition\rCafé del Mar\nWar Pigs - Black Sabbath\r\n1999'},
   {name: 'byte-order mark.txt', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Café del Mar - Energy 52']],
@@ -375,10 +375,30 @@ const MORE = [
   {name: 'counting.txt', text: '6 Love\n7 Years\nBreak\n8 Days\n9 Unknown One\n', choices: {'7 Years': '7 Years - Testers'},
     want: [['S', 'Love - Testers'], ['S', '7 Years - Testers'], ['B', 'Break'], ['S', 'Days - Testers'], ['P', 'Unknown One']]},
   /* a number is missing, and "01": still numbering */
-  {name: 'gap.txt', text: '1 Valerie\n2 Love\n4 Pam\n9 Unknown One\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', '9 Unknown One']]},
+  {name: 'gap.txt', text: '1 Valerie\n2 Love\n4 Pam\n9 Unknown One\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', 'Unknown One']]},
   {name: 'zero.txt', text: '01 Pam\n05 Unknown One\n', want: [['S', 'Pam - Testers'], ['P', 'Unknown One']]},
   /* it does not count: a number with only a space is part of the name */
-  {name: 'loose.txt', text: '7 Years\n12 Days\n7. Years\n99 Nothing\n', want: [['S', '7 Years - Testers'], ['P', '12 Days'], ['S', 'Years - Testers'], ['P', '99 Nothing']]},
+  {name: 'loose.txt', text: '7 Years\nKites\n12 Days\nLanterns\n7. Years\nHarbours\n99 Nothing\nMeadows\n',
+    want: [['S', '7 Years - Testers'], ...P('Kites'), ['P', '12 Days'], ...P('Lanterns'), ['S', 'Years - Testers'], ...P('Harbours', '99 Nothing', 'Meadows')]},
+  /* numbering wherever the numbers stand: two columns read across, a countdown, steps of ten or two or four */
+  {name: 'two columns.txt', text: '1 Valerie\n4 Kites\n2 Love\n5 Lanterns\n3 Pam\n6 Harbours\n', want: [['S', 'Valerie - Testers'], ...P('Kites'), ['S', 'Love - Testers'], ...P('Lanterns'), ['S', 'Pam - Testers'], ...P('Harbours')]},
+  {name: 'countdown.txt', text: '4 Valerie\n3 Love\n2 Pam\n1 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', 'Kites']]},
+  {name: 'tens.txt', text: '10 Valerie\n20 Love\n30 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  {name: 'odd.txt', text: '1 Valerie\n3 Love\n5 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  {name: 'fours.txt', text: '2 Valerie\n6 Love\n10 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  /* a tempo in front of every line; the set names are not counted against the numbered lines */
+  {name: 'tempos.txt', text: '120 Valerie\n98 Love\n134 Pam\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers']]},
+  {name: 'tempos in sets.txt', text: 'Set 1\n120 Valerie\nSet 2\n98 Love\nEncore\n134 Kites\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers'], ...P('Encore'), ['P', 'Kites']]},
+  /* one song in each set, each numbered 1 */
+  {name: 'one a set.txt', text: 'Set 1\n1 Valerie\nSet 2\n1 Love\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers']]},
+  /* a run from 1 is numbering for a placeholder's name too */
+  {name: 'one and two.txt', text: '1 Valerie\n2 Kites\n', want: [['S', 'Valerie - Testers'], ['P', 'Kites']]},
+  /* neighbours among other lines count, but two of them are not enough to cut a name that may be theirs */
+  {name: 'neighbours.txt', text: '7 Rivers\nKites\nLanterns\n8 Nights a Week\nHarbours\n', want: P('7 Rivers', 'Kites', 'Lanterns', '8 Nights a Week', 'Harbours')},
+  {name: 'apart.txt', text: '4 Valerie\n7 Years\n5 Love\nKites\nLanterns\nHarbours\nMeadows\nOrchards\n',
+    want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['S', 'Love - Testers'], ...P('Kites', 'Lanterns', 'Harbours', 'Meadows', 'Orchards')]},
+  /* "7 Years" alone among lines with no number is that song, never "Years" */
+  {name: 'alone.txt', text: 'Valerie\n7 Years\nKites\n', want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['P', 'Kites']]},
 ];
 async function moreLoop(ctx){
   const s = await ctx.session();

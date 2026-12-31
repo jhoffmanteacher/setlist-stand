@@ -17,7 +17,7 @@ import {joinColls} from './collections.js';
 import {freeSetName, unique} from './shareimport.js';
 import {explainError} from './errors.js';
 import {track} from './undo.js';
-import {readSetlistPdf, PDF_LIMITS, capoOff} from './setlistpdf.js';
+import {readSetlistPdf, PDF_LIMITS, SET_HEAD, capoOff} from './setlistpdf.js';
 import {importDate, gigLong} from './gigdate.js';
 import {packageInPdf} from './sharepdf.js';
 
@@ -104,9 +104,11 @@ export function matchLine(line, songs){
    'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'ph' (no match: a placeholder named `name`), 'none'
    (a line too long for a song name: left out). Empty lines and comments ('#') are left out. Resolves to
    {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song).
-   A number with only a space after it is numbering only when the file counts: the numbered line before it is one lower, or
-   the one after it one higher (a number or two may be missing next to lines that count), or it is written "01". Counting, it comes off, and a whole line that also names another song is a choice of both.
-   Not counting, the whole line is the name ("7 Years" is never the song "Years"). */
+   A number with only a space after it is numbering only when the line counts: the number one lower or one higher is anywhere
+   among the numbered lines, or it is 1, or written "01" to "09", or most of the file is numbered (3 lines or more, 70% of the
+   lines that are not breaks or set names). Counting, it comes off, and a whole line that also names another song is a choice of
+   both. Not counting, the whole line is the name ("7 Years" is never the song "Years"). A placeholder loses such a number only
+   when that is sure ("7 Years" over "8 Days a Week" keep theirs). */
 export function planText(text, allSongs){
   const songs = allSongs.filter(s => !s.archived);       // an archived song is never used (Jonathan, 2026-12-12): its line matches the live copy, or becomes a placeholder
   const raw = String(text).split(/\r\n|\r|\n/);
@@ -117,20 +119,20 @@ export function planText(text, allSongs){
     if(rows.length >= LIMITS.maxLines) return {error:'too many'};
     rows.push({n:i + 1, t});
   }
-  /* which lines count with their neighbours (breaks are not counted) */
-  const numbered = rows.filter(r => NUMBER.test(r.t) && !breakName(stripBullet(r.t)));
-  numbered.forEach((r, k) => {
-    const num = x => x ? +NUMBER.exec(x.t)[1] : NaN, me = num(r);
-    r.num = me;
-    r.counts = num(numbered[k - 1]) === me - 1 || num(numbered[k + 1]) === me + 1 || /^\(?#?0\d\D/.test(r.t);
-  });
-  const sure = new Set(numbered.filter(r => r.counts)), near = d => d === 2 || d === 3;       // 1, 2, 4: a gap in the counting
-  numbered.forEach((r, k) => {
-    const a = numbered[k - 1], b = numbered[k + 1];
-    if((sure.has(a) && near(r.num - a.num)) || (sure.has(b) && near(b.num - r.num))) r.counts = true;
-  });
+  /* which numbers are numbering (breaks are not counted). Sets of numbers, never a search for each line. */
+  const named = rows.filter(r => { const bare = stripBullet(r.t); return !breakName(bare || r.t) && !SET_HEAD.test(bare || r.t); });
+  const numbered = named.filter(r => NUMBER.test(r.t));
+  const nums = new Set(numbered.map(r => r.num = +NUMBER.exec(r.t)[1]));
+  const most = numbered.length >= 3 && numbered.length >= 0.7 * named.length;
+  let run = 0; while(nums.has(run + 1)) run++;              // 1, 2, 3 ... up to here
+  for(const r of numbered){
+    r.zero = /^\(?#?0[1-9]\D/.test(r.t);
+    r.counts = most || r.num === 1 || r.zero || nums.has(r.num - 1) || nums.has(r.num + 1);
+  }
+  const many = numbered.filter(r => r.counts).length >= 3;
+  for(const r of numbered) r.sure = r.counts && (many || r.zero || (r.num >= 1 && r.num <= run));
   const lines = [];
-  for(const {n, t, counts} of rows){
+  for(const {n, t, counts, sure} of rows){
     const shown = [...t].length > LIMITS.maxLine ? [...t].slice(0, 60).join('') + '…' : t;
     const ln = {n, text:shown};
     lines.push(ln);
@@ -150,7 +152,7 @@ export function planText(text, allSongs){
     if(hit.length === 1){ ln.kind = 'song'; ln.ids = [hit[0].id]; }
     else if(hit.length > 1){ ln.kind = 'choice'; ln.ids = hit.map(s => s.id); }
     else if(brk){ ln.kind = 'break'; ln.name = brk; }
-    else { ln.kind = 'ph'; ln.name = spaced && !counts ? t : bare || t; }    // "7 Nation Army" in a file that does not count
+    else { ln.kind = 'ph'; ln.name = spaced && !sure ? t : bare || t; }      // "7 Nation Army" where the numbering is not sure
   }
   if(!lines.length) return {error:'empty'};
   const c = k => lines.filter(l => l.kind === k).length;

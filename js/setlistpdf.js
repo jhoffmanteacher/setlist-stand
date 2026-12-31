@@ -29,7 +29,7 @@ import {} from './util.js';                          // installs the pdf.js stan
 export const PDF_LIMITS = {maxBytes:20 * 1024 * 1024, maxPages:10, maxItems:20000};
 
 const WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-const SET_HEAD = new RegExp(`^(?:set\\s*(?:\\d{1,2}|[ivx]{1,4}|${WORDS.join('|')})|encore)\\s*:?$`, 'i');
+export const SET_HEAD = new RegExp(`^(?:set\\s*(?:\\d{1,2}|[ivx]{1,4}|${WORDS.join('|')})|encore)\\s*:?$`, 'i');
 const END_HEAD = /^(?:alternates?|alts?|extras?|spares?|backups?|reserves?|legend|key|notes?)\s*:?$/i;
 const tidy = s => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 /* The number of a set heading ("Set 2", "SET II", "Set two" -> 2; "Encore" -> after every set), or null. */

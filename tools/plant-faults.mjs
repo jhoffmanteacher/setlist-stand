@@ -1371,6 +1371,8 @@ const FAULTS = [
     loop: 'sets that run over pages', why: '"7 Years" is imported as the song "Years"'},
   {id: 'settext-counting-never-asks', file: 'js/setlisttext.js', find: 'return [...h, ...w.filter(s => !h.includes(s))];', replace: 'return h.length ? h : w;',
     loop: 'sets that run over pages', why: 'in a numbered list the line "7 Years" silently takes the song "Years"'},
+  {id: 'settext-number-needs-the-line-before', file: 'js/setlisttext.js', find: 'nums.has(r.num - 1) || nums.has(r.num + 1);', replace: 'false;',
+    loop: 'setlisttext: sets', why: 'a numbered list whose numbers are not on lines next to each other comes in as placeholders although the songs are in the Library'},
   {id: 'settext-write-split', file: 'js/setlisttext.js', find: "  try{ await putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}]); }", replace: "  try{ await putAll([{store:'sets', key:id, value:{id, name:setName, items:[], colls:joinColls(), created:t, updated:t}}]); await putAll([{store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}}]); }",
     loop: 'setlisttext', why: 'the setlist is written in two steps: a failure between them leaves an empty setlist behind'},
   /* Import chart updates (js/chartupdate.js, js/chartfile.js, js/newversion.js) */
