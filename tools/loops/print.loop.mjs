@@ -10,6 +10,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
+import {passMarks, readPackage} from './share-lib.mjs';
 
 const PL = requireUmd(path.join(ROOT, 'vendor', 'pdf-lib.min.js'));
 const PW = 612, PH = 792;                                  // fixture page size (letter, points)
@@ -1223,6 +1224,94 @@ export const loops = [
     const ok = await boxOf(page, 'left', 0, {c: RED, aMin: .5}, [0, .75, 1, .85]);
     assert(ok.n > 50, 'the proper red stroke did not print red: ' + bb(ok));
     noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'print: a chart that will not read is named and the others still go (Download all, Share, Download PDF); a row whose song is not on this tablet is said; storage that answers nothing still stops the job', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const files = [];
+    for(const [i, name] of ['Keep', 'Broken', 'Last'].entries()){
+      const doc = await PL.PDFDocument.create(), font = await doc.embedFont(PL.StandardFonts.HelveticaBold);
+      doc.addPage([PW, PH]).drawText(`${name} chart ${'x'.repeat(i * 40)}`, {x: 20, y: 740, size: 10, font, color: PL.rgb(0, 0, 0)});
+      const f = path.join(TMP, `unread-${name}.pdf`);
+      fs.writeFileSync(f, await doc.save());
+      files.push(f);
+    }
+    const ids = await importFiles(page, files), [K, B, L] = ['Keep', 'Broken', 'Last'].map(n => ids[`unread-${n}.pdf`]);
+    const songs = await songsById(page), size = fs.statSync(files[1]).size;
+    assert(files.filter(f => fs.statSync(f).size === size).length === 1, 'test setup: two charts of one size');
+    const setId = await newSetId(page, 'Three');
+    for(const id of [K, B, L]) await addSong(page, songs[id].title);
+    /* a row for a song that has not arrived on this tablet */
+    const st = (await idbAll(page, 'sets'))[setId];
+    await idbPut(page, 'sets', setId, {...st, items: [...st.items, {type: 'song', id: 'not-here-yet'}]});
+    /* reads fail in this page until it is reloaded: the Blob of chart B, and/or records by store/key */
+    const failing = async (blobs, gets = []) => {
+      await s.goto();
+      await page.evaluate(([blobs, gets]) => {
+        const no = () => new DOMException('The requested file could not be read', 'NotReadableError');
+        const read = Blob.prototype.arrayBuffer;
+        Blob.prototype.arrayBuffer = function(){ return blobs.includes(this.size) && !(this instanceof File) ? Promise.reject(no()) : read.call(this); };
+        const get = IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get = function(k){ if(gets.includes(this.name + '/' + k)) throw no(); return get.call(this, k); };
+      }, [blobs, gets]);
+    };
+    const away = '1 song in this setlist is not on this tablet yet and was left out.';
+    const before = await snapshot(page);
+    for(const [what, blobs, gets] of [['the file will not open', [size], []], ['the stored record of the file will not read', [], ['files/' + B]]]){
+      await failing(blobs, gets);
+      const r = await downloadAllRun(page);
+      assert(r.end === 'Zip saved' && r.dls.length === 1, `${what}: Download all ended on "${r.end}" (${r.toast})`);
+      assert(fmt(r.items) === fmt([`Three: ${songs[B].title} could not be read on this tablet`, `Three: ${away}`]), `${what}: the box lists ${fmt(r.items)}`);
+      const z = await readZip(r.dls[0]);
+      assert(fmt(Object.keys(z.files)) === fmt(['Setlists/Three.txt', `Songs/${songs[K].title}.pdf`, `Songs/${songs[L].title}.pdf`].sort()), `${what}: the zip holds ${fmt(Object.keys(z.files))}`);
+      assert(z.files['Setlists/Three.txt'].toString().includes(`2. ${songs[B].title} (could not be read on this tablet)`), `${what}: the list file reads ${z.files['Setlists/Three.txt']}`);
+
+      await failing(blobs, gets);
+      await openSetById(page, setId);
+      await openSetMenu(page, 'share');
+      const dl = await download(page, () => passMarks(page));
+      const box = page.locator('.modal [role=dialog]', {hasText: 'Package saved'});
+      await box.waitFor({timeout: 20000});
+      const said = await box.textContent();
+      assert(said.includes(`1 song could not be read on this tablet and was left out: ${songs[B].title}.`) && said.includes(away) && !/had no PDF/.test(said), `${what}: the share box says ${said}`);
+      await page.click('.modal [data-x]');
+      const pk = await readPackage(dl.file);
+      assert(fmt(pk.share.songs.map(x => x.hash)) === fmt([K, L].map(id => songs[id].hash)) && pk.share.setlist.items.length === 2, `${what}: the package holds ${pk.text}`);
+
+      await failing(blobs, gets);
+      await openSetById(page, setId);
+      await openSetMenu(page, 'print');
+      await page.locator('.modal [data-ok]').click();
+      await page.waitForFunction(() => document.querySelector('.modal #printLocked'), null, {timeout: 30000})
+        .catch(async () => { throw new Error(`${what}: Download PDF did not name the chart. Dialog "${await dialogText(page)}", toast "${await page.locator('#toast').textContent()}"`); });
+      assert(fmt((await page.locator('.modal li').allTextContents()).map(x => x.trim())) === fmt([`${songs[B].title} could not be read, so it can't be printed.`]), `${what}: ${await dialogText(page)}`);
+      const pdf = await download(page, () => page.click('.modal [data-without]'));
+      await page.waitForFunction(() => /PDF saved/.test(document.querySelector('#toast').textContent + document.querySelector('.modal')?.textContent));
+      const shown = (await page.locator('#toast').textContent()) + (await page.locator('.modal').count() ? await dialogText(page) : '');
+      assert(shown.includes(away), `${what}: Download PDF does not say that a song is not here: ${shown}`);
+      const pages = await renderPdf(page, 'unread', await fsp.readFile(pdf.file), 1);
+      assert(pages.length === 2 && pages[0].text.includes('Keep chart') && pages[1].text.includes('Last chart'), `${what}: the PDF holds ${fmt(pages.map(p => p.text))}`);
+    }
+
+    /* the song's own record will not read either: the storage as a whole, so nothing is made */
+    await failing([], ['files/' + B, 'songs/' + B]);
+    const r = await downloadAllRun(page);
+    assert(r.end === 'closed' && !r.dls.length && r.toast, `storage not answering: Download all ended on "${r.end}" with ${r.dls.length} downloads (${r.toast})`);
+    await failing([], ['files/' + B, 'songs/' + B]);
+    await openSetById(page, setId);
+    await openSetMenu(page, 'share');
+    await page.waitForFunction(() => /could not|couldn|storage|reload/i.test(document.querySelector('#toast').textContent) && !document.querySelector('.modal'), null, {timeout: 20000});
+    await failing([], ['files/' + B, 'songs/' + B]);
+    await openSetById(page, setId);
+    await openSetMenu(page, 'print');
+    await page.locator('.modal [data-ok]').click();
+    await page.waitForFunction(() => /Could not make the PDF/.test(document.querySelector('#toast').textContent) && !document.querySelector('.modal'), null, {timeout: 20000});
+    await s.goto();
+    const d = diff(before, await snapshot(page));
+    assert(!d.length, 'the library changed: ' + d.join('; '));
   } finally { await s.close(); }
 }},
 

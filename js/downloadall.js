@@ -1,8 +1,8 @@
 import {esc, modal, busy, toast, fileName, saveBlob, canShareFile, shareBlob} from './util.js';
-import {get, liveItems, songById} from './store.js';
+import {liveItems, songById} from './store.js';
 import {explainError} from './errors.js';
 import {gigOf, gigLong} from './gigdate.js';
-import {setBaseName} from './print.js';
+import {setBaseName, storedChart, awayLine} from './print.js';
 
 /* Download all: one zip with every chart of the setlists the Setlists list shows, each chart ONCE (Songs/<title>.pdf, the stored
    bytes exactly as they are, so a chart used in twelve setlists is in the zip once), and one small list file per setlist
@@ -39,9 +39,11 @@ function notice(title, text){
   });
 }
 
+const noPdf = 'has no PDF on this tablet', badPdf = 'could not be read on this tablet';
+
 /* The list file of one setlist: its name, its date in words, then the songs numbered and the breaks as they come. A song whose PDF
-   is not on this tablet is listed and says so. */
-export function listText(st, fileOf){
+   is not on this tablet, or will not read (`unread`), is listed and says so. */
+export function listText(st, fileOf, unread = new Set()){
   const lines = [st.name], g = gigOf(st);
   if(g) lines.push(gigLong(g));
   lines.push('');
@@ -49,7 +51,7 @@ export function listText(st, fileOf){
   for(const it of liveItems(st)){
     if(it.type === 'break' && it.placeholder === true) lines.push(`- ${it.name} (not in the Library)`);      // a placeholder: no chart, not numbered
     else if(it.type === 'break') lines.push(`--- ${it.name} ---`);
-    else lines.push(`${++k}. ${titleOf(it.id)}${fileOf.has(it.id) ? '' : ' (no PDF on this tablet)'}`);
+    else lines.push(`${++k}. ${titleOf(it.id)}${fileOf.has(it.id) ? '' : unread.has(it.id) ? ` (${badPdf})` : ' (no PDF on this tablet)'}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -60,16 +62,19 @@ export function downloadAll(sets, coll){
   const m = modal(`<h2>Download all setlists</h2><p class="hint">Makes one zip file with each chart once, and a list of songs for each of your ${list.length} setlist${list.length == 1 ? '' : 's'}.${skipped ? ` ${skipped} setlist${skipped == 1 ? ' has' : 's have'} no songs and ${skipped == 1 ? 'is' : 'are'} skipped.` : ''} Charts are saved as they are, without your marks. To print a setlist with your marks, open it and tap Download PDF.</p>
     <div class="btns"><button data-x>Cancel</button><button class="pri" data-ok>Make zip</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
-  m.querySelector('[data-ok]').onclick = () => { m.remove(); run(list, coll); };
+  m.querySelector('[data-ok]').onclick = () => { m.remove(); run(list, coll, sets); };
 }
 
-async function run(list, coll){
+async function run(list, coll, shown){
   const job = busy('Downloading setlists', 'Getting ready…');            // before the first await: Escape and Stop reach this box
   const stopped = () => { job.close(); toast('Stopped. Nothing was downloaded.'); };
   try{
     const ids = [...new Set(list.flatMap(songIdsOf))];
-    let size = 0; const have = [];
-    for(const id of ids){ const b = await get('files', id); if(b){ size += b.size; have.push(id); } }
+    let size = 0; const have = [], unread = new Set();                    // unread: charts that will not read; the rest still go
+    for(const id of ids){
+      const c = await storedChart(id, false);
+      if(c && c.unreadable) unread.add(id); else if(c){ size += c.size; have.push(id); }
+    }
     if(size > limits.maxBytes){ job.close(); await notice(...TOO_MUCH); return; }
     if(job.stopped) return stopped();
     const zip = new JSZip(), fileOf = new Map();
@@ -77,13 +82,16 @@ async function run(list, coll){
     for(const [i, id] of have.entries()){
       if(job.stopped) return stopped();
       job.say(`Adding chart ${i + 1} of ${have.length}: ${titleOf(id)}…`);
-      const b = await get('files', id);
-      if(!b){ fileOf.delete(id); continue; }                              // deleted while this runs: listed as having no PDF
-      zip.file(fileOf.get(id), await b.arrayBuffer());                    // the bytes as they are; nothing is stored again
+      const c = await storedChart(id);
+      if(c && c.unreadable) unread.add(id);
+      if(!c || c.unreadable){ fileOf.delete(id); continue; }              // (none: deleted while this runs, listed as having no PDF)
+      zip.file(fileOf.get(id), c.buf);                                    // the bytes as they are; nothing is stored again
     }
-    uniqueNames(list.map(setBaseName), '.txt').forEach((n, i) => zip.file('Setlists/' + n, listText(list[i], fileOf)));
+    uniqueNames(list.map(setBaseName), '.txt').forEach((n, i) => zip.file('Setlists/' + n, listText(list[i], fileOf, unread)));
     const left = [];
-    for(const st of list) for(const id of new Set(songIdsOf(st))) if(!fileOf.has(id)) left.push({set:st.name, title:titleOf(id)});
+    for(const st of list) for(const id of new Set(songIdsOf(st))) if(!fileOf.has(id)) left.push(`${st.name}: ${titleOf(id)} ${unread.has(id) ? badPdf : noPdf}`);
+    /* rows whose song has not arrived here: every setlist shown, the ones skipped for having nothing else too */
+    for(const st of shown){ const away = awayLine(st); if(away) left.push(`${st.name}: ${away}`); }
     if(job.stopped) return stopped();                                      // Stop on the last chart: do not build a zip that is then thrown away
     job.say('Making the zip file…');
     const blob = await zip.generateAsync({type:'blob', compression:'STORE'}, m => { if(!job.stopped) job.say(`Making the zip file… ${Math.round(m.percent)}%`); });
@@ -100,7 +108,7 @@ function finish(blob, name, charts, lists, left){
   const share = canShareFile(blob, name);
   if(!left.length && !share){ toast(`Saved ${charts} chart${charts == 1 ? '' : 's'} and ${lists} setlist${lists == 1 ? '' : 's'}`); return; }
   const m = modal(`<h2>Zip saved</h2><p class="hint">${esc(charts)} chart${charts == 1 ? '' : 's'} and ${esc(lists)} setlist${lists == 1 ? '' : 's'} in ${esc(name)}, in your downloads.</p>
-    ${left.length ? `<p class="hint">Not in the zip:</p><ul class="locked left">${left.map(x => `<li>${esc(x.set)}: ${esc(x.title)} has no PDF on this tablet</li>`).join('')}</ul>` : ''}
+    ${left.length ? `<p class="hint">Not in the zip:</p><ul class="locked left">${left.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="btns">${share ? '<button data-share>Share…</button>' : ''}<button class="pri" data-x>Done</button></div>`);
   m.querySelector('[data-x]').onclick = () => m.remove();
   if(share) m.querySelector('[data-share]').onclick = () => shareBlob(blob, name);
