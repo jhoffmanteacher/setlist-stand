@@ -206,4 +206,76 @@ export const loops = [
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
     } finally { await s.close(); }
   }},
+  {name: 'reopen 5: a song the app put back by itself (also after an update reload) is not stored again until a tap or key, so a chart that closes the app comes back once; a tap or a pedal key stores it 3 s later', async run(ctx){
+    const s = await start(ctx);
+    /* the app goes to the background */
+    const hide = page => page.evaluate(() => { Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true}); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState; });
+    const putBack = async (line, what) => { await s.page.close(); const page = await launch(s); await at(page, s.ids.titles.three, line, what); return page; };
+    const storedAt = (page, n) => waitFor(async () => { const r = JSON.parse((await state(page)).stored || 'null'); return r && r.qi === 2 && r.page === n; },
+      async () => `page ${n} was not stored: ` + show(await state(page)), 6000);
+    try{
+      await toPageTwo(s);
+      let page = await putBack('Page 2 of 3', 'put back');
+      await sleep(4000);                                       // nobody touches it
+      assert((await state(page)).stored === null, 'a song nobody touched was stored again: ' + show(await state(page)));
+      await hide(page);
+      assert((await state(page)).stored === null, 'going to the background stored a song nobody touched: ' + show(await state(page)));
+      await page.close();
+      await onLibrary(await launch(s), 'put back, not touched, the app closed again');
+      /* a tap that turns nothing (the middle of the page) */
+      await toPageTwo(s);
+      page = await putBack('Page 2 of 3', 'put back, before the tap');
+      await sleep(3600);
+      await page.mouse.click(400, 700);
+      await hide(page);
+      assert((await state(page)).stored === null, 'stored at once after the tap: the 3 s did not start anew: ' + show(await state(page)));
+      await storedAt(page, 2);
+      page = await putBack('Page 2 of 3', 'closed after the tap');
+      /* a pedal key, which turns the page */
+      await page.keyboard.press('ArrowRight');
+      await at(page, s.ids.titles.three, 'Page 3 of 3', 'the pedal did not turn');
+      await storedAt(page, 3);
+      page = await putBack('Page 3 of 3', 'closed after the pedal turn');
+      /* put back after an update reload: the same rule */
+      await page.evaluate(q => sessionStorage.setItem('ss-resume', JSON.stringify({queue: q, qi: 2, page: 3})),
+        [{type: 'song', id: s.ids.one}, {type: 'break', id: 'brk1', name: 'Half time'}, {type: 'song', id: s.ids.three}, {type: 'song', id: s.ids.two}]);
+      await reload(page);
+      await at(page, s.ids.titles.three, 'Page 3 of 3', 'after an update reload');
+      await sleep(4000);
+      assert((await state(page)).stored === null, 'put back after an update reload and not touched, it was stored: ' + show(await state(page)));
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+  }},
+  {name: 'reopen 6: where the browser counts a tap only at its end (Safari), the first tap still gives the song its one history entry and full screen once; a pedal key it does not count still has the song stored', async run(ctx){
+    /* this browser made to answer as the other one: after `picky` is set, a press is counted at touchend or click only */
+    const s = await start(ctx, () => {
+      if(!sessionStorage.getItem('picky')) return;
+      const mm = window.matchMedia.bind(window);
+      window.matchMedia = q => /display-mode:\s*standalone/.test(q) ? {matches: true, media: q, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){}} : mm(q);
+      Object.defineProperty(Navigator.prototype, 'userActivation', {configurable: true, get: () => ({isActive: ['touchend', 'click'].includes(window.event?.type), hasBeenActive: true})});
+      window.__fs = 0;
+      Element.prototype.requestFullscreen = () => { window.__fs++; return Promise.resolve(); };
+    });
+    try{
+      await toPageTwo(s);
+      await s.page.evaluate(() => sessionStorage.setItem('picky', '1'));
+      await reload(s.page);
+      await at(s.page, s.ids.titles.three, 'Page 2 of 3', 'after a reload');
+      const fs0 = await s.page.evaluate(() => window.__fs);      // the start asks too, with no tap (refused by a real browser)
+      await s.page.touchscreen.tap(400, 700);                  // the middle of the page: shows or hides the bar
+      await waitFor(async () => (await state(s.page)).entry === 'viewer', async () => 'a tap counted only at its end pushed no entry: ' + show(await state(s.page)));
+      await sleep(700);
+      const got = await s.page.evaluate(() => ({fs: window.__fs, depth: history.state && history.state.d, hidden: document.querySelector('#viewer').classList.contains('hide')}));
+      assert(got.fs - fs0 === 1 && got.depth === 1 && got.hidden, `the one tap: full screen asked ${got.fs - fs0} times, history depth ${got.depth}, bar hidden ${got.hidden}`);
+      /* a pedal key this browser counts for nothing */
+      await waitFor(async () => (await state(s.page)).stored !== null, 'the tap did not have the song stored', 6000);
+      await reload(s.page);
+      await at(s.page, s.ids.titles.three, 'Page 2 of 3', 'after a second reload');
+      await sleep(3600);
+      await s.page.keyboard.press('ArrowRight');
+      await at(s.page, s.ids.titles.three, 'Page 3 of 3', 'the pedal did not turn');
+      await waitFor(async () => JSON.parse((await state(s.page)).stored || 'null')?.page === 3, async () => 'the page the pedal turned to was not stored: ' + show(await state(s.page)), 6000);
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+  }},
 ];
