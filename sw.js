@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-30-5';
+const VERSION = '2026-12-31-1';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -155,7 +155,7 @@ const HASHES = {
   'js/awake.js': 'c6cb017db3f202560a0b7a0f89437b3645edaee8883d86934ad15a9d55dc1b7a',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
   'js/backnav.js': 'ce1de8c3462786d6c529261f3d4079720eb03d6ba000c44cff8ea5ad59ef36ed',
-  'js/backup.js': '5905e090e5543abae4c367b2f172761638123ee08db4139f8085873d8c0baaee',
+  'js/backup.js': 'f00c184474cb6c93ca893191323de6995e842f2da41d5c97804bb3bfe705188a',
   'js/boot.js': '638cf5d14df3670586b713150c0e7057e1603ca8f33a4e9c90c4022bc87afdb3',
   'js/capocopy.js': '186ac0e33484b6c19fbc798a24c7fca999c684b70b6d0ab7fbf47574855435af',
   'js/chartfile.js': '6171c7aeeb260d73d3c308b849e9a3a7e3a56e2b8ef3452b5e48cad449bf26f1',
@@ -165,7 +165,7 @@ const HASHES = {
   'js/chordpanel.js': '930f4be3861b9419db7dae7c6585ed3dba53598df960ac2aa51ff45e443ba076',
   'js/chordpdf.js': 'febed05cc573e6c852ac49897322178422c6edf636652db3e2b9807eee2f0e2c',
   'js/chordswap.js': '038957b03c31286332ac62d66569bdf916abde0a187f3d7af4b9711ebc755c3c',
-  'js/chordtext.js': '2d1859a9f75a9f10282a62a448dd4534df3c683f171ba510b250884dbaca881d',
+  'js/chordtext.js': '335fe387c4f21d4882f6e6bb3d1300c1c8d4806b365e631e0e3be647bf542eb0',
   'js/collections.js': '8630feaf01f85663be3409dd8fbb209ea4241128e11892b8a4b1289af2cb3058',
   'js/copysong.js': '02aaa57d009eff47ebfb4cd561f4c98c87558c92a1285c01b92fbeda0ecdb547',
   'js/crop.js': '9e6a135eaba3b9cf27e3cda85e0d6f2439238940f6e58a95a524867cc94c721c',
@@ -176,7 +176,7 @@ const HASHES = {
   'js/drawguard.js': '1dafa212080eb146af2fe4636c94d6d02da35206f454fff93d023c73e954665d',
   'js/drive.js': '25261083d1bc431f9865de4f01bc666c7abf88f478f91b01c7568c4d14ba8afd',
   'js/driveaccount.js': '046e1c303c8749f9215b85df42e76f6a4e994fefdfc09bed0ff99c325d3a5463',
-  'js/drivebackup.js': '5bf4e4638cd314338c0e736f13f14298b479283dbc3dca2375abab3a8e2c0c28',
+  'js/drivebackup.js': 'bb15e6a566e44c0d84873bf4e53deddcb19a3e983afe0658522708c5280ed766',
   'js/driveconfig.js': '40d2d34a011e08376794c6b50996c4ce05df8d379f1432620296e6277347bea0',
   'js/driveops.js': '34566ea8c68d755def91d4decd6146a947281a04e1942357dd58a9cc1272194f',
   'js/drop.js': 'f8de9b606aaae72032bc68feae316a06bd956c40044bb1430ada72aba0f3e5cf',
@@ -226,9 +226,9 @@ const HASHES = {
   'js/songsets.js': 'fa6bab39e4b21449dd70f3d5e3544f37bcba5b22ca0c047324e80f2db14ba711',
   'js/split.js': '5d0727a7a1aa8f24fbf61f2261b85609cca3671ec4ad76cf3b78149e36167ce8',
   'js/store.js': '2195d3a7044bf3eec87123451e60f3feac983689d28ea0e14fbc8c8df67219d1',
-  'js/sync.js': '876fe6ab60ec9fd7ba828d79786459e0234e5b56ee5e788f79edca8ea87c0223',
-  'js/syncapply.js': 'a7cbb5248d6215cb2efdd4590383759c4271dc5f0cc9ed95d1171a76b87a7cb5',
-  'js/syncdialogs.js': 'b154e35adc783cf0e8e6e5865eaa7b5e89e74905b0b9b965fabb8927dc454741',
+  'js/sync.js': '4e26c83291d42bfff6966910fcc312677d444af8512055ebd7e7700fe581151f',
+  'js/syncapply.js': '798ff8c114aefa7d6961da8afcd29d597e88d38d53915bbea481757ee59becf8',
+  'js/syncdialogs.js': 'cac66124dff60349c5bd2af50131989b998f1658bab16e599423feac6f00a052',
   'js/syncink.js': 'bb138ade0557f6c4c9d48c5c431aa9cc99b2aada4ab93f0cb750fd157e36d5ea',
   'js/synckeep.js': 'ea58fb105ff2ca5503c005c7153dde375e448fe9da24c3431dd2a2ec1ae4ebad',
   'js/syncmarks.js': 'f822c83e66a4cbd331bf07d4cb407c631ec33840771d67a34765d568cbe5d7e3',

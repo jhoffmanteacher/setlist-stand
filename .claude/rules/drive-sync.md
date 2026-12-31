@@ -56,14 +56,14 @@ The rule: a sync never loses a chart or a live mark that a tablet or Drive held,
 ## What the report says about both tablets (`ss-sync-agreed`; 2026-12-30)
 
 When both tablets changed one record, one version is thrown away and the report must say so. "Edited since this tablet last synced" missed many of those, so each tablet keeps, in localStorage, the version of every record it and Drive last both had. It changes the REPORT only, never what the sync does.
-- `ctx.agreed` (`at`): noted by `survey()` for every record both sides hold alike, and by `ctx.agree()` after each upload Drive took and each download written. Saved at once each time: an app closed mid-run must not call what it already brought its own change. NOT saved again on the way out (an older map would write over another tab's).
+- `ctx.agreed` (`at`): noted by `survey()` for every record both sides hold alike, and by `ctx.agree()` after each upload Drive took and each download written. Saved at once each time: an app closed mid-run must not call what it already brought its own change. NOT saved again on the way out (an older map would write over another tab's). Each save first takes over what another tab has agreed since, the newer time winning.
 - `changedOnBoth()` (`js/syncplan.js`): both sides newer than the agreed version. A side that is OLDER was put back by a restore and did not change it. No entry (the first sync of this version, another folder, a storage too full to keep the map: then the entry is removed): the older rule.
 - `clash` travels with the work item and goes into `rep.both` only once that item is really written; it is there too when the run stops or fails later.
 - `out`: a record sent whose answer never came. The next `survey()` that finds exactly that version on Drive takes it as agreed and says the clash then.
 - Known and accepted: an answer lost AND the same record changed on the other tablet before this one looks again; an app closed between the write and the report; both tablets syncing in the same seconds.
 - Loops: `--only "sync both"`.
 
-One stored chart that cannot be read skips that song and the sync goes on (`storedPdf()` in `js/syncapply.js`); five different ones in a row stop the run ("This tablet's storage is not answering"). A chart here that cannot be read is never replaced, because it could not be kept.
+One stored chart that cannot be read skips that song and the sync goes on (`storedPdf()` in `js/syncapply.js`); from the fifth different one in a row the song's own record is read too, and only when that fails as well does the run stop ("This tablet's storage is not answering"): damaged charts are always in a row once the good ones are on Drive. A chart here that cannot be read is never replaced, because it could not be kept.
 
 `ghostRows()`: a setlist here can name a song that was deleted on the other tablet before this one ever had it. Its deletion marker is brought down, so the row "Song not on this tablet yet" goes; it is not counted and not in the report.
 
