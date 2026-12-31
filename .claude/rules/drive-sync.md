@@ -53,6 +53,20 @@ The rule: a sync never loses a chart or a live mark that a tablet or Drive held,
 - Known and accepted: an old copy deleted before the first sync after its New version is archived again from Drive; both tablets may end up with a copy of one old chart, and the second can show a mark erased elsewhere; a copy whose page can never go up keeps the song's page waiting, said under Skipped; a tablet still on a version before 2026-12-22 replaces charts in Drive the old way.
 - Loops: `--only "sync keep"`.
 
+## What the report says about both tablets (`ss-sync-agreed`; 2026-12-30)
+
+When both tablets changed one record, one version is thrown away and the report must say so. "Edited since this tablet last synced" missed many of those, so each tablet keeps, in localStorage, the version of every record it and Drive last both had. It changes the REPORT only, never what the sync does.
+- `ctx.agreed` (`at`): noted by `survey()` for every record both sides hold alike, and by `ctx.agree()` after each upload Drive took and each download written. Saved at once each time: an app closed mid-run must not call what it already brought its own change. NOT saved again on the way out (an older map would write over another tab's). Each save first takes over what another tab has agreed since, the newer time winning.
+- `changedOnBoth()` (`js/syncplan.js`): both sides newer than the agreed version. A side that is OLDER was put back by a restore and did not change it. No entry (the first sync of this version, another folder, a storage too full to keep the map: then the entry is removed): the older rule.
+- `clash` travels with the work item and goes into `rep.both` only once that item is really written; it is there too when the run stops or fails later.
+- `out`: a record sent whose answer never came. The next `survey()` that finds exactly that version on Drive takes it as agreed and says the clash then.
+- Known and accepted: an answer lost AND the same record changed on the other tablet before this one looks again; an app closed between the write and the report; both tablets syncing in the same seconds.
+- Loops: `--only "sync both"`.
+
+One stored chart that cannot be read skips that song and the sync goes on (`storedPdf()` in `js/syncapply.js`); from the fifth different one in a row the song's own record is read too, and only when that fails as well does the run stop ("This tablet's storage is not answering"): damaged charts are always in a row once the good ones are on Drive. A chart here that cannot be read is never replaced, because it could not be kept.
+
+`ghostRows()`: a setlist here can name a song that was deleted on the other tablet before this one ever had it. Its deletion marker is brought down, so the row "Song not on this tablet yet" goes; it is not counted and not in the report.
+
 ## Which Google account (`js/driveaccount.js`; 2026-12-22)
 
 After a sign-in the app asks Drive one thing by itself, `GET /drive/v3/about?fields=user(emailAddress,permissionId)` (inside the agreed CSP path and the `drive.file` scope): the status line says "Connected to Google Drive as <address> until ...". The answer is kept in memory for that sign-in only (`signInNumber()`). When a sync starts, the account goes into `ss-google-account`; if the next sync is signed in to another one, "A different Google account" asks first (Cancel, Use another account = Google's own list of accounts, Sync with this account). If Google does not answer within 10 s the sync goes on without the question. The address comes from Google: checked, and always through `esc()`. Loops: `--only "sync account"`.
@@ -61,6 +75,7 @@ After a sign-in the app asks Drive one thing by itself, `GET /drive/v3/about?fie
 
 Backup copy in Drive (`js/drivebackup.js`): after a FINISHED sync (after `ss-last-sync` is written, never when the run was full, stopped or failed), a weekly copy of the whole library is sent to a marked `Backups` sub-folder (mark `{setlistStand:'backups'}`, made at the first copy, never listed by `listLibrary`). The file is `ChartShark-backup-YYYY-MM-DD-HHMM.zip`, exactly `makeBackup()`'s blob, properties `{k:'backup', t:<ms when packing began>}`.
 - Due when the newest marked copy's `createdTime` and this tablet's `ss-drive-backup` (per tablet, never synced) are both 7 or more calendar days old; this tablet's own fresh note means no request at all; an empty library makes none; over `limits.maxBytes` (150 MB, as Download all) none.
+- A copy that lacks a chart this tablet could not read carries one more property, `part:'1'` (2026-12-30). It does not count: `ss-last-backup` is not set, and only the newest copy WITHOUT `part` decides whether one is due, so the other tablet makes a full one at its next sync. `ss-drive-backup` is set all the same (this tablet must not send the whole library at every sync). The newest full copy is never tidied away.
 - After the send, `ss-last-backup` is set to the time packing began (a copy counts as a backup). The last 4 are kept; older marked files go to the Drive bin (`trashed:true`); unmarked files and files outside the folder are never touched.
 - Stop, a full Drive and any error end only the copy, and the report says which. `driveBackup()` never throws.
 - The sync's order, counts and `strays` are unchanged. Loops: `--only "sync backup"`.

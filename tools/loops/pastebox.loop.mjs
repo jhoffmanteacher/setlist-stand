@@ -619,6 +619,48 @@ async function layoutLoop(ctx){
   }
 }
 
+/* ---------- the Paste button: a new song does not keep the last one's key change, capo or swaps ---------- */
+async function freshLoop(ctx){
+  if(WEBKIT) return;                                            // WebKit gives no clipboard to the test
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await s.goto();
+    const clip = async t => { await page.evaluate(t => navigator.clipboard.writeText(t), t); await page.click('.pastebox [data-clip]'); await settle(page); };
+    const change = async () => {
+      await page.click('.pastebox [data-up]'); await page.click('.pastebox [data-up]');
+      await page.locator('.pastebox [data-capo]').selectOption('5');
+      await settle(page);
+      if(!(await page.locator('.pastebox [data-chords][open]').count())) await page.click('.pastebox [data-chords] summary');
+      await page.locator('.pastebox [data-chordgrid] input').first().fill('E');
+      await settle(page);
+    };
+    const now = async () => { const b = await box(page); return {key: b.key, capo: b.capo, swaps: b.swaps.filter(x => !x.endsWith('=')), said: await page.textContent('.pastebox [data-capomsg]')}; };
+
+    await openBox(page);
+    await clip('Capo 2\nG   C   D\nfirst made up words');
+    await change();
+    /* typing in the box is an edit of the same song: nothing is reset */
+    await paste(page, 'Capo 2\nG   C   D\nfirst made up words, mended');
+    assert((await now()).capo === '5' && (await box(page)).key.endsWith('(+2)'), 'typing in the box reset the key or the capo: ' + JSON.stringify(await now()));
+    /* the same capo in the new text */
+    await clip('Capo 2\nA   D   E\nsecond made up words');
+    let got = await now();
+    assert(eq(got, {key: 'B', capo: '2', swaps: [], said: 'Capo 2: play A shapes.'}), 'a second song with the same capo kept the first one\'s settings: ' + JSON.stringify(got));
+    /* no capo in the new text */
+    await change();
+    await clip('C   F   G\nthird made up words');
+    got = await now();
+    assert(eq(got, {key: 'C', capo: '0', swaps: [], said: ''}), 'a third song with no capo kept the second one\'s settings: ' + JSON.stringify(got));
+    await type(page, '[data-k=song]', 'Third One'); await settle(page);
+    await add(page);
+    const lines = await storedText(page, (await byName(page, 'Third One')).id);
+    assert(lines.includes('C F G') && lines.includes('Third One Key: C'), 'the third song was saved moved:\n' + lines.join('\n'));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'paste box 1: the Song and Artist read from a first line agree with a table written by hand (dashes, notes above it, section words, chord and tab lines, addresses)', run: tableLoop},
   {name: 'paste box 2: a "Song - Artist" first line fills the fields and is on the stored chart once (again when they differ); hand-typed names and {title} are kept; the Paste button leaves no old name; Capo/Transpose and Reformat keep their names and print the line', run: namesLoop},
@@ -627,4 +669,5 @@ export const loops = [
   {name: 'paste box 5: two columns at 1280x800, 1180x820 and 1024x768 with the chart and buttons on screen, one column upright, on a phone and in a window too low for two; a turned window draws the pages again', run: layoutLoop},
   {name: 'paste box 6: a real double tap on Keep editing at 412x915 presses nothing under it; a later tap and a key do', run: keepTapLoop},
   {name: 'paste box 7: the browser asks before a reload with changed text (No keeps every character), never with an empty or unchanged box or after Add or Throw away', run: unloadLoop},
+  {name: 'paste box 8: the Paste button starts a new song at its own key and capo, with the Play as boxes empty; typing in the box resets nothing', run: freshLoop},
 ];

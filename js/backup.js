@@ -24,11 +24,14 @@ export function backupName(t){
    record passes the checks below), so the file is made to pass: each song's hash is computed from the PDF actually stored, a
    live song with no stored PDF is left out (counted in `skipped`), a page count restore would refuse is written as the one the
    PDF has, or more when there are marks further on (the record here is not changed), and anything else it would refuse is left
-   out and named in `left`, never silently. The whole is then checked as restore checks it: nothing is saved that would not restore.
-   Resolves to {blob, skipped, left:[names]}. */
+   out and named in `left`, never silently. A chart that cannot be read (twice) is left out and named in `unread`: one damaged
+   chart must not stop every backup. But when more charts cannot be read than can, storage is failing and nothing is made. A backup
+   with anything in `unread` is saved but does not count as a backup (the reminder stays). The songs counted in `skipped` are named
+   in `noPdf`. The whole is then checked as restore checks it: nothing is saved that would not restore.
+   Resolves to {blob, skipped, noPdf:[names], unread:[names], left:[names]}. */
 export async function makeBackup(job){
-  const zip = new JSZip(), ink = {}, out = [], sets = [], colls = [], left = [];
-  let skipped = 0, k = 0, inkPages = 0;
+  const zip = new JSZip(), ink = {}, out = [], sets = [], colls = [], left = [], noPdf = [], unread = [];
+  let skipped = 0, k = 0, inkPages = 0, read = 0;
   const stored = async (st, max) => trimmed((await all(st)).filter(isObj), max);
   const songs = await stored('songs', LIMITS.songs), total = songs.filter(s => !s.deleted).length;
   const pages = new Map(await inkEntries());             // every page of marks in ONE read: page by page took a minute for long charts
@@ -47,9 +50,17 @@ export async function makeBackup(job){
     if(s.deleted){ take(s, out, songProblem, 'deleted song', LIMITS.songs); continue; }
     if(job) job.say(`Packing song ${++k} of ${total}…`);
     if(!okId(s.id)){ left.push(named(s, 'song')); continue; }
-    const f = await get('files', s.id);
-    if(!f){ skipped++; continue; }
-    const buf = await f.arrayBuffer();
+    let chart;
+    try{ chart = await readChart(s.id); }
+    catch(e){
+      /* Is it this chart, or storage as a whole? The song's own record is read again: if that fails too, a backup now would be nearly empty. */
+      try{ await get('songs', s.id); }catch(e2){ throw noStorage(); }
+      unread.push(named(s, 'song'));                         // its marks cannot go in either (a restore needs the PDF): its name is enough
+      continue;
+    }
+    if(!chart){ skipped++; noPdf.push(named(s, 'song')); continue; }
+    read++;
+    const {buf, hash} = chart;
     /* the pages that have marks on them now (only erase markers do not count) */
     const marked = (inked.get(s.id) || []).filter(([, key]) => liveStrokes(upgradeInk(pages.get(key)).record.strokes).length).map(([p]) => p);
     let n = s.pages;
@@ -63,7 +74,7 @@ export async function makeBackup(job){
       try{ real = await pdfPageCount(buf); }catch(e){}
       n = marked.reduce((m, p) => p <= Math.min(real, MAX_PAGES) ? Math.max(m, p) : m, n);
     }
-    if(!take({...s, pages:n, hash:await sha256(buf)}, out, songProblem, 'song', LIMITS.songs)) continue;
+    if(!take({...s, pages:n, hash}, out, songProblem, 'song', LIMITS.songs)) continue;
     zip.file('files/' + s.id + '.pdf', buf);
     for(let p = 1; p <= n; p++){
       const key = s.id + ':' + p; if(!pages.has(key)) continue;
@@ -74,6 +85,7 @@ export async function makeBackup(job){
     }
     if(marked.some(p => p > n)) left.push(`the marks past page ${n} of ${named(s, 'song')}`);
   }
+  if(unread.length > read) throw noStorage();                // most charts could not be read: this would be a nearly empty backup
   for(const st of await stored('sets', LIMITS.sets)) take(st, sets, setProblem, 'setlist', LIMITS.sets);
   for(const c of await stored('colls', LIMITS.colls)) take(c, colls, collProblem, 'collection', LIMITS.colls);
   if(job && job.stopped) return null;
@@ -84,8 +96,25 @@ export async function makeBackup(job){
   if(job) job.say('Making the backup file…');
   const blob = await zip.generateAsync({type:'blob'}, job ? m => job.say(`Making the backup file… ${Math.round(m.percent)}%`) : undefined);
   if(job && job.stopped) return null;                     // pressed during the last step, which cannot be interrupted: the file is thrown away
-  return {blob, skipped, left};
+  return {blob, skipped, noPdf, unread, left};
 }
+/* One stored chart's bytes and their SHA-256, or null when the song has none. A tablet's storage can fail once and then answer,
+   so a read that fails is tried once more after a short pause; then it throws. */
+const RETRY_MS = 300;
+async function readChart(id){
+  for(let again = false;; again = true){
+    try{
+      const f = await get('files', id);
+      if(!f) return null;
+      const buf = await f.arrayBuffer();
+      return {buf, hash:await sha256(buf)};
+    }catch(e){
+      if(again) throw e;
+      await new Promise(r => setTimeout(r, RETRY_MS));
+    }
+  }
+}
+const noStorage = () => Object.assign(new Error('storage is not answering'), {plain:"This tablet's storage is not answering, so no backup was made. Reload ChartShark and try again."});
 /* Restore refuses more records of a kind than LIMITS says. A deletion marker is only a note that something is gone, so the
    oldest of those are left out first; a live record over the count is named like any other that cannot go in. */
 function trimmed(list, max){
@@ -100,13 +129,17 @@ function named(r, what){
   if(!t) return `a ${what} with no name`;
   return (what === 'song' ? '' : `the ${what} `) + `"${t.length > 60 ? t.slice(0, 60) + '…' : t}"`;
 }
-/* What could not go into a backup is said in a box that stays until OK. */
-function showLeft(left){
+/* What could not go into a backup is said in a box that stays until OK. `unread`: the charts that could not be read. They come
+   first in the list, and a backup without them does not count, so the box says how to fix that: a reload often mends a read, and deleting
+   a song takes its pen marks and setlist places with it, so that comes last. */
+function showLeft(others, unread){
+  const left = [...unread.map(n => n + ' (its chart could not be read)'), ...others];
   const one = left.length === 1, songs = left.every(n => n.startsWith('"'));
   const count = one ? `1 ${songs ? 'song' : 'thing'}` : `${left.length} ${songs ? 'songs' : 'things'}`;
   const m = modal(`<h2>Not everything is in this backup</h2><p>Backup saved, but ${count} could not be put in it:</p>
     <ul class="duplist">${left.slice(0, 12).map(n => `<li>${esc(n)}</li>`).join('')}${left.length > 12 ? `<li>and ${left.length - 12} more</li>` : ''}</ul>
-    <p>${one ? 'It is' : 'They are'} still on this tablet. For a song or its marks: add its PDF again with Add PDFs, check the new copy, then back up again.</p>
+    <p>Nothing on this tablet was changed. ${unread.length ? 'This backup does not clear the reminder to back up, because a chart could not be read. Reload ChartShark and back up again first. If it still cannot be read: add its PDF again with Add PDFs (tap Add anyway if it asks), put the new copy in its setlists, then delete the damaged one. Its pen marks go with it.'
+      : 'For a song or its marks: add its PDF again with Add PDFs, check the new copy, then back up again.'}</p>
     <div class="btns"><button class="pri" data-x>OK</button></div>`);
   m.classList.add('backupleft');
   m.querySelector('[data-x]').onclick = () => m.remove();
@@ -125,11 +158,11 @@ export async function backupNow(b){
     job.close();
     if(!made) toast('Backup stopped. Nothing was saved.');
     else if(saveBlob(made.blob, backupName(Date.now()))){
-      const {skipped, left} = made;
+      const {skipped, noPdf, unread, left} = made;
       saved = true;
       toast(skipped ? `Backup saved. ${skipped == 1 ? '1 song had' : skipped + ' songs had'} no PDF and ${skipped == 1 ? 'was' : 'were'} left out.` : 'Backup saved');
-      try{ localStorage.setItem(LAST_BACKUP, String(Date.now())); }catch(e){}
-      if(left.length) showLeft(left);
+      if(!unread.length) try{ localStorage.setItem(LAST_BACKUP, String(Date.now())); }catch(e){}
+      if(left.length || noPdf.length || unread.length) showLeft([...noPdf, ...left], unread);
     }
   }
   catch(err){ job.close(); toast(explainError(err, 'Backup failed. Nothing was lost.')); }

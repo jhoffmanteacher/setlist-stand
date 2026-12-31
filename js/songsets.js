@@ -1,5 +1,5 @@
 import {esc, modal, toast} from './util.js';
-import {state, saveSet, liveItems, songById} from './store.js';
+import {state, saveSet, liveItems, setRows, isMissing, songById} from './store.js';
 import {gigOf, gigShort, todayStr} from './gigdate.js';
 import {commit, once} from './saving.js';
 import {track} from './undo.js';
@@ -45,7 +45,7 @@ export function addToSetlist(id){
   if(!state.sets.length){ toast('There are no setlists yet. Make one on the Setlists tab.'); return; }
   const sets = upcomingFirst(state.sets);
   return new Promise(res => {
-    const count = st => { const n = liveItems(st).filter(it => it.type === 'song').length; return `${n} song${n == 1 ? '' : 's'}`; };
+    const count = st => { const n = liveItems(st).filter(it => it.type === 'song').length, away = setRows(st).filter(isMissing).length; return `${n} song${n == 1 ? '' : 's'}${away ? ` &middot; ${away} not here yet` : ''}`; };
     const m = modal(`<h2>Add to a setlist</h2><p class="hint">${esc(cut(s.title))} goes at the end of the setlist you tap.</p><div class="menulist">${sets.map(st =>
       `<button class="menuitem" data-addset="${esc(st.id)}"><b>${esc(st.name)}</b><span>${gigOf(st) ? esc(gigShort(gigOf(st))) + ' &middot; ' : ''}${count(st)}${liveItems(st).some(it => it.id === id) ? ' &middot; already in it' : ''}</span></button>`).join('')}</div>
       <div class="btns"><button data-x>Cancel</button></div>`);
@@ -59,7 +59,7 @@ export function addToSetlist(id){
       const ok = await once('addtoset', () => {
         const st = state.sets.find(x => x.id === b.dataset.addset);
         if(!st || !songById(id)) return false;
-        return commit(async () => { await track(`Add to ${cut(st.name)}`, [{store:'sets', key:st.id}], () => saveSet({...st, items:[...liveItems(st), {type:'song', id}]})); toast('Added to ' + cut(st.name)); }, 'Could not add the song to the setlist. Nothing was changed.');
+        return commit(async () => { await track(`Add to ${cut(st.name)}`, [{store:'sets', key:st.id}], () => saveSet({...st, items:[...setRows(st), {type:'song', id}]})); toast('Added to ' + cut(st.name)); }, 'Could not add the song to the setlist. Nothing was changed.');
       });
       res(ok);
     };

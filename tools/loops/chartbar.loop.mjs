@@ -8,6 +8,7 @@
  *   - installed: opening a chart from the Library goes full screen at once; Back leaves it (the bar is back on the Library); a
  *     second chart goes full screen again; the Full screen button then leaves it and the song stays open;
  *   - in a browser tab: opening a chart does NOT go full screen (the Full screen button is the choice there), and the button still does;
+ *   - back after the screen was off or another app was in front: the chart is still open (chart bar 5);
  *   - nothing stored changes; no page errors.
  */
 import fs from 'node:fs';
@@ -111,6 +112,49 @@ export const loops = [
       await sleep(800);
       await page.evaluate(() => { delete document.hidden; });
       assert((await fsState(page)).open, 'the song closed when full screen ended because the app went to the background');
+      assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+    } finally { await s.close(); }
+  }},
+  /* The order a real Android tablet gives (2026-12-30): the page is hidden, stays away for a while, and Chromium sends
+     fullscreenchange only once the page is visible again, right before or right after its visibilitychange. */
+  {name: 'chart bar 5: installed app: back after the screen was off or another app was in front, the chart is still open on its page; a Back still closes it in one', async run(ctx){
+    const s = await setUp(ctx, true), {page} = s;
+    const hist = () => page.evaluate(() => ({url: location.href, len: history.length, ss: history.state && history.state.ss || null}));
+    const pageLine = () => page.locator('#vSub').textContent();
+    try{
+      const start = await hist();
+      for(const order of ['fullscreenchange first', 'visibilitychange first']){
+        await openRow(page, 1);
+        await page.keyboard.press('ArrowRight'); await sleep(400);
+        const was = await hist();
+        assert((await fsState(page)).fs && was.ss === 'viewer' && (await pageLine()).includes('Page 2 of 2'), `setup (${order}): ` + JSON.stringify(was) + ' ' + await pageLine());
+        await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
+        await sleep(2000);                       // away for longer than the app's 1.5 s
+        await page.evaluate(async order => {
+          const ended = new Promise(r => document.addEventListener('fullscreenchange', r, {once: true}));
+          const shown = () => document.dispatchEvent(new Event('visibilitychange'));
+          delete document.hidden;
+          if(order === 'visibilitychange first') shown();
+          document.exitFullscreen();
+          await ended;
+          if(order === 'fullscreenchange first') shown();
+        }, order);
+        await sleep(900);
+        const st = await fsState(page), h = await hist();
+        assert(st.open, `back after being away (${order}): the chart had closed`);
+        assert((await pageLine()).includes('Page 2 of 2'), `back after being away (${order}): not on its page: ` + await pageLine());
+        assert(h.ss === 'viewer' && h.len === was.len && h.url === was.url, `back after being away (${order}): the history entry is gone: ` + JSON.stringify([was, h]));
+        await back(page);
+      }
+      /* a real Back in full screen (no visibility change near it): one press */
+      await openRow(page, 1);
+      await sleep(1700);
+      await page.evaluate(() => document.exitFullscreen());
+      await page.waitForFunction(() => !document.querySelector('#viewer').classList.contains('on'), null, {timeout: 3000})
+        .catch(() => { throw new Error('a Back in full screen after the app had been away left the song open (it would take a second Back)'); });
+      await sleep(400);
+      const h = await hist();
+      assert(h.url === start.url && h.ss === null, 'after the one Back: ' + JSON.stringify(h));
       assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
     } finally { await s.close(); }
   }},

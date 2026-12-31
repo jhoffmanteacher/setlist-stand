@@ -820,6 +820,117 @@ async function loopDamagedLocal(ctx){
   } finally { await A.close(); await B.close(); }
 }
 
+/* Songs written straight into storage, each with bytes of its own. */
+const bigSong = n => Buffer.concat([fixture('one-page.pdf'), Buffer.from('\n% ' + 'u'.repeat(2000 + n * 37) + '\n')]);
+async function putSongs(t, list){
+  await t.page.evaluate(async list => {
+    const st = await import('./js/store.js'), ops = [], at = Date.now();
+    for(const x of list){
+      const was = await st.get('songs', x.id);
+      ops.push({store: 'files', key: x.id, value: new Blob([Uint8Array.from(x.bytes)], {type: 'application/pdf'})},
+        {store: 'songs', key: x.id, value: {...(was || {title: x.title, song: x.title, artist: '', version: '', archived: false, colls: [], added: at}),
+          id: x.id, pages: 1, hash: x.hash, ...(was ? {chartAt: at} : {}), updated: was ? st.stamp(was) : at}});
+    }
+    await st.putAll(ops); await st.load();
+  }, list.map(x => ({id: x.id, title: x.title, bytes: [...x.bytes], hash: sha256(x.bytes)})));
+}
+/* (two digits: the run takes them in the order of their ids) */
+const songsOf = (tag, from, n) => Array.from({length: n}, (_, i) => {
+  const k = String(from + i).padStart(2, '0');
+  return {id: tag + k, title: `Chart ${tag} ${k}`, bytes: bigSong(from + i)};
+});
+/* The stored chart of these songs will not read in this page (until it is reloaded), as when the tablet has lost the file behind it. */
+const unreadCharts = (t, list) => t.page.evaluate(ids => {
+  window.__unread = 0;
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function(k){
+    const r = get.call(this, k);
+    if(this.name === 'files' && ids.includes(k)) r.addEventListener('success', () => {
+      if(r.result) r.result.arrayBuffer = () => { window.__unread++; return Promise.reject(new DOMException('The requested file could not be read', 'NotReadableError')); };
+    });
+    return r;
+  };
+}, list.map(x => x.id));
+const reload = async t => { await t.page.reload(); await t.page.waitForSelector('#libList [data-open]'); };
+/* Signed in first (the trip to Google loads the page again, which would mend the reading), then those charts stop reading. */
+const armed = async (t, list) => { await reload(t); await signIn(t); await unreadCharts(t, list); };
+const NOREAD = 'its PDF could not be read on this tablet';
+const skippedSongs = (r, list) => list.filter(x => r.text.includes(`${x.title}: ${NOREAD}`)).map(x => x.id);
+
+async function loopUnreadable(ctx){
+  const {A, B} = await startPair(ctx);
+  try{
+    const onDrive = id => ({rec: readDrive(A.google).recs.song.get(id), pdf: readDrive(A.google).pdfs.get(id)});
+    /* one chart that is not on Drive yet */
+    const three = songsOf('ur', 0, 3), bad = three[1];
+    await putSongs(A, three);
+    await saveSet(A, 'srehearsal', {name: 'Rehearsal after'});
+    await armed(A, [bad]);
+    const r = await syncTap(A);
+    finished(r, 'one chart that will not read');
+    assert(skippedSongs(r, three).join() === bad.id, 'the report does not name the one song: ' + r.text);
+    assert(await A.page.evaluate(() => window.__unread) > 0, 'nothing tried to read the chart (the test is wrong)');
+    assert(!onDrive(bad.id).rec && !onDrive(bad.id).pdf, 'something of the unreadable song went to Drive');
+    for(const x of [three[0], three[2]]) assert(onDrive(x.id).rec && onDrive(x.id).pdf, `${x.id} did not go to Drive`);
+    assert(readDrive(A.google).recs.set.get('srehearsal').name === 'Rehearsal after', 'the setlist did not go to Drive');
+    await reload(A); finished(await syncTap(A), 'once it reads again');
+    assert(onDrive(bad.id).rec && onDrive(bad.id).pdf, 'the song did not go once its chart read again');
+
+    /* four in a row, a good one, four more: the run goes on */
+    const nine = songsOf('uf', 3, 9), eight = nine.filter((_, i) => i !== 4);
+    await putSongs(A, nine);
+    await armed(A, eight);
+    const f = await syncTap(A);
+    finished(f, 'four, a good one, four');
+    assert(skippedSongs(f, nine).length === 8 && onDrive(nine[4].id).rec, 'eight songs should be skipped and the ninth sent: ' + f.text);
+    await reload(A); finished(await syncTap(A), 'once they read again');
+
+    /* six damaged charts in a row whose records read: not the storage. The run finishes, at this Sync and at the next */
+    const five = songsOf('ux', 12, 6);
+    await putSongs(A, five);
+    for(const name of ['Rehearsal five', 'Rehearsal five again']){
+      await saveSet(A, 'srehearsal', {name});
+      await armed(A, five);
+      const d = await syncTap(A);
+      finished(d, `${name}: six damaged charts in a row`);
+      assert(skippedSongs(d, five).length === 6, `${name}: the report does not name the damaged charts: ${d.text}`);
+      assert(readDrive(A.google).recs.set.get('srehearsal').name === name, `${name}: the renamed setlist did not reach Drive`);
+      assert(five.every(x => !onDrive(x.id).rec && !onDrive(x.id).pdf), `${name}: something of a damaged song went to Drive`);
+    }
+    /* the records do not read either: the storage is not answering */
+    await armed(A, five);
+    await A.page.evaluate(ids => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function(k){ if(this.name === 'songs' && ids.includes(k)) throw new DOMException('gone', 'NotReadableError'); return get.call(this, k); };
+    }, five.map(x => x.id));
+    failed(await syncTap(A), /This tablet's storage is not answering\. Reload ChartShark and try again\./, 'neither charts nor records read');
+    assert(await A.page.evaluate(() => window.__unread) === 5, 'it should stop at the fifth: read ' + await A.page.evaluate(() => window.__unread));
+    await reload(A); finished(await syncTap(A), 'after the reload');
+    for(const x of five) assert(onDrive(x.id).rec && onDrive(x.id).pdf, `${x.id} did not go to Drive after the reload`);
+
+    /* down: a new chart from the other tablet for a chart that will not read here. It could not be kept, so it is not replaced.
+       Three such songs are tried twice each in the run, which is not five in a row. */
+    finished(await syncTap(B), 'B gets them all');
+    const olds = three, news = olds.map((x, i) => ({...x, bytes: bigSong(100 + i)}));
+    await putSongs(A, news); finished(await syncTap(A), 'A sends the new charts');
+    await saveSet(A, 'sspare', {name: 'Spare after'}); finished(await syncTap(A), 'A sends a setlist');
+    await armed(B, olds);
+    const b = await syncTap(B);
+    finished(b, 'charts that will not read, on the way down');
+    assert(skippedSongs(b, olds).join() === olds.map(x => x.id).join(), 'the report does not name the three songs: ' + b.text);
+    assert(await B.page.evaluate(() => window.__unread) === 6, 'each should be tried at both looks of the run');
+    await reload(B);                  // (libraryOf() reads the stored charts)
+    let L = await libraryOf(B);
+    for(const x of olds) assert(L.songs[x.id].hash === sha256(x.bytes) && L.files[x.id] === sha256(x.bytes), `${x.id}: the chart that will not read was replaced`);
+    assert(L.sets.sspare.name === 'Spare after', 'the rest did not come down');
+    finished(await syncTap(B), 'B once they read again');
+    L = await libraryOf(B);
+    for(const x of news) assert(L.files[x.id] === sha256(x.bytes), `${x.id}: the new chart did not arrive`);
+    for(const x of olds) assert(live(L).some(s => s.archived && s.hash === sha256(x.bytes)), `${x.id}: the old chart is not in Archived`);
+    noErrors(A, B);
+  } finally { await A.close(); await B.close(); }
+}
+
 export const loops = [
   {name: 'sync 4a: a hostile Drive (bad ids, huge text, a record too big, missing or wrong or fake PDFs, a ghost marker, times that are strings or arrays or out of range, fake deletion flags, a damaged crop) and local records with odd times: skipped by name, the good ones arrive, nothing written, a second run completes', run: loopHostile},
   {name: 'sync 4b: records load() would upgrade settle after one Sync; a setlist row field survives; equal times settle the same on both; a year ahead syncs, is reported, and a later edit still wins', run: loopDates},
@@ -837,5 +948,6 @@ export const loops = [
   {name: 'sync 4o: a Drive record nested too deep to read is skipped and listed; the others sync; the next run is the same', run: loopDeep},
   {name: 'sync 4p: a Copy song (live, or archived and deleted on the other tablet) never takes the old chart\'s marks: they go to a new archived copy', run: loopCopyNotHolder},
   {name: 'sync 4q: a damaged record here (a sparse crop list, a crop that is a number) does not stop the sync; the Crop screen repairs it and it then syncs', run: loopDamagedLocal},
+  {name: 'sync 4r: a chart here that will not read is named and the rest of the sync goes on, both ways; five or more in a row stop it only when the records do not read either', run: loopUnreadable},
   {name: 'sync 4h: a chart is never lost (a download that replaces this tablet\'s chart keeps it in Archived) and New version does not double', run: loopCharts},
 ];

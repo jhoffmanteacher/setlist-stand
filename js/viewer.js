@@ -19,7 +19,8 @@ export const stage = $('#stage'), viewer = $('#viewer');
    bad: the song showing is a chart that could not be opened (missing, damaged): a placeholder page stands in for it.
    hist: the Undo steps of the song showing (js/ink.js), emptied whenever the song changes. */
 export const V = {queue:[], qi:0, brk:null, bad:false, page:1, n:0, doc:null, id:null, song:null, per:1, two:true, annot:false, finger:false,
-  tool:'pen', color:'#1a1a1a', tok:0, dt:0, busy:false, cache:new PageCache(), prep:new Map(), ink:new Map(), hist:[]};
+  tool:'pen', color:'#1a1a1a', tok:0, dt:0, busy:false, cache:new PageCache(), prep:new Map(), ink:new Map(), hist:[],
+  right:0};      // the even page that was showing when a two-page spread took the odd one before it: one page shows it again (tablet turned back)
 try{ V.two = localStorage.getItem('ss-two') !== '0'; }catch(e){}
 
 /* The back gesture (one history entry per layer, back means Escape) is js/backnav.js. */
@@ -29,7 +30,7 @@ export async function openViewer(entries, qi, page = 1){
   if(!entries.some(e => e.type === 'song')) return;
   stopReady();                                // pages kept for an earlier queue go
   heavy.clear(); slow.clear(); stuck.clear();
-  prune([]); V.queue = entries; V.hist = [];
+  prune([]); V.queue = entries; V.hist = []; V.busy = false;
   jumpable(entries.length > 1);
   viewer.classList.add('on'); viewer.classList.remove('hide');
   if(isPhone()){ $('#vAnn').hidden = true; $('#vCrop').hidden = true; }    // before the bar is measured: on a phone the bar is one line from the start, so the page does not jump (2026-12-13)
@@ -51,7 +52,7 @@ export function closeViewer(){
   inkReset();                 // a gesture still open (no pen-up arrived) saves to its own song and page now
   setAnnot(false);
   viewer.classList.remove('on');
-  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null;
+  V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false; V.right = 0;
   zoomReset(false);
   if(V.doc){ killDoc(V.doc); V.doc = null; }
   prune([]);                                  // songs prepared for a turn that never came: closed, their pages released
@@ -102,16 +103,18 @@ async function chartFs(){
    with no history step, so it would take a second Back to close the song. When that full screen ends by itself (not by exitFs():
    the Full screen button or a closed song) and no history step came with it, the app takes the step back itself: the same as
    one Back (js/backnav.js: the top layer closes, which is the song unless a dialog, Annotate or Crop is open over it). */
-let autoFs = false, lastPop = 0, lastHide = 0;
+let autoFs = false, lastPop = 0, lastShowHide = 0;
 addEventListener('popstate', () => { lastPop = Date.now(); });
-document.addEventListener('visibilitychange', () => { if(document.hidden) lastHide = Date.now(); });
+document.addEventListener('visibilitychange', () => { lastShowHide = Date.now(); });
 function fsLeft(){
   if(fsElement() || !autoFs) return;
   autoFs = false;
   const t = Date.now();
   setTimeout(() => {
     if(!viewer.classList.contains('on') || fsElement() || lastPop >= t) return;      // closed already, back in full screen, or Back took its own step
-    if(document.hidden || Date.now() - lastHide < 1500) return;                       // left because the app went to the background (Home, another app, the screen off): the song stays
+    /* Left because the app went to the background (Home, another app, the screen off): the song stays. Chromium says the full screen
+       ended only once the page is visible AGAIN, however long it was away, so coming back counts as much as leaving. */
+    if(document.hidden || Date.now() - lastShowHide < 1500) return;
     let mine = false; try{ mine = !!history.state && history.state.ss === 'viewer'; }catch(e){}
     if(mine) history.back();
   }, 250);
@@ -165,17 +168,17 @@ async function loadSong(qi, page){
   retire(qi);
   if(!doc){
     setAnnot(false);
-    Object.assign(V, {doc:null, id, qi, n:1, page:1, song:songById(id), ink:new Map(), brk:null, bad:true, hist:[]});
+    Object.assign(V, {doc:null, id, qi, n:1, page:1, right:0, song:songById(id), ink:new Map(), brk:null, bad:true, hist:[]});
     prune(around(qi));
     await draw();
     return;
   }
-  Object.assign(V, {doc, id, qi, n:doc.numPages, song:songById(id), ink, brk:null, bad:false, hist:[]});
+  Object.assign(V, {doc, id, qi, n:doc.numPages, right:0, song:songById(id), ink, brk:null, bad:false, hist:[]});
   /* From here until draw() puts the new pages up, the stage still shows the song just left; its canvases carry the
      old song's marks map (ink._ink), so js/ink.js ignores a pen-down or Clear on them (they would land on THIS song). */
   V.page = 1; calcPer();
   V.page = page === 'last' ? lastStart() : Math.min(Math.max(1, +page || 1), V.n);
-  if(V.per === 2 && V.page % 2 === 0) V.page--;
+  calcPer();
   prune(around(qi));
   await draw();
 }
@@ -189,7 +192,8 @@ function twoFit(){
 const perFor = n => (V.two && fitsTwo() && n > 1) ? 2 : 1;
 function calcPer(){
   V.per = perFor(V.n);
-  if(V.per === 2 && V.page % 2 === 0) V.page--;
+  if(V.per === 2){ if(V.page % 2 === 0){ V.right = V.page; V.page--; } }
+  else if(V.right){ if(V.right === V.page + 1) V.page = V.right; V.right = 0; }
 }
 const lastStartFor = (n, per) => per === 2 ? (n % 2 ? n : n - 1) : n;
 const lastStart = () => lastStartFor(V.n, V.per);
@@ -293,6 +297,10 @@ export function toolsFit(){
 let tt = 0;
 export function redrawForTools(){ clearTimeout(tt); tt = setTimeout(() => { if(viewer.classList.contains('on')) draw(); }, 60); }
 const stageSize = per => ({W:Math.floor((stage.clientWidth - 16 - (per - 1) * 6) / per), H:stage.clientHeight - 16});
+/* Every page drawn again, the kept ones too: after a resize, and after the tablet reset its graphics ('contextrestored': every
+   canvas comes back empty, and stays white until drawn again). */
+let rt = 0;
+function redraw(){ clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); }
 /* Replaces what the stage shows; the canvases that leave it are emptied unless the cache still keeps them.
    When other pages come up (not a redraw of the same ones), a first tap on Clear page is forgotten: it was for the pages that left
    (2026-12-21). A redraw keeps it, or a tool bar whose rows change with "Tap again" would forget it every time. */
@@ -326,6 +334,7 @@ export async function paintPage(doc, pn, W, H, cr, onTask, cleanup){
   const sc = Math.min(W / (v1.width * cr.w), H / (v1.height * cr.h));
   const cw = Math.floor(v1.width * cr.w * sc), ch = Math.floor(v1.height * cr.h * sc);
   const cv = document.createElement('canvas');
+  cv.addEventListener('contextrestored', redraw);     // one kept in the cache is not on the stage, so it says so itself (see redraw())
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
   const vp = pg.getViewport({scale:sc * dpr});
   try{
@@ -351,6 +360,7 @@ export function renderPage(pn, W, H, crop, src = V){
     const snap = id ? snapOf(snapKey(id, pn, W, H, dpr, cr)) : null;
     if(snap){
       const cv = await snapCanvas(snap);
+      cv?.addEventListener('contextrestored', redraw);
       if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};
     }
     const p = await paintPage(doc, pn, W, H, cr, t => { task = t; if(late) stop(); }).catch(e => { tooMuch(e, id, pn); throw e; });
@@ -492,8 +502,9 @@ function updateChrome(){
   else nu.hidden = true;
 }
 async function goTo(qi, page){
-  V.busy = true;
-  try{ await show(qi, page); } finally{ V.busy = false; }
+  V.busy = true; const q = V.queue;
+  /* a song still opening when the viewer was closed finishes later: busy is then the next queue's, not its own */
+  try{ await show(qi, page); } finally{ if(V.queue === q) V.busy = false; }
 }
 /* No turn while a stroke, an erase or a note drag is under way (pedal, keys, buttons or a second finger): the mark
    belongs to the page it started on, and that page must stay on the screen until the pen lifts. */
@@ -501,14 +512,14 @@ const shown = () => !!(V.doc || V.brk || V.bad);     // a placeholder holds page
 export async function next(){
   touchReady();                                  // a turn that changes song starts well before draw(): the background pass must already be quiet
   if(V.busy || inkBusy() || !shown()) return;
-  if(!V.brk && V.page + V.per <= V.n){ V.page += V.per; draw(); }
+  if(!V.brk && V.page + V.per <= V.n){ V.right = 0; V.page += V.per; draw(); }
   else if(V.qi < V.queue.length - 1) await goTo(V.qi + 1, 1);
   else if(!V.brk) toast(V.queue.length > 1 ? 'End of set' : 'Last page');     // a set that ends on a break: its page already says End of set
 }
 export async function prev(){
   touchReady();
   if(V.busy || inkBusy() || !shown()) return;
-  if(!V.brk && V.page > 1){ V.page = Math.max(1, V.page - V.per); draw(); }
+  if(!V.brk && V.page > 1){ V.right = 0; V.page = Math.max(1, V.page - V.per); draw(); }
   else if(V.qi > 0) await goTo(V.qi - 1, 'last');
 }
 
@@ -636,8 +647,7 @@ export function initViewer(){
     else if(turn < 0){ e.preventDefault(); if(!e.repeat) prev(); }
     else if(k === 'Escape'){ if(!$('#wdMenu').hidden) widthMenu(false); else if(V.annot) setAnnot(false); else closeViewer(); }   // one layer at a time (back means this too: js/backnav.js)
   });
-  let rt;
-  const redraw = () => { clearTimeout(rt); rt = setTimeout(() => { if(viewer.classList.contains('on')){ stopReady(); V.cache.clear(); draw(); } }, 150); };
+  stage.addEventListener('contextrestored', redraw, true);      // the pages and marks on screen (capture: the event does not bubble)
   addEventListener('resize', () => { twoFit(); redraw(); });      // the button at once; the pages after the 150 ms wait
   /* the bar's height changes when its buttons wrap to a second row (a narrow window, Split View): the stage follows and the pages are sized again */
   if(window.ResizeObserver){

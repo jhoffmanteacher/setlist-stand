@@ -66,13 +66,21 @@ function backupLines(b){
   if(b.state === 'saved'){
     P.push(`Saved a backup copy in your Google Drive (${b.name}, ${b.mb} MB). The last ${KEEP} are kept in the Backups folder.`);
     if(b.skipped) P.push(`${b.skipped} ${b.skipped === 1 ? 'song had' : 'songs had'} no PDF on this tablet and ${b.skipped === 1 ? 'was' : 'were'} left out.`);
-    if(b.left && b.left.length) P.push(`${b.left.length === 1 ? 'This could' : 'These could'} not be put in the copy, and ${b.left.length === 1 ? 'is' : 'are'} only on this tablet: ${b.left.slice(0, 5).join(', ')}${b.left.length > 5 ? ` and ${b.left.length - 5} more` : ''}.`);
+    const some = n => n.slice(0, 5).join(', ') + (n.length > 5 ? ` and ${n.length - 5} more` : '');
+    if(b.left && b.left.length) P.push(`${b.left.length === 1 ? 'This could' : 'These could'} not be put in the copy: ${some(b.left)}.`);
+    if(b.unread && b.unread.length){
+      const one = b.unread.length === 1;
+      P.push(`${one ? 'This chart' : 'These charts'} could not be read on this tablet, so ${one ? 'it is' : 'they are'} not in the copy: ${some(b.unread)}.`);
+      /* Back up everything, not Sync: this tablet's note holds the next copy in Drive back for a week */
+      P.push('This copy does not clear the reminder to back up. Reload ChartShark and use Back up everything first. If it still cannot be read: add its PDF again with Add PDFs (tap Add anyway if it asks), put the new copy in its setlists, then delete the damaged one. Its pen marks go with it.');
+    }
     if(b.removed > 0) P.push(`${b.removed} older ${b.removed === 1 ? 'copy was' : 'copies were'} moved to the bin in your Google Drive.`);
     if(b.removed < 0) P.push('Older backup copies could not be tidied up; they are left in the Backups folder.');
   }
   else if(b.state === 'stopped') P.push('The backup copy was stopped. The sync itself is done; a copy is made at a later sync.');
   else if(b.state === 'full') P.push('Your Google Drive is full, so no backup copy was saved. The sync itself is done.');
   else if(b.state === 'toobig') P.push(`Your library (${b.mb} MB) is too big for a backup copy in Google Drive. Use Back up everything instead.`);
+  else if(b.state === 'failed' && b.plain) P.push(`${b.plain} The sync itself is done.`);      // this tablet's trouble, in its own words: Google is not to blame
   else if(b.state === 'failed') P.push(`The backup copy could not be saved in Google Drive (${b.why}). The sync itself is done; it is tried again at the next sync.`);
   return P.length ? `<div class="syncrep syncbackup"><p>${P.map(esc).join('</p><p>')}</p></div>` : '';
 }

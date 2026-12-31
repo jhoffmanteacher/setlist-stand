@@ -34,4 +34,14 @@ function webkitBrowser(launchOpts){
   };
 }
 
-export const launchBrowser = opts => WEBKIT ? Promise.resolve(webkitBrowser(opts)) : chromium.launch(opts);
+/* No browser a test starts may reach the real drop-off or Google: a script that pressed "Get a code" with no stand-in once put a
+   test package in the real database. These names do not resolve, for the page and its service worker alike, and a request that
+   a stand-in routes never gets that far. A proxy would look the names up itself, so the browser gets none: --no-proxy-server,
+   and no proxy variables (some builds read those whatever the switch says). `live` (the loops that need the deployed site) keeps
+   the proxy, which may be the only way there. Not context.route() in every session: that switches the HTTP cache off and changes
+   the update loops. Chromium only: WebKit has no such switch. */
+export const UNREACHABLE = ['firestore.googleapis.com', 'www.googleapis.com', 'accounts.google.com'];
+const RULES = '--host-resolver-rules=' + UNREACHABLE.map(h => `MAP ${h} ~NOTFOUND`).join(',');
+const noProxy = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(https?|all|ftp)_proxy$/i.test(k)));
+export const launchBrowser = ({live, ...opts} = {}) => WEBKIT ? Promise.resolve(webkitBrowser(opts))
+  : chromium.launch({...opts, args: [...(opts.args || []), RULES, ...(live ? [] : ['--no-proxy-server'])], ...(live ? {} : {env: noProxy()})});

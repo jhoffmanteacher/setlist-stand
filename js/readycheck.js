@@ -6,8 +6,9 @@
    lists each chart as "N pages. OK", "Missing" (no PDF stored for it), "Will not open", "Too much to draw" (a page with more on it
    than js/drawguard.js allows) or "Slow to draw on this tablet" (a page over its time: the chart is good, and nothing says to
    replace it). The last
-   line says "All N charts are ready." or names the charts with a problem in plain words. Stop ends it at once (the drawing
-   under way is cancelled). It writes nothing, anywhere. Resolves to {ok, missing, bad, heavy, slow, placeholders, stopped} (titles) when the box closes.
+   line says "All N charts are ready." or names the charts with a problem in plain words (and how many songs of the setlist
+   are not on this tablet yet). Stop ends it at once (the drawing
+   under way is cancelled). It writes nothing, anywhere. Resolves to {ok, missing, bad, heavy, slow, placeholders, notHere, stopped} (titles; notHere a number) when the box closes.
 
    readyLine(): the plain line for the Library: "Works offline." / "Offline copy incomplete: ..." / '' while unknown. The
    state comes from js/boot.js (window.ssBoot.offline(), the service worker's answer to its refill request 'ss-heal'), which
@@ -15,7 +16,7 @@
    date in place, so the screen needs no redraw. Unknown (no service worker yet, the app opened without internet, or
    js/boot.js failed) shows nothing: the line never nags. */
 import {esc, modal, killDoc, MAX_PAGES} from './util.js';
-import {get, state, songById, liveItems} from './store.js';
+import {get, state, songById, liveItems, setRows, isMissing} from './store.js';
 import {drawn} from './drawguard.js';
 
 /* open: a chart that takes longer than this to open counts as one that will not open. page: a page that takes longer than this to
@@ -134,6 +135,9 @@ function placeholdersOf(st){
   for(const it of liveItems(st)) if(it.type === 'break' && it.placeholder === true && !out.includes(it.name)) out.push(it.name);
   return out;
 }
+/* The songs of a setlist that have not arrived on this tablet (their rows keep their places, js/store.js setRows), each once. */
+const notHereOf = st => new Set(setRows(st).filter(isMissing).map(it => it.id)).size;
+const awayLine = n => !n ? '' : `${n} song${n === 1 ? '' : 's'} of this setlist ${n === 1 ? 'is' : 'are'} not on this tablet yet.`;
 const phLine = phs => !phs.length ? '' : phs.length === 1 ? `${phs[0]} is not in your Library yet: it has no chart.` : `${phs.length} songs are not in your Library yet, so they have no chart: ${names(phs)}.`;
 
 function rowHtml(s, r){
@@ -141,14 +145,14 @@ function rowHtml(s, r){
   return `<li class="row rc-${r.state}" data-rc="${r.state}"><span class="t">${esc(s.title)}</span><span class="s">${esc(what)}</span></li>`;
 }
 const names = list => list.length <= 5 ? list.join(', ') : list.slice(0, 5).join(', ') + ` and ${list.length - 5} more`;
-function summary(total, res, stopped, phs = []){
+function summary(total, res, stopped, phs = [], away = 0){
   const ok = res.filter(r => r.state === 'ok').length;
   const missing = res.filter(r => r.state === 'missing').map(r => r.title), bad = res.filter(r => r.state === 'bad').map(r => r.title);
   const heavy = res.filter(r => r.state === 'heavy').map(r => r.title), slow = res.filter(r => r.state === 'slow').map(r => r.title);
   const parts = [];
   if(stopped) parts.push(`Stopped after ${res.length} of ${plural(total, 'chart')}.`);
   if(!missing.length && !bad.length && !heavy.length && !slow.length){
-    if(!stopped && phs.length) parts.push(total === 1 ? 'The one chart is ready.' : `The ${total} charts are ready.`);      // never "All ready" while songs have no chart
+    if(!stopped && (phs.length || away)) parts.push(total === 1 ? 'The one chart is ready.' : `The ${total} charts are ready.`);      // never "All ready" while songs have no chart
     else if(!stopped) parts.push(total === 1 ? 'The chart is ready.' : `All ${total} charts are ready.`);
     else if(ok) parts.push(ok === 1 ? 'That one is ready.' : `Those ${ok} are ready.`);
   }else{
@@ -161,6 +165,7 @@ function summary(total, res, stopped, phs = []){
     /* last, so no advice to replace a PDF reads as if it meant these */
     if(slow.length) parts.push(`${slow.length === 1 ? 'This chart is' : 'These charts are'} slow to draw on this tablet, so ${slow.length === 1 ? 'it' : 'they'} can take a while to show: ${names(slow)}.`);
   }
+  if(away) parts.push(awayLine(away));
   if(phs.length) parts.push(phLine(phs));
   return parts.join(' ');
 }
@@ -169,7 +174,7 @@ export function readyCheck(setOrId){
   const id = typeof setOrId === 'string' ? setOrId : setOrId && setOrId.id;
   const st = state.sets.find(x => x.id === id) || (typeof setOrId === 'object' ? setOrId : null);
   return new Promise(resolve => {
-    const charts = st ? chartsOf(st) : [], phs = st ? placeholdersOf(st) : [];
+    const charts = st ? chartsOf(st) : [], phs = st ? placeholdersOf(st) : [], away = st ? notHereOf(st) : 0;
     const m = modal(`<h2>Ready check</h2><p class="hint rcname">${esc(st ? st.name : '')}</p>
       <p class="hint" role="status" data-rcstatus></p><p class="hint" data-rcpage aria-hidden="true" hidden></p><ul class="list rclist" data-rclist></ul>
       <div class="btns"><button data-x>Stop</button></div>`);
@@ -188,14 +193,14 @@ export function readyCheck(setOrId){
       x.onclick = () => { m.remove(); resolve(result()); };
     };
     const result = () => ({ok:res.filter(r => r.state === 'ok').map(r => r.title), missing:res.filter(r => r.state === 'missing').map(r => r.title),
-      bad:res.filter(r => r.state === 'bad').map(r => r.title), heavy:res.filter(r => r.state === 'heavy').map(r => r.title), slow:res.filter(r => r.state === 'slow').map(r => r.title), placeholders:phs, stopped:job.stopped});
+      bad:res.filter(r => r.state === 'bad').map(r => r.title), heavy:res.filter(r => r.state === 'heavy').map(r => r.title), slow:res.filter(r => r.state === 'slow').map(r => r.title), placeholders:phs, notHere:away, stopped:job.stopped});
     x.onclick = () => {
       if(job.done) return;
       job.stopped = true; say('Stopping…'); stopNow(new Error('stopped'));
       if(job.render) try{ job.render.cancel(); }catch(e){}
       if(job.task) Promise.resolve().then(() => job.task && job.task.destroy()).catch(() => {});      // the chart being read is dropped at once
     };
-    if(!charts.length){ say(phs.length ? 'This setlist has no charts yet. ' + phLine(phs) : 'This setlist has no songs.'); finish(); return; }
+    if(!charts.length){ say(away || phs.length ? ['This setlist has no charts here yet.', awayLine(away), phLine(phs)].filter(Boolean).join(' ') : 'This setlist has no songs.'); finish(); return; }
     if(!window.pdfjsLib){ say('The PDF reader did not load. Reload the page, then check again.'); finish(); return; }
     (async () => {
       for(let i = 0; i < charts.length && !job.stopped; i++){
@@ -207,7 +212,7 @@ export function readyCheck(setOrId){
         if(m.isConnected) list.insertAdjacentHTML('beforeend', rowHtml(s, r));
       }
       pageLine.hidden = true;
-      say(summary(charts.length, res, job.stopped, phs));
+      say(summary(charts.length, res, job.stopped, phs, away));
       finish();
     })();
   });

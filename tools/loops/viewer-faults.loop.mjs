@@ -4,10 +4,12 @@
  * the stage SHOWS (its canvases' pixels, the placeholder, the counter) are read back; pdf.js workers are counted at the
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
+ * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {TMP, assert, sha256, sleep, idbAll, PDFLib, annotSettled} from './harness.mjs';
+import {TMP, assert, sha256, sleep, idbAll, PDFLib, annotSettled, WEBKIT} from './harness.mjs';
+import {launchBrowser} from './browser.mjs';
 
 const {PDFDocument, StandardFonts, rgb} = PDFLib;
 const BAD_CHART = 'This chart could not be opened. Your music is safe.', BAD_PAGE = 'This page could not be shown. Your music is safe.';
@@ -76,6 +78,15 @@ async function playNewSet(page, setId, items){
 const title = page => page.locator('#vTitle').textContent();
 const sub = page => page.locator('#vSub').textContent();
 const pageNo = async page => +((/Page (\d+)/.exec(await sub(page)) || [])[1] || 0);
+const UPRIGHT = {width: 800, height: 1280}, SIDEWAYS = {width: 1280, height: 800};
+/* Waits until the stage shows these pages of this title (and the line under the title says so). */
+const showing = (page, t, pages, what) => waitFor(async () => {
+  const st = await stageNow(page);
+  return await title(page) === t && JSON.stringify(st.sheets) === JSON.stringify(pages) && !st.bad.length && await pageNo(page) === pages[0];
+}, async () => `${what}: want "${t}" pages ${JSON.stringify(pages)}, shows "${await title(page)}" ${await sub(page)} ${fmt(await stageNow(page))}`);
+/* Writes a setlist (items as playNewSet takes them). The page needs a reload before the app lists it. */
+const putSet = (page, setId, items) => idbPut(page, 'sets', setId, {id: setId, name: 'Faults ' + setId, colls: [], created: Date.now(), updated: Date.now(),
+  items: items.map((x, i) => typeof x === 'string' ? {type: 'song', id: x} : {type: 'break', id: setId + 'b' + i, name: x.brk})});
 /* What the stage shows: the placeholder's text, or the page numbers of the sheets drawn. */
 const stageNow = page => page.evaluate(() => ({bad: [...document.querySelectorAll('#stage .badpage')].map(b => b.textContent),
   sheets: [...document.querySelectorAll('#stage .sheet .ink')].map(c => +c.dataset.pn)}));
@@ -385,5 +396,170 @@ export const loops = [
     }
     noErrors(s);
   } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 7: a song left while it was still opening holds up nothing: Next works at once in the song opened after it, and when the slow one is done it changes nothing, not even a turn under way', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Alpha', 1), await chart('Slow', 7), await chart('Charlie', 4), await chart('Later', 2)]);
+    await putSet(page, 'vf7a', [c.Alpha.id, c.Slow.id]);
+    await putSet(page, 'vf7b', [c.Charlie.id, c.Later.id]);
+    await page.reload(); await page.waitForSelector('#libList, #view');
+    /* two charts are slow to open, as a big or damaged PDF is: only the end of their opening waits, everything else is the real pdf.js */
+    await page.evaluate(async ids => {
+      const {get} = await import('./js/store.js');
+      const real = window.pdfjsLib, slow = new Map();
+      window.__gates = {};
+      for(const [name, id] of Object.entries(ids)){
+        let open; const wait = new Promise(r => { open = r; });
+        window.__gates[name] = {open, asked: 0};
+        slow.set((await get('files', id)).size, {name, wait});
+      }
+      window.pdfjsLib = Object.create(real, {getDocument: {value: src => {
+        const g = slow.get(src.data?.length);            // read first: pdf.js hands the bytes to its worker
+        const task = real.getDocument(src);
+        if(!g) return task;
+        window.__gates[g.name].asked++;
+        const promise = task.promise.then(async d => { await g.wait; return d; });
+        return new Proxy(task, {get(t, k){ if(k === 'promise') return promise; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; }});
+      }}});
+    }, {Slow: c.Slow.id, Later: c.Later.id});
+    const asked = name => waitFor(() => page.evaluate(n => window.__gates[n].asked > 0, name), `setup: "${name}" was never opened`);
+    const play = async set => { await toLibrary(page); await page.click('#tSets'); await page.click(`#view [data-play="${set}"]`); };
+    await play('vf7a');
+    await showing(page, c.Alpha.title, [1], 'setup: the first set');
+    await page.keyboard.press('ArrowRight');
+    await asked('Slow'); await sleep(400);
+    assert(await title(page) === c.Alpha.title, 'setup: the slow song did not stay slow');
+    /* leave while it is still opening, and open something else */
+    await page.click('#vBack');
+    await play('vf7b');
+    await showing(page, c.Charlie.title, [1], 'setup: the second set');
+    await page.keyboard.press('ArrowRight');
+    await showing(page, c.Charlie.title, [2], 'Next after leaving a song that was still opening did nothing');
+    await page.click('#vNext');
+    await showing(page, c.Charlie.title, [3], 'the Next button after leaving a song that was still opening did nothing');
+    await page.keyboard.press('ArrowLeft');
+    await showing(page, c.Charlie.title, [2], 'Previous after leaving a song that was still opening did nothing');
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Charlie.title, [3], 'Next');
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Charlie.title, [4], 'Next');
+    /* a turn into the next song is under way when the first slow one finishes */
+    await page.keyboard.press('ArrowRight');
+    await asked('Later'); await sleep(300);
+    await showing(page, c.Charlie.title, [4], 'setup: the turn into the next song should still be waiting');
+    await page.evaluate(() => window.__gates.Slow.open());
+    await sleep(800);
+    await showing(page, c.Charlie.title, [4], 'the song left behind changed the song open now');
+    await page.keyboard.press('ArrowLeft'); await sleep(600);
+    await showing(page, c.Charlie.title, [4], 'the song left behind ended the wait for the turn under way (Previous turned a page in the middle of it)');
+    await page.evaluate(() => window.__gates.Later.open());
+    await showing(page, c.Later.title, [1], 'the turn under way did not arrive');
+    await page.keyboard.press('ArrowRight');
+    await showing(page, c.Later.title, [2], 'Next after the slow turn arrived did nothing');
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 8: page 2 upright, the tablet turned sideways and back, is page 2 again; after turning pages or going to another song it is not', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Three', 3), await chart('Two', 2), await chart('Other', 2)]);
+    const turn = async (size, pages, what, t = c.Three.title) => { await page.setViewportSize(size); await sleep(400); await showing(page, t, pages, what); };
+    const key = async (k, pages, what, t = c.Three.title) => { await page.keyboard.press(k); await showing(page, t, pages, what); };
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Three.id}"]`);
+    await showing(page, c.Three.title, [1], 'setup: the song');
+    await key('ArrowRight', [2], 'Next');
+    await turn(SIDEWAYS, [1, 2], 'sideways');
+    await turn(UPRIGHT, [2], 'upright again after page 2');
+    await turn(SIDEWAYS, [1, 2], 'sideways a second time');
+    await turn(UPRIGHT, [2], 'upright a second time');
+    /* a page turned while sideways: the old page is forgotten */
+    await turn(SIDEWAYS, [1, 2], 'sideways');
+    await key('ArrowRight', [3], 'Next sideways');
+    await key('ArrowLeft', [1, 2], 'Previous sideways');
+    await turn(UPRIGHT, [1], 'upright after turning on and back');
+    /* an odd page stays itself */
+    await key('ArrowRight', [2], 'Next');
+    await key('ArrowRight', [3], 'Next');
+    await turn(SIDEWAYS, [3], 'sideways on page 3');
+    await turn(UPRIGHT, [3], 'upright on page 3');
+    /* another song: nothing of the last one's page comes with it */
+    await toLibrary(page);
+    await putSet(page, 'vf8', [c.Two.id, c.Other.id]);
+    await page.reload(); await page.waitForSelector('#libList, #view');
+    await page.click('#tSets'); await page.click('#view [data-play="vf8"]');
+    await showing(page, c.Two.title, [1], 'setup: the set');
+    await key('ArrowRight', [2], 'Next', c.Two.title);
+    await turn(SIDEWAYS, [1, 2], 'sideways', c.Two.title);
+    await key('ArrowRight', [1, 2], 'Next into the next song', c.Other.title);
+    await turn(UPRIGHT, [1], 'upright in the next song', c.Other.title);
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 9: after the tablet resets its graphics the page, its marks and the pages kept for the next turn are drawn again, not white', async run(ctx){
+  if(WEBKIT) return;               // the reset is made with Chromium's DevTools protocol
+  /* a browser of its own, drawing on a (software) graphics process, which is then crashed: the loops' own browser draws without one */
+  const browser = await launchBrowser({args: ['--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-process-crash-limit']});
+  try{
+    const s = await ctx.session({browser, viewport: UPRIGHT, hasTouch: true, deviceScaleFactor: 2}), page = s.page;
+    try{
+      await s.context.addInitScript(() => localStorage.setItem('ss-ready', '0'));     // no background pass: only what a turn keeps
+      await s.goto();
+      const c = await importFiles(page, [await chart('Here', 2), await chart('There', 2)]);
+      await idbPut(page, 'ink', c.Here.id + ':1', {updated: Date.now(), strokes: [{id: 's1', t: 'pen', c: '#d62828', w: .02, p: [[.2, .5], [.8, .5]], updated: Date.now()}]});
+      await putSet(page, 'vf9', [c.Here.id, {brk: 'Intermission'}, c.There.id]);
+      await page.reload(); await page.waitForSelector('#libList, #view');
+      await page.click('#tSets'); await page.click('#view [data-play="vf9"]');
+      await showing(page, c.Here.title, [1], 'setup: the set');
+      /* dark pixels of the page and red pixels of the marks on the stage (read from a copy: the canvas itself is left alone) */
+      const pixels = () => page.evaluate(() => [...document.querySelectorAll('#stage .sheet canvas')].map(cv => {
+        const t = document.createElement('canvas'); t.width = 200; t.height = 260;
+        const x = t.getContext('2d', {willReadFrequently: true}); x.drawImage(cv, 0, 0, 200, 260);
+        const d = x.getImageData(0, 0, 200, 260).data; let dark = 0, red = 0;
+        for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100){ if(d[i] < 128 && d[i + 1] < 128) dark++; else if(d[i] > 150 && d[i + 1] < 128) red++; }
+        return {dark, red};
+      }));
+      const settled = () => waitFor(() => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return V.cache.size > 1 && [...V.cache.keys()].every(k => V.cache.settled.has(k)); }), 'setup: the pages kept for a turn were not drawn');
+      const cdp = await browser.newBrowserCDPSession();
+      const reset = async () => {
+        await page.evaluate(() => {
+          const p = window.__probe = document.createElement('canvas'); p.width = p.height = 1000;
+          p.getContext('2d').fillRect(0, 0, 1000, 1000);
+          window.__reset = false; p.addEventListener('contextrestored', () => { window.__reset = true; });
+        });
+        await sleep(500);
+        await cdp.send('Browser.crashGpuProcess').catch(() => {});
+        await waitFor(() => page.evaluate(() => window.__reset), 'setup: this browser did not reset its graphics, so nothing is proved', 15000);
+        await sleep(600);
+      };
+      /* a chart on screen */
+      await settled();
+      const before = await pixels();
+      assert(before.length === 2 && before[0].dark > 20 && before[1].red > 100, 'setup: page and mark: ' + fmt(before));
+      await reset();
+      await waitFor(async () => JSON.stringify(await pixels()) === JSON.stringify(before), async () => `after the graphics reset the page and its mark are not back: before ${fmt(before)}, now ${fmt(await pixels())}`);
+      await page.keyboard.press('ArrowRight');
+      await showing(page, c.Here.title, [2], 'a turn after the reset');
+      assert((await pixels())[0].dark > 20, 'the page turned to after the reset is white: ' + fmt(await pixels()));
+      /* a break page on screen: no canvas there to speak for the pages kept either side of it */
+      await page.keyboard.press('ArrowRight');
+      await waitFor(async () => await title(page) === 'Intermission', 'setup: the break');
+      await settled();
+      await reset();
+      await page.keyboard.press('ArrowRight');
+      await showing(page, c.There.title, [1], 'the turn from the break after a reset');
+      assert((await pixels())[0].dark > 20, 'the next song\'s page, kept from before the reset, came up white: ' + fmt(await pixels()));
+      await page.keyboard.press('ArrowLeft');
+      await waitFor(async () => await title(page) === 'Intermission', 'back to the break');
+      await page.keyboard.press('ArrowLeft');
+      await showing(page, c.Here.title, [2], 'back into the song before the break');
+      assert((await pixels())[0].dark > 20, 'the page of the song before the break, kept from before the reset, came up white: ' + fmt(await pixels()));
+      noErrors(s);
+    } finally { await s.close(); }
+  } finally { await browser.close(); }
 }},
 ];

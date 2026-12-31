@@ -1,7 +1,8 @@
 /* Paste chords (Menu -> Import; also where shared text lands, js/sharein.js): chords and words copied from any web page
    become a clean chart PDF, added to the library like any other PDF.
 
-   The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste), the
+   The box: the text (a Paste button reads the clipboard where the browser lets it; otherwise touch and hold, Paste; what the
+   button pastes is a new song, so the key change, the capo picked and the Play as boxes start over), the
    song, artist and version, the key with - and + (transpose by semitones), the capo (None to 9) with an Easiest capo button
    (the capo whose shapes are easiest while the song sounds the same, js/chordtext.js; the key shown is the SOUNDING key),
    the text size (Fit, or a size), and a picture of the pages as they will be. On a wide, tall enough landscape window the box
@@ -35,7 +36,7 @@ import {putAll, load, state, newSong, sha256, ensureHashes} from './store.js';
 import {joinColls} from './collections.js';
 import {explainError} from './errors.js';
 import {askDuplicates, saveNewVersionBytes} from './library.js';
-import {readChart, transposeRows, moveKey, useFlats, nameFromTitle, nameFromFirstLine, isChord, bestCapo} from './chordtext.js';
+import {readChart, transposeRows, moveKey, speller, nameFromTitle, nameFromFirstLine, looksLikeChords, bestCapo} from './chordtext.js';
 import {sync as syncHistory} from './backnav.js';
 import {makeChartPdf, SIZES} from './chordpdf.js';
 import {clearUndo} from './undo.js';
@@ -51,8 +52,8 @@ let open = false;
 const capoOptions = () => `<option value="0">None</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}">${n}</option>`).join('')}`;
 const sizeOptions = () => `<option value="0">Fit</option>${SIZES.map(s => `<option value="${s}">${s} pt</option>`).join('')}`;
 
-/* A words line that holds two or more chords (a chord line with a stray word in it): it is not moved with the rest. */
-const mixed = r => r.kind === 'words' && r.text.trim().split(/\s+/).filter(t => t.length <= 40 && isChord(t.replace(/^[([{|]+|[)\]},.|]+$/g, ''))).length >= 2;
+/* A words line that looks like chords (a chord line with a stray word in it): it is not moved with the rest. */
+const mixed = r => r.kind === 'words' && looksLikeChords(r.text);
 
 /* The first line that named the song is the heading already: while Song and Artist still say what it says, it is not printed a
    second time (nor the blank rows that would then lead the page). Never left with nothing to print. */
@@ -131,9 +132,9 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       const s = field('song'), a = field('artist');
       if(target) return '';                                      // the song keeps its own name, artist and version
       const mine = (f, k) => !!put && f.value === put[k];
-      if(chart.title && mine(s, 'song')){ s.value = ''; if(nameFromTitle(chart.title).artist && mine(a, 'artist')) a.value = ''; }   // a {title} beats the first line
+      if(chart.title && mine(s, 'song')){ s.value = ''; if(nameFromTitle(chart.title, false).artist && mine(a, 'artist')) a.value = ''; }   // a {title} beats the first line
       if(chart.artist && mine(a, 'artist')) a.value = '';
-      if(chart.title && (!s.value.trim() || s.value === namedFrom)){ const n = nameFromTitle(chart.title); s.value = n.song; namedFrom = n.song; if(n.artist && !a.value.trim()) a.value = namedArtist = n.artist; }
+      if(chart.title && (!s.value.trim() || s.value === namedFrom)){ const n = nameFromTitle(chart.title, false); s.value = n.song; namedFrom = n.song; if(n.artist && !a.value.trim()) a.value = namedArtist = n.artist; }
       if(chart.artist && !a.value.trim()) a.value = namedArtist = chart.artist;
       const first = !from && !chart.title && !chart.artist ? nameFromFirstLine(t) : null;
       if(first && first.line !== looked){
@@ -163,10 +164,12 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
       say('');
       if(!chart.rows.length){ made = null; clearPrev(); sum.textContent = 'Paste a song to see the chart here.'; return null; }
       const shift = shiftNow();
-      const moved = transposeRows(chart.rows, shift, useFlats(chart.key, shift));
+      const moved = transposeRows(chart.rows, shift, speller(chart.key, shift));
       panel.show(chordsIn(moved));
       syncVersion();
-      const rows = swapRows(moved, panel.map());                  // the swaps are made on the chords as printed (after the key and the capo)
+      /* the swaps are made on the chords as printed (after the key and the capo); a key change is printed like a section name,
+         moved with the key */
+      const rows = swapRows(moved, panel.map()).map(r => r.kind === 'key' ? {kind:'section', text:'Key: ' + moveKey(r.text, steps)} : r);
       const n = {song:field('song').value.trim(), artist:field('artist').value.trim(), version:field('version').value.trim()};
       const printed = from || target ? rows : headless(rows, nameFromFirstLine(ta.value), n);
       made = await makeChartPdf({...n, key:chart.key ? moveKey(chart.key, chart.capo + steps) : '', capo, rows:printed, size:+sizeSel.value});
@@ -241,6 +244,8 @@ export function openPaste({text = '', title = '', note = '', song = '', artist =
         /* a new song: what the first line or a {title} or {artist} line put in the names goes with the old one */
         for(const [k, named] of [['song', namedFrom], ['artist', namedArtist]]) if((put && field(k).value === put[k]) || (named && field(k).value === named)) field(k).value = '';
         put = looked = null; namedFrom = namedArtist = '';
+        /* and its key change and Play as boxes; the capo starts at what the new text says (read() sees a capo it has not read) */
+        steps = 0; readCapo = -1; panel.reset('');
         ta.value = t; ta.scrollTop = 0; draw();
       }catch(e){ toast('The browser did not let ChartShark read the clipboard. Touch and hold in the box, then tap Paste.'); ta.focus(); }
     };

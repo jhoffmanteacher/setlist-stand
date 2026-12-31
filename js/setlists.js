@@ -1,5 +1,5 @@
 import {$, esc, uid, ask, pick, hooks, toast, form, modal} from './util.js';
-import {state, songById, saveSet, markDeleted, liveItems} from './store.js';
+import {state, songById, saveSet, markDeleted, liveItems, setRows, isMissing} from './store.js';
 import {openViewer} from './viewer.js';
 import {printDialog} from './print.js';
 import {shareSet} from './share.js';
@@ -11,6 +11,7 @@ import {menuBox} from './menubox.js';
 import {commit, once} from './saving.js';
 import {readyCheck} from './readycheck.js';
 import {track, undo, lastStep} from './undo.js';
+import {driveSetUp} from './syncui.js';
 
 export let openSet = null;
 export const closeSet = () => { openSet = null; };
@@ -19,6 +20,13 @@ export const showSet = id => { openSet = id; };          // a setlist made elsew
 const HANDLE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>';
 const MOVE_LABEL = 'Drag to reorder, or press the up and down arrow keys';
 const songCount = st => liveItems(st).filter(it => it.type === 'song').length;
+/* Rows whose song has not arrived on this tablet (js/store.js setRows). Every edit here is built from setRows() and on ITS row
+   places, so such a row is never saved away; only playing, printing, sharing and counting songs use liveItems(). */
+const awayCount = st => setRows(st).filter(isMissing).length;
+const AWAY = 'Song not on this tablet yet';
+const awayHint = () => driveSetUp() ? 'It keeps its place. Sync again to bring it.' : 'It keeps its place.';
+/* Row k of setRows() is this entry of entriesOf(): the rows before it that are not here are not played. */
+const playPlace = (rows, k) => rows.slice(0, k).filter(it => !isMissing(it)).length;
 /* The viewer plays a list of {type:'song', id} and {type:'break', name, placeholder?} entries. */
 const entriesOf = st => liveItems(st).map(it => it.type === 'break' ? {type:'break', id:it.id, name:it.name, ...(it.placeholder === true ? {placeholder:true} : {})} : {type:'song', id:it.id});
 
@@ -27,13 +35,14 @@ export function renderSetlists(v){
   if(openSet){
     const st = sets.find(s => s.id === openSet);
     if(!st){ openSet = null; return renderSetlists(v); }
-    const items = liveItems(st), n = songCount(st);
+    const items = setRows(st), n = songCount(st);
     let k = 0;
     v.innerHTML = `<div class="bar"><button data-allsets>&#8249; Setlists</button><h2>${esc(st.name)}</h2></div>${gigOf(st) ? `<p class="gigline">${esc(gigLong(gigOf(st)))}</p>` : ''}
       <div class="bar"><button class="pri" data-play="${esc(st.id)}" ${n ? '' : 'disabled'}>Play setlist</button><button data-addto>Add songs</button><button data-addbreak>Add break</button><button data-setmenu>More</button></div>
       ${items.length ? `<ul class="list" id="items">${items.map((it, i) => {
         if(isPlaceholder(it)) return `<li class="row brk ph"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-swapph="${esc(i)}"><span class="t">${esc(it.name)}<span class="tag">Placeholder</span></span><span class="s">Not in your Library. Tap to choose the song</span></button><div class="acts">${moreBtn(i, it.name)}</div></li>`;
         if(it.type === 'break') return `<li class="row brk"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-renbreak="${esc(i)}"><span class="t">${esc(it.name)}${plainBreak(it) ? '' : '<span class="tag">Break</span>'}</span><span class="s">Tap to rename</span></button><div class="acts">${moreBtn(i, it.name)}</div></li>`;
+        if(isMissing(it)) return `<li class="row"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num"></span><button class="main" data-away="${esc(i)}"><span class="t">${AWAY}<span class="tag">Not here yet</span></span><span class="s">${esc(awayHint())}</span></button><div class="acts">${moreBtn(i, AWAY)}</div></li>`;
         const s = songById(it.id); k++;
         return `<li class="row"><button class="handle" aria-label="${MOVE_LABEL}">${HANDLE}</button><span class="num">${esc(k)}</span><button class="main" data-playat="${esc(i)}"><span class="t">${esc(s.title)}${s.archived ? '<span class="tag">Archived</span>' : ''}</span><span class="s">${esc(s.pages)} page${s.pages == 1 ? '' : 's'}</span></button><div class="acts">${moreBtn(i, s.title)}</div></li>`;
       }).join('')}</ul>`
@@ -57,8 +66,8 @@ const plainBreak = it => String(it.name).trim().toLowerCase() === 'break';
 /* A row's two buttons (Jonathan, 2026-11-23): Play, and one \u22ef that holds Duplicate and Delete, like a song row; the name gets the room. */
 const cut = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 const rowHtml = st => {
-  const n = songCount(st), id = esc(st.id), g = gigOf(st);
-  return `<li class="row"><button class="main" data-set="${id}"><span class="t">${esc(st.name)}</span><span class="s">${g ? esc(gigShort(g)) + ' &middot; ' : ''}${esc(n)} song${n == 1 ? '' : 's'}</span></button><div class="acts"><button data-play="${id}" ${n ? '' : 'disabled'}>Play</button><button class="rowmore" data-setrowmenu="${id}" aria-label="Actions for ${esc(st.name)}" aria-haspopup="dialog">\u22ef</button></div></li>`;
+  const n = songCount(st), away = awayCount(st), id = esc(st.id), g = gigOf(st);
+  return `<li class="row"><button class="main" data-set="${id}"><span class="t">${esc(st.name)}</span><span class="s">${g ? esc(gigShort(g)) + ' &middot; ' : ''}${esc(n)} song${n == 1 ? '' : 's'}${away ? ` &middot; ${esc(away)} not here yet` : ''}</span></button><div class="acts"><button data-play="${id}" ${n ? '' : 'disabled'}>Play</button><button class="rowmore" data-setrowmenu="${id}" aria-label="Actions for ${esc(st.name)}" aria-haspopup="dialog">\u22ef</button></div></li>`;
 };
 const SET_ROW_ITEMS = [{id: 'dup', label: 'Duplicate', hint: 'Make a copy of this setlist'}, {id: 'del', label: 'Delete', hint: 'Remove this setlist (its songs stay in your library)'}];
 /* Delete is the menu item and then this question (the two taps the "Never" list asks for). Cancel changes nothing. */
@@ -85,7 +94,7 @@ function listHtml(sets){
 /* The open setlist's More menu (Jonathan, 2026-11-22: the bar was crowded). Every item does what its own button did. */
 const setMenuItems = (st, n) => [
   {id: 'gig', label: 'Gig date', hint: gigOf(st) ? `${gigLong(gigOf(st))} (tap to change)` : 'Set or change the date of this gig'},
-  {id: 'ready', label: 'Ready check', hint: 'Open every chart now to be sure each one is here', disabled: !n},
+  {id: 'ready', label: 'Ready check', hint: 'Open every chart now to be sure each one is here', disabled: !n && !awayCount(st)},
   {id: 'print', label: 'Download PDF', hint: 'Save the songs as one PDF', disabled: !n},
   {id: 'share', label: 'Share', hint: 'Send this setlist and its songs to another ChartShark user', disabled: !n},
   {id: 'dup', label: 'Duplicate', hint: 'Make a copy of this setlist'},
@@ -94,7 +103,7 @@ const setMenuItems = (st, n) => [
 ];
 
 async function duplicate(st){
-  const copy = {id:uid(), name:st.name + ' copy', created:Date.now(), colls:[...(st.colls || [])], items:liveItems(st).map(it => it.type === 'break' ? {...it, id:uid()} : {...it})};
+  const copy = {id:uid(), name:st.name + ' copy', created:Date.now(), colls:[...(st.colls || [])], items:setRows(st).map(it => it.type === 'break' ? {...it, id:uid()} : {...it})};
   await once('dup', () => commit(async () => { await track(`Duplicate ${cutT(st.name)}`, [{store:'sets', key:copy.id}], () => saveSet(copy)); openSet = copy.id; }, 'Could not make the copy. Nothing was changed.'));     // openSet only once the copy is stored
 }
 /* An edit of the open setlist's items: a COPY of the record is saved, the screen is drawn again from storage (js/saving.js).
@@ -106,10 +115,10 @@ const saveItems = (st, next, label) => commit(() => saveSetUndo(label, {...st, i
    was before the Remove (the item at its place, a break with its name and id). It is the same step as the Undo button's (js/undo.js), and
    only while it is still the newest change. Each is ONE write under once(), like every other setlist edit, and a refused save says so
    and changes nothing. A second Remove (or any other message) replaces the toast. */
-const itemName = it => isPlaceholder(it) ? `the placeholder \u201c${cutT(it.name)}\u201d` : it.type === 'break' ? `the break \u201c${cutT(it.name)}\u201d` : cutT((songById(it.id) || {}).title || 'the song');
+const itemName = it => isPlaceholder(it) ? `the placeholder \u201c${cutT(it.name)}\u201d` : it.type === 'break' ? `the break \u201c${cutT(it.name)}\u201d` : isMissing(it) ? 'the song that is not here yet' : cutT((songById(it.id) || {}).title || 'the song');
 const cutT = t => t.length > 40 ? t.slice(0, 40) + '\u2026' : t;
 async function removeItem(st, k){
-  const items = liveItems(st), it = items[k]; if(!it) return;
+  const items = setRows(st), it = items[k]; if(!it) return;
   const ok = await once('remove', () => saveItems(st, items.filter((_, i) => i !== k), `Remove ${itemName(it)}`));
   if(ok){ const id = lastStep(); if(id) toast(`Removed ${itemName(it)}.`, {action:'Undo', ms:6000, run:() => undo(id)}); else toast(`Removed ${itemName(it)}.`); }
 }
@@ -119,14 +128,14 @@ async function removeItem(st, k){
    goes to the \u22ef at the row's new place (after Remove: the row now there, or the last). */
 async function itemMenu(st, items, k, b){
   const it = items[k]; if(!it) return;
-  const song = it.type === 'song', name = song ? (songById(it.id) || {}).title || 'the song' : it.name, last = items.length - 1;
+  const song = it.type === 'song', name = !song ? it.name : isMissing(it) ? AWAY : (songById(it.id) || {}).title || 'the song', last = items.length - 1;
   b.focus();                                                  // Safari does not focus a button that was tapped
   await menuBox({title: cut(name), opener: b, items: [
     {id: 'top', label: 'Move to top', hint: 'Make it the first row', disabled: k === 0},
     {id: 'bottom', label: 'Move to bottom', hint: 'Make it the last row', disabled: k === last},
-    {id: 'rm', label: 'Remove', hint: song ? 'Take it off this setlist (the song stays in your Library)' : `Take this ${isPlaceholder(it) ? 'placeholder' : 'break'} off the setlist`},
+    {id: 'rm', label: 'Remove', hint: isMissing(it) ? 'Take this row off the setlist' : song ? 'Take it off this setlist (the song stays in your Library)' : `Take this ${isPlaceholder(it) ? 'placeholder' : 'break'} off the setlist`},
   ], run: async id => {
-    const cur = state.sets.find(s => s.id === openSet), now = cur && cur.id === st.id ? liveItems(cur) : [];
+    const cur = state.sets.find(s => s.id === openSet), now = cur && cur.id === st.id ? setRows(cur) : [];
     if(!now[k] || now[k].type !== it.type || now[k].id !== it.id){ toast('The setlist changed while the menu was open. Nothing was changed.'); hooks.render(); return focusRow(k); }
     if(id === 'rm'){ await removeItem(cur, k); return focusRow(k); }
     const to = id === 'top' ? 0 : now.length - 1, where = id === 'top' ? 'top' : 'bottom';
@@ -151,7 +160,7 @@ async function swapPlaceholder(st, items, k){
   const all = state.songs.filter(s => !s.deleted);
   const add = await pick(all, {title:`Choose the song for \u201c${cutT(it.name)}\u201d`, button:'Use', ordered:true, q:it.name});
   if(!add.length) return;
-  const cur = state.sets.find(s => s.id === st.id), now = cur ? liveItems(cur) : [];
+  const cur = state.sets.find(s => s.id === st.id), now = cur ? setRows(cur) : [];
   if(!now[k] || now[k].id !== it.id) return toast('The setlist changed while the list was open. Nothing was changed.');
   await once('swapph', () => saveItems(cur, [...now.slice(0, k), ...add.map(id => ({type:'song', id})), ...now.slice(k + 1)], `Choose the song for \u201c${cutT(it.name)}\u201d`));
 }
@@ -200,8 +209,9 @@ export async function onClick(b, d){
   if('tonightmore' in d){ openSet = null; $('#tSets').click(); return true; }                                         // "and N more setlists today": the Setlists list
   const st = sets.find(s => s.id === openSet);
   if(!st) return false;
-  const items = liveItems(st);
-  if(d.playat){ openViewer(entriesOf(st), +d.playat); return true; }
+  const items = setRows(st);
+  if(d.playat){ openViewer(entriesOf(st), playPlace(items, +d.playat)); return true; }
+  if(d.away){ toast(`${AWAY}. ${awayHint()}`); return true; }
   if('addto' in d){
     /* With a collection shown the list holds its songs, and "Show all songs" reaches the rest. */
     const open = songs, c = shownColl();      // archived songs are in the list too, hidden until "Show archived" is ticked (pick)
@@ -214,7 +224,7 @@ export async function onClick(b, d){
     await menuBox({title: menuTitle(st), items: setMenuItems(st, songCount(st)), opener: b, run: id => {
       if(id === 'gig') return changeGig(st);
       if(id === 'ready') return readyCheck(st.id);
-      if(id === 'print') return printDialog(st, items.filter(it => it.type === 'song').map(it => it.id));
+      if(id === 'print') return printDialog(st, liveItems(st).filter(it => it.type === 'song').map(it => it.id));
       if(id === 'share') return shareSet(st);
       if(id === 'dup') return duplicate(st);
       if(id === 'rename') return renameSet(st);
@@ -286,7 +296,7 @@ async function moveItem(from, to, label){
      built from the list as it was before the move and write over it), and a move is never held back by the 400 ms rule. */
   const ok = await once('move' + (++moves), () => {
     const st = state.sets.find(s => s.id === openSet); if(!st) return false;
-    const items = [...liveItems(st)], [m] = items.splice(from, 1); items.splice(to, 0, m);
+    const items = [...setRows(st)], [m] = items.splice(from, 1); items.splice(to, 0, m);
     return saveItems(st, items, label || `Move ${itemName(m)} in ${cutT(st.name)}`);        // a refused save draws the list again from storage: no row keeps a transform, nothing shows an order that was not saved
   });
   if(!ok) hooks.render();               // another save was still running, or no set is open: the rows go back where storage has them

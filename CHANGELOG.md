@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-30: The first fixes from the whole-app review
+- **An open chart no longer closes by itself** when the tablet has been asleep or you come back from another app.
+- **Changing the key moves every chord.** C(add9), Am7(b5), FMaj7, G-D-Em-C, G/D/Em/C, |G|D|Em|C| and "[Intro] G D Em C" are now read as chords. A line that looks like chords but could not be moved is said under the chart.
+- **Moved chords get the name a player expects**: a song in D moved to C says Bb, not A#. "Key: E minor" is understood, and a second Key or Capo line and {chorus} stay in the chart.
+- **Paste starts each new song at its own key and capo.** It used to keep the last song's key change. A title like "Stand By Me" is no longer cut at "By".
+- **A setlist keeps the place of a song that has not arrived yet.** The row says "Song not on this tablet yet" until a sync brings it. It used to be hidden, and the next edit removed it on both tablets.
+- **The sync report names every edit it replaced**, also when the sync was cut off.
+- **One damaged chart no longer stops your backups or your sync.** The app names it and does the rest. A backup without that chart does not count, so the reminder stays until you have fixed it. The app says how: reload and try again first.
+- **Next, Previous and the pedal work at once** after you leave a chart that is slow to open.
+- **Turning the tablet on its side and back** keeps you on the page you were on.
+- **A chart that goes white when the tablet resets its graphics** is drawn again.
+
 ## 2026-12-30: Share with or without annotations
 - **Share now asks with two big buttons: With annotations, or Without annotations.** You see it every time a song you picked has pen marks, highlighter or notes, for a code and for a file. It used to be a small tick box that was easy to miss.
 - **If a song has no annotations, Ready to send says so**, instead of saying they were left out.
