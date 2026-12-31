@@ -173,7 +173,7 @@ const JOINED = [
 ];
 /* a lone letter after a section's name (no colon) names the section; guitar tab with muted or silent strings; the usual tunings */
 const LETTER_SECTIONS = ['Verse A', 'Chorus B', 'Bridge D', 'Solo A', 'Verse (B)', 'Verse 2 B'];
-const TAB_LINES = ['B|--X--X--|--X--X--|', 'E|---------|  repeat', 'E|----|', 'D||--------|--------||x2 times', 'G---X---X---', 'B|X-X-X-X|', 'G|--X--5--|', '|--X--|--X--| G'];
+const TAB_LINES = ['B|--X--X--|--X--X--|', 'E|---------|  repeat', 'E|----|', 'D||--------|--------||x2 times', 'G---X---X---', 'B|X-X-X-X|', 'G|--X--5--|', 'B|———————|', 'e|———0———2———|', 'G|––––––|', '|--X--|--X--| G'];
 const TUNINGS = ['E-A-D-G-B-E', 'D-A-D-G-A-D', 'D-A-D-G-B-E', 'D-G-D-G-B-D', 'D-A-D-F#-A-D', 'E-B-E-G#-B-E', 'E-A-E-A-C#-E', 'C-G-C-G-C-E', 'Eb-Ab-Db-Gb-Bb-Eb'];
 const TUNING_LINES = TUNINGS.flatMap(t => [t, 'Tuning: ' + t]);
 const NUMBERED_SECTIONS = ['Verse A1', 'Chorus B2', 'Bridge (A1)'];
@@ -207,7 +207,7 @@ async function joinedLoop(ctx){
     if(![LETTER_SECTIONS, NUMBERED_SECTIONS, FORMS].includes(lines) && C.chordNames && C.chordNames(l).length) bad.push(`chords named in ${l}: ${C.chordNames(l)}`);
   }
   for(const [l, want] of [['A', 'chords'], ['e|--3--|', 'tab'], ['G|--0--2--3--|', 'tab'], ['[Chorus]', 'section'], ['Solo', 'section'], ['Verse 2:', 'section'],
-    ['[G D Em C]', 'chords'], ['[Verse A]', 'section'], ['[Intro: G D]', 'section'], ['[D-A-D-G-A-D]', 'section'], ['[x2]', 'section']]){
+    ['[G D Em C]', 'chords'], ['[Verse A]', 'section'], ['[Intro: G D]', 'section'], ['[D-A-D-G-A-D]', 'section'], ['[E A D G B E]', 'section'], ['[x2]', 'section']]){
     const got = C.readChart(l).rows[0].kind; if(got !== want) bad.push(`${l} is ${got}, not ${want}`);
   }
   const names = SW.chordsIn(C.readChart('[Verse A] G-D\n|Em|C|').rows).join(' ');

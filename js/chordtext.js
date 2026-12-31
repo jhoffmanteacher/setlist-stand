@@ -76,10 +76,10 @@ export function splitChord(t){
 }
 
 /* Guitar tab and tunings hold chord letters and must never be moved. One string of tab starts with its name, a bar line and a
-   dash ("E|---------|"). Open strings written together are a tuning only when they are one of the usual ones: "G-D-C-G-D-G"
+   dash ("E|---------|"; a word processor turns two into a long one). Open strings written together are a tuning only when they are one of the usual ones: "G-D-C-G-D-G"
    is a riff. A string with no bar line is its name, dashes and a fret ("G---3---"). REPEAT: "x2" and "2x" are marks, any other
    digits and x between dashes are frets and muted strings. */
-const TAB_STRING = /^[A-Ga-g][#b]?(?:[|:]+-|[-–—]{2,}\d)/;
+const TAB_STRING = /^[A-Ga-g][#b]?(?:[|:]+[-–—]|[-–—]{2,}\d)/;
 const TUNING = /^\(?((?:[A-G][#b]?[-–—,\/]){5}[A-G][#b]?)\)?[.,]?$/;
 const TUNINGS = new Set(['EADGBE', 'DADGAD', 'DADGBE', 'DGDGBD', 'DADF#AD', 'EBEG#BE', 'EAEAC#E', 'CGCGCE', 'EbAbDbGbBbEb']);
 const isTuning = t => { const m = TUNING.exec(t); return !!m && TUNINGS.has(m[1].replace(/[-–—,\/]/g, '')); };
@@ -295,7 +295,7 @@ export function readChart(text){
     const line = raw.trimEnd(), t = line.trim();
     if(!t){ push('blank'); continue; }
     /* "[Chorus]" is a section; "[G D Em C]" and "[G-D-Em-C]" are chords (a tuning in brackets is not) */
-    if(/^\[[^\]]+\]$/.test(t) && (!isChordLine(t) || isTuningLine(t.slice(1, -1)))){ push('section', t); continue; }
+    if(/^\[[^\]]+\]$/.test(t) && (!isChordLine(t) || isTuningLine(t.slice(1, -1).trim().replace(/\s+/g, '-')))){ push('section', t); continue; }
     if(TAB.test(t)){ push('tab', line); continue; }
     const one = t.replace(/\s+/g, ' ');                        // for the key and capo tests: two \s* in them must not share a long run
     const km = one.match(KEY_LINE);

@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-31-1';
+const VERSION = '2026-12-31-2';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -165,7 +165,7 @@ const HASHES = {
   'js/chordpanel.js': '930f4be3861b9419db7dae7c6585ed3dba53598df960ac2aa51ff45e443ba076',
   'js/chordpdf.js': 'febed05cc573e6c852ac49897322178422c6edf636652db3e2b9807eee2f0e2c',
   'js/chordswap.js': '038957b03c31286332ac62d66569bdf916abde0a187f3d7af4b9711ebc755c3c',
-  'js/chordtext.js': '335fe387c4f21d4882f6e6bb3d1300c1c8d4806b365e631e0e3be647bf542eb0',
+  'js/chordtext.js': '3dc4566c2ff175a1657e89558b43b1cb407ae34760c069f356bfb722f1dc6214',
   'js/collections.js': '8630feaf01f85663be3409dd8fbb209ea4241128e11892b8a4b1289af2cb3058',
   'js/copysong.js': '02aaa57d009eff47ebfb4cd561f4c98c87558c92a1285c01b92fbeda0ecdb547',
   'js/crop.js': '9e6a135eaba3b9cf27e3cda85e0d6f2439238940f6e58a95a524867cc94c721c',
