@@ -64,8 +64,9 @@ const retryAfterMs = res => { const s = Number(res.headers.get('Retry-After')); 
 /* One request, with the retries a busy Google gets. Returns the Response of a success; throws DriveError (or an AbortError).
    `base: 'upload'` goes to the upload address; `url` is a full address Google handed out (the session address of a resumable
    upload), which must still be under one of the two Google API addresses; `body` is raw bytes (a Blob or text) with its own
-   Content-Type in `headers`; `json` is a JSON body. */
-export async function call(path, {method = 'GET', query, json, body, headers, base = 'api', url: whole, signal} = {}){
+   Content-Type in `headers`; `json` is a JSON body. `made` (for a request that MAKES a file or folder): asked before it is sent
+   again after a 5xx, which may come after the thing was made; what it finds is the answer, null sends it again. */
+export async function call(path, {method = 'GET', query, json, body, headers, base = 'api', url: whole, signal, made} = {}){
   const url = whole || (base === 'upload' ? UPLOAD_API : DRIVE_API) + path + (query ? '?' + new URLSearchParams(query) : '');
   if(!url.startsWith(DRIVE_API + '/') && !url.startsWith(UPLOAD_API + '/')) throw new DriveError('other');
   for(let attempt = 0; ; attempt++){
@@ -90,7 +91,13 @@ export async function call(path, {method = 'GET', query, json, body, headers, ba
     }
     if(res.ok) return res;
     const reason = await failureInfo(res), kind = classify(res.status, reason);
-    if(kind === 'busy' && attempt < tuning.retries){ await pause(retryAfterMs(res) || tuning.pauseMs * 2 ** attempt, signal); continue; }
+    if(kind === 'busy' && attempt < tuning.retries){
+      await pause(retryAfterMs(res) || tuning.pauseMs * 2 ** attempt, signal);
+      /* 429 and the rate-limit 403 say it was not done; a 5xx says nothing, so look before making a second one */
+      const there = made && res.status >= 500 ? await made() : null;
+      if(there) return new Response(JSON.stringify(there));
+      continue;
+    }
     if(kind === 'auth') forgetToken();              // Google says this token is no good: do not show "connected" any more
     /* A failure the person cannot fix by waiting or signing in goes in the private problem log, so it can be read out
        later. Only the kind, the status and Google's short code: never the token. */
@@ -151,7 +158,7 @@ async function homeFolders({signal} = {}){
 export async function ensureFolder({signal} = {}){
   const found = await homeFolders({signal});
   if(found.length) return {id:found[0].id, created:false};
-  const res = await call('/files', {method:'POST', query:{fields:'id'}, signal,
+  const res = await call('/files', {method:'POST', query:{fields:'id'}, signal, made:async () => (await homeFolders({signal}))[0] || null,
     json:{name:FOLDER_NAME, mimeType:FOLDER_MIME, appProperties:{[HOME_PROP.key]:HOME_PROP.value}}});
   const made = await readJson(res);
   if(!okFileId(made.id)) throw odd('a new folder with no usable id');

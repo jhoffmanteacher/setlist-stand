@@ -931,6 +931,34 @@ async function loopUnreadable(ctx){
   } finally { await A.close(); await B.close(); }
 }
 
+/* Google saves a new file or folder and then says "busy": there is still one of it. Said busy without saving: it is made next time. */
+async function busyCreate(ctx, saved){
+  const A = await startA(ctx);
+  try{
+    const g = A.google, what = saved ? 'saved, then answered 503' : 'answered 503 without saving';
+    const wanted = ['"name":"ChartShark"', '"name":"Charts"', 'set-sspare.json', '"k":"pdf"', '"k":"ink"', '"name":"Backups"', '"k":"backup"'];
+    for(const text of wanted) g[saved ? 'saveThenFail' : 'failNext'](503, {match: e => e.method === 'POST' && (e.body || '').includes(text)});
+    finished(await syncTap(A), 'Sync, a create ' + what);
+    const left = saved ? g.late : g.faults;
+    assert(!left.length, `${what}: not every create was made to fail (${left.length} left)`);
+    const count = new Map();
+    for(const f of g.files.values()){
+      if(f.trashed) continue;
+      const p = f.appProperties, key = p.k === 'backup' ? 'backup copy' : p.k ? [p.k, p.id, p.p].filter(Boolean).join(' ') : p.setlistStand ? 'folder ' + p.setlistStand : null;
+      if(key) count.set(key, (count.get(key) || 0) + 1);
+    }
+    const twice = [...count].filter(([, n]) => n > 1).map(([k, n]) => `${n} of ${k}`);
+    assert(!twice.length, `${what}: ${twice.join(', ')}`);
+    for(const key of ['folder home', 'folder charts', 'folder data', 'folder ink', 'folder backups', 'set sspare', 'backup copy']) assert(count.get(key) === 1, `${what}: no ${key} on Drive`);
+    assert([...count.keys()].some(k => k.startsWith('pdf ')) && [...count.keys()].some(k => k.startsWith('ink ')), what + ': no PDF or page of marks on Drive');
+    const p = readDrive(g).problems;
+    assert(!p.length, `${what}: Drive is not as laid out: ${p.slice(0, 5).join(' | ')}`);
+    assert(/Everything is up to date/.test((await syncTap(A)).text), what + ': the next sync still had something to do');
+    noErrors(A);
+  } finally { await A.close(); }
+}
+async function loopBusyCreate(ctx){ await busyCreate(ctx, true); await busyCreate(ctx, false); }
+
 export const loops = [
   {name: 'sync 4a: a hostile Drive (bad ids, huge text, a record too big, missing or wrong or fake PDFs, a ghost marker, times that are strings or arrays or out of range, fake deletion flags, a damaged crop) and local records with odd times: skipped by name, the good ones arrive, nothing written, a second run completes', run: loopHostile},
   {name: 'sync 4b: records load() would upgrade settle after one Sync; a setlist row field survives; equal times settle the same on both; a year ahead syncs, is reported, and a later edit still wins', run: loopDates},
@@ -949,5 +977,6 @@ export const loops = [
   {name: 'sync 4p: a Copy song (live, or archived and deleted on the other tablet) never takes the old chart\'s marks: they go to a new archived copy', run: loopCopyNotHolder},
   {name: 'sync 4q: a damaged record here (a sparse crop list, a crop that is a number) does not stop the sync; the Crop screen repairs it and it then syncs', run: loopDamagedLocal},
   {name: 'sync 4r: a chart here that will not read is named and the rest of the sync goes on, both ways; five or more in a row stop it only when the records do not read either', run: loopUnreadable},
+  {name: 'sync 4t: Google says busy after it had saved a new file or folder: one of it, not two; busy without saving: made on the next try', run: loopBusyCreate},
   {name: 'sync 4h: a chart is never lost (a download that replaces this tablet\'s chart keeps it in Archived) and New version does not double', run: loopCharts},
 ];
