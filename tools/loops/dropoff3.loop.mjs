@@ -227,10 +227,11 @@ async function loopPatience(ctx){
     drop.latency = 0;
     const d = drop.drops();
     assert(d.length === 1 && d[0].have.length === d[0].parts && d[0].parts >= 4, 'after the Wi-Fi blink: ' + JSON.stringify(d));
-    assert(during === 1 && await held(page) === 0, `the screen lock: ${during} during the send, ${await held(page)} after`);
+    assert(during === 1 && await held(page) === 1, `the screen lock: ${during} during the send, ${await held(page)} while "Your code" shows`);   // it stays on for the other tablet's camera
     const mb = Math.round((d[0].bytes - 28 * d[0].parts) / 1e6);
     grew(await said(page, /^(\d+) of (\d+) MB sent$/), d[0].parts, mb, 'sending');
     await done(page);
+    assert(await held(page) === 0, 'the screen is still held after "Your code" closed: ' + await held(page));
 
     b = await tablet(ctx, {share: a, init: [[LOCK]]});
     await tune(b.page, {pauseMs: 200});

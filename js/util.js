@@ -163,6 +163,17 @@ export function modal(html){
   };
   return m;
 }
+/* The second tap of a double tap must not press something in the box that the first tap opened or uncovered (modal()'s guard above only
+   covers the page behind dialogs). Call it inside that tap, with the box: for QUIET ms a tap's click in it, within NEAR px of this tap
+   (anywhere: true, anywhere in it), is swallowed. Keys and clicks made by code pass, and a box opened by one is not held back. */
+export function swallowSecondTap(box, {anywhere = false} = {}){
+  const tap = window.event;
+  if(!tap || !tap.isTrusted || !tap.detail || typeof tap.clientX !== 'number') return;
+  const at = {x:tap.clientX, y:tap.clientY};
+  const hold = e => { if(e.isTrusted && e.detail && (anywhere || near(e.clientX, e.clientY, at))) eat(e); };
+  box.addEventListener('click', hold, true);
+  setTimeout(() => box.removeEventListener('click', hold, true), QUIET);
+}
 /* A waiting dialog with a status line (role=status, so a screen reader reads each change) and a Stop button; Escape presses
    Stop. `job.stopped` turns true when Stop is pressed: the caller decides when to carry on, and where it is safe to stop.
    job.say(text) changes the line; job.close() removes the box; job.lock(text) takes Stop away (and makes Escape do

@@ -298,7 +298,7 @@ async function loopList(ctx){
     assert(!(await page.locator('.getcode .codes').count()), '"Codes you sent" with nothing sent');
     assert(await page.evaluate(() => document.activeElement.matches('[data-codein]')), 'the field is not focused');
     let reached = await tabs(page, 'the get box');
-    assert(reached.length === 3, 'Tab in the get box reaches ' + reached);
+    assert(reached.length === 4, 'Tab in the get box reaches ' + reached);       // the field, Cancel, Scan, Get charts
     await page.keyboard.press('Escape'); await noModal(page);
     assert(await page.evaluate(() => document.activeElement.id === 'menuBtn'), 'Escape did not give the focus back to the menu');
 

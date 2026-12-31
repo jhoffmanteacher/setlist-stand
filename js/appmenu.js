@@ -23,7 +23,7 @@ const IMPORT_ITEMS = [
   {id: 'paste', label: 'Paste chords', hint: 'Make a clean chart from chords copied off a web page'},
   {id: 'web', label: 'From a website or another app', hint: 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'},
   {id: 'split', label: 'Split a songbook', hint: 'Cut one big PDF into separate songs'},
-  {id: 'getcode', label: 'Get charts with a code', hint: 'Someone sent you a code from their ChartShark'},
+  {id: 'getcode', label: 'Get charts with a code', hint: 'Type or scan a code from another ChartShark'},
   {id: 'import', label: 'Import a share package', hint: 'Add songs from a file someone sent you'},
   {id: 'chartupdate', label: 'Import chart updates', hint: 'Replace charts with cleaned-up versions from one file'},
   {id: 'setlist', label: 'Setlist from a file', hint: 'Make a setlist from a text file or PDF list'},
@@ -37,7 +37,7 @@ function menuItems(){
   return [
     {group: songs, id: 'import', label: 'Import', hint: 'PDFs, pasted chords, a songbook, a share package, a setlist'},
     {group: songs, id: 'share', label: 'Share songs', hint: 'Send charts to another ChartShark user'},
-    {group: songs, id: 'getcode', label: 'Get charts with a code', hint: 'Someone sent you a code from their ChartShark'},
+    {group: songs, id: 'getcode', label: 'Get charts with a code', hint: 'Type or scan a code from another ChartShark'},
     {group: back, id: 'sync', label: 'Sync with Google Drive', hint: driveSetUp() ? 'Keep your tablets the same' : 'Connect Google Drive first'},
     {group: back, id: 'backup', label: 'Back up everything', hint: 'Save one file with every PDF, setlist and note'},
     {group: back, id: 'restore', label: 'Restore from backup', hint: 'Bring your library back from a backup file'},

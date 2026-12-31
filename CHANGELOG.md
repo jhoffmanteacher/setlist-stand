@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30: Scan a QR code instead of typing
+- **Get a code now shows a QR code too.** The other person taps the menu (☰), Get charts with a code, then **Scan**, and points their camera at your screen. The charts arrive without typing.
+- **Scan is inside ChartShark.** The iPad's own Camera app can't do it: it would open Safari, not your library.
+- **Typing the code still works**, and is the way for someone who isn't in the room.
+- If the camera won't start, **Take a photo** reads the QR code from a photo instead. An iPad asks to use the camera again each time you open the app.
+- **Show** next to a code you sent brings its QR code back.
+
 ## 2026-12-30: The first fixes from the whole-app review
 - **An open chart no longer closes by itself** when the tablet has been asleep or you come back from another app.
 - **Changing the key moves every chord.** C(add9), Am7(b5), FMaj7, G-D-Em-C, G/D/Em/C, |G|D|Em|C| and "[Intro] G D Em C" are now read as chords. A line that looks like chords but could not be moved is said under the chart.
