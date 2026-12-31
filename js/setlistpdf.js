@@ -9,7 +9,9 @@
    - A heading "Set 1" (a number, a Roman numeral or a word up to ten) or "Encore" starts a section. Every other line belongs to
      the section heading above it whose column is nearest; within a section the lines go top to bottom. A new section starts
      with a "Set break" line, so each set ends with a break, as in a text file.
-   - Text above the first heading is the title. A heading "Alternates", "Extras", "Spares", "Legend", "Key" or "Notes" that
+   - Text above the first heading is the title. What stands above page 1's first heading is often printed on every page: on a
+     later page the same line (upper and lower case and digits aside), at the same height and above that page's first heading (or
+     first song), is dropped. A heading "Alternates", "Extras", "Spares", "Legend", "Key" or "Notes" that
      sits below every set heading ends the setlist: nothing under it is read. A line starting with "=" (a legend entry) is
      never a song.
    - On page 2 and later, the lines above that page's first heading (all of them, when it has none) go on with the sets of
@@ -98,6 +100,17 @@ function nearest(sets, l){
   return sets.filter(s => d(s) <= best + 40).sort((a, b) => b.y - a.y)[0];
 }
 const byPlace = (a, b) => a.y - b.y || a.x - b.x;
+/* A page header: the same words (digits aside: "page 2") at the same height, within one line. A line with no letters must be
+   the very same, or every bare number would be alike. Only the first few lines are remembered, so this stays quick. */
+const HEADER_LINES = 20;
+const headKey = t => { const k = t.toLowerCase().replace(/\d+/g, ''); return /\p{L}/u.test(k) ? k : t.toLowerCase(); };
+function withoutHeader(lines, header, top){
+  const again = l => header.some(h => Math.abs(h.y - l.y) <= Math.max(h.size, l.size) * 1.2 && headKey(h.text) === headKey(l.text));
+  if(top !== Infinity) return lines.filter(l => l.y >= top || !again(l));
+  const sorted = [...lines].sort(byPlace), first = sorted.findIndex(l => !again(l));     // no heading: above the first song
+  return first < 0 ? [] : sorted.slice(first);
+}
+const headsTop = heads => Math.min(...heads.map(h => h.y - h.size));      // Infinity with none
 const cutAt = ends => ends.length ? Math.min(...ends.map(e => e.y - e.size * 0.5)) : Infinity;
 /* The pages' lines (from pieceLines) as {title, lines (strings, ready for planText)} or {error:'no text'}. */
 export function layout(pages){
@@ -105,10 +118,13 @@ export function layout(pages){
   const all = [];                                  // the sections in the order they are played
   let before = [];                                 // the sets a later page's lines can go on with: {mid, y, lines}
   let ended = false;                               // the page before ended in Alternates, Notes...: that block goes on
+  let header = [];                                 // page 1's lines above its first heading
   for(const [pi, page] of pages.entries()){
     /* a page number, and on a later page the title printed again, are never songs (Jonathan, 2026-12-13) */
-    const lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && title !== null && l.text.toLowerCase() === title.toLowerCase()));
+    let lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && !header.length && title !== null && l.text.toLowerCase() === title.toLowerCase()));
     const heads = lines.filter(l => SET_HEAD.test(l.text));
+    if(pi && header.length) lines = withoutHeader(lines, header, headsTop(heads));
+    else if(!pi && heads.length) header = lines.filter(l => l.y < headsTop(heads)).slice(0, HEADER_LINES);
     /* lines that go on with the page before: each to the end of its set, top to bottom */
     const goOn = ls => {
       const got = new Set();
@@ -125,7 +141,7 @@ export function layout(pages){
       } else all.push({lines:lines.filter(l => !END_HEAD.test(l.text)).sort(byPlace).map(l => l.text)});        // no headings: every line is a song (no title)
       continue;
     }
-    const top = Math.min(...heads.map(h => h.y - h.size)), lowest = Math.max(...heads.map(h => h.y));
+    const top = headsTop(heads), lowest = Math.max(...heads.map(h => h.y));
     let carried = [];
     if(before.length){
       const above = lines.filter(l => l.y < top);

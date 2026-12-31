@@ -1359,6 +1359,8 @@ const FAULTS = [
     loop: 'setlisttext', why: 'a line of the file is put in the page as HTML: <img onerror=...> in a text file runs'},
   {id: 'setpdf-page-two-lines-lost', file: 'js/setlistpdf.js', find: 'carried = goOn(above.filter(', replace: 'carried = goOn([].filter(',
     loop: 'sets that run over pages', why: 'songs above the heading on page 2 are dropped from the imported setlist'},
+  {id: 'setpdf-header-read-as-songs', file: 'js/setlistpdf.js', find: 'if(pi && header.length) lines =', replace: 'if(false) lines =',
+    loop: 'setlisttext: sets', why: 'a line printed at the top of every page of a setlist PDF becomes a song on every page after the first'},
   {id: 'setpdf-spares-read-on-page-two', file: 'js/setlistpdf.js', find: 'if(!ended) goOn(', replace: 'goOn(',
     loop: 'sets that run over pages', why: 'an Alternates block that runs on to page 2 is imported as songs of the last set'},
   {id: 'setpdf-capo-note-taken-off', file: 'js/setlistpdf.js', find: 'chapter|capo|', replace: 'chapter|',

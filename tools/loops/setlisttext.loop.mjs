@@ -365,6 +365,25 @@ const MORE = [
   ], [...P('Ant'), SB, ...P('Bee')]),
   /* no set heading anywhere: as before, every line of every page */
   paged('no headings.pdf', 'no headings', [[...col(60, 100, 'Ant', 'Bee')], [[60, 40, 'Notes'], ...col(60, 70, 'Cat')]], P('Ant', 'Bee', 'Cat')),
+  /* what stands above page 1's first heading is printed on every page: never a song there */
+  paged('a header on every page.pdf', 'Green Mill', [
+    [[60, 30, 'Green Mill', 18], [60, 60, 'Friday, doors 7 pm'], [60, 110, 'SET 1'], ...col(60, 140, 'Ant', 'Bee')],
+    [[60, 30, 'Green Mill', 18], [60, 60, 'Friday, doors 7 pm'], [60, 110, 'SET 2'], ...col(60, 140, 'Cat', 'Dog')],
+  ], [...P('Ant', 'Bee'), SB, ...P('Cat', 'Dog')]),
+  paged('a numbered header.pdf', 'The Band - page 1', [
+    [[60, 30, 'The Band - page 1'], [60, 70, 'SET 1'], ...col(60, 100, 'Ant')],
+    [[60, 30, 'The Band - page 2'], [60, 70, 'SET 2'], ...col(60, 100, 'Bee')],
+  ], [...P('Ant'), SB, ...P('Bee')]),
+  paged('a date and a name.pdf', 'Friday', [
+    [[60, 30, 'Friday'], [480, 30, 'The Night Owls'], [60, 90, 'SET 1'], ...col(60, 120, 'Ant')],
+    [[60, 30, 'Friday'], [480, 30, 'The Night Owls'], [60, 90, 'SET 2'], ...col(60, 120, 'Bee')],
+  ], [...P('Ant'), SB, ...P('Bee')]),
+  /* a song named like a header line, lower down, stays: over page 2's heading and under it; a page with no heading too */
+  paged('a song like the header.pdf', 'Blue Door', [
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], [60, 110, 'SET 1'], ...col(60, 140, 'Ant')],
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], [60, 100, 'Open Stage'], [60, 160, 'SET 2'], ...col(60, 190, 'Open Stage')],
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], ...col(60, 100, 'Bee', 'Open Stage')],
+  ], [...P('Ant', 'Open Stage'), SB, ...P('Open Stage', 'Bee', 'Open Stage')]),
   /* a capo note stays in a PDF: it picks that version; without one in the Library the line still finds the song */
   paged('capo.pdf', 'capo', [[[60, 70, 'SET 1'], ...col(60, 100, 'Wonderwall (Capo 2)', 'Pam (capo 2)')]], [['S', 'Wonderwall (Capo 2) - Testers'], ['S', 'Pam - Testers']]),
   {name: 'capo.txt', setName: 'capo (2)', text: 'Wonderwall (Capo 2)\nPam (capo 2)\n', want: [['S', 'Wonderwall (Capo 2) - Testers'], ['S', 'Pam - Testers']]},
