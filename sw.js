@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-31-5';
+const VERSION = '2026-12-31-6';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -197,7 +197,7 @@ const HASHES = {
   'js/importhelp.js': 'bda7d6519a2e5c5de056bce05b7dd7437d0c759aeeb05eb5a5f62c8b4ba89ed5',
   'js/importname.js': 'd93f36bb749efe31daa2cb9663a073214fe1b1e49fc8ab2ec5980c50f5b3dd77',
   'js/ink.js': 'e96768bd824d66187070c1b6c76107db09f395edf629e1741b931e72831591d6',
-  'js/library.js': '56c11455b2ee80051833a61d10d8311de91f21c152b977fb22af336fec213bff',
+  'js/library.js': 'd047fa8a553069c84ddfecfd892054fec2931327d4f7819d003431d0ed7a8ffc',
   'js/libsort.js': '89bc6f740abec2ce2ad48db226403d62b9308c589c306ee43701945762ceabe5',
   'js/main.js': 'aab51215c4c53acd04125b15ceb835d88872858e1d50db7477ab4f4f131eb1dc',
   'js/menubox.js': 'ec510f480d04acab2952ba8af23c18110e1969b3f87ddb571edfc022dd1c3a60',
@@ -223,7 +223,7 @@ const HASHES = {
   'js/scan.js': '74a561004cef9d603163a71bfa36e5ab8b8b822a4fdee97805dc6e0450751583',
   'js/setlistpdf.js': '2b334b276cb5e2e132a7340dbe1a7dd07e42b0526aa8c3f6583f752b00be5c4d',
   'js/setlists.js': '21c627d3c9ed4d67f3cc14c3c3be89beaef93fa6b841712bd75835a99fea8dc9',
-  'js/setlisttext.js': 'ce1e689a84a543ec3939b0def26ec0b67c20de74e9c7ddee1f0aa44fd645286a',
+  'js/setlisttext.js': '7826d86980ed3d2e732bce19f202a324d8106bc01bcbf05efe303affb20907c9',
   'js/share.js': '9a6758610ae8928c4b319e389216bf24289a4215b5c58953261b73fdda27aaa4',
   'js/shareimport.js': 'b5652065aeec584b74c9688e0f332d2bb4200352c8ae7b6639959d6f467c1b45',
   'js/sharein.js': '05011315edc974bf742ff2e49aa44663e50f1fa89d4efb2dd4b6084ca0bbb3da',

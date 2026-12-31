@@ -163,4 +163,4 @@ Running list of what the app must do. Source for the work orders.
   - (Claude) A song's or setlist's edit from a window that holds an old copy is refused, and the newest version is shown. Pen marks are never refused: both windows' marks are merged by id.
   - (Claude) When storage cannot be opened on a tablet that had a library, nothing is shown or written; the app asks for a reload. Only a browser that never held a library gets the in-memory one.
   - Item 31 stays as it is (Claude, told to him): hidden layers of a PDF print as they always did.
-  - (Claude) In a setlist file, a number with only a space after it is taken as numbering when its neighbour number is in the list, when it is 1 or "01", or when most lines are numbered; otherwise it is part of the name ("7 Years").
+  - (Claude) In a setlist file, a number with only a space after it is taken as numbering when its neighbour number is in the list, when it is 1 or "01", when most lines are numbered that way, or when two or more lines find a song only without their number (a tempo in front, "120 Valerie"); otherwise it is part of the name ("7 Years"). One such line alone becomes a placeholder.
