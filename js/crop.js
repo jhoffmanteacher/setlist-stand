@@ -43,6 +43,7 @@ async function showPage(pn, keep){
   if(token !== loadTok || cropper.hidden) return;
   const cv = $('#cropCv'); cv.width = r.cv.width; cv.height = r.cv.height;
   cv.getContext('2d').drawImage(r.cv, 0, 0);
+  if(keep) drag = null;      // one begun before this redraw is measured against the old size
   const sh = sheet(); sh.style.width = r.cw + 'px'; sh.style.height = r.ch + 'px';
   if(!keep){
     const cur = cropOf(V.song, pn);
@@ -63,7 +64,9 @@ function redo(reset){
   again = setTimeout(() => {
     if($('#cropper').hidden) return;
     if(busy){ redo(reset); return; }
-    if(reset) V.cache.clear();              // the pages kept are as white as this one, and the viewer's own redraw may come later
+    /* the pages kept are as white as this one, and the viewer's own redraw may come later; clearing also empties a page that redraw
+       is still drawing, so the viewer draws again */
+    if(reset){ V.cache.clear(); draw(); }
     showPage(st ? st.pn : shownPn, !!st);
   }, 150);
 }

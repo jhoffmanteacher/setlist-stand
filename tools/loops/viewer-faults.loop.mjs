@@ -854,4 +854,55 @@ export const loops = [
     noErrors(s);
   } finally { await s.close(); }
 }},
+
+{name: 'viewer faults 15: a graphics reset with the Crop screen open over two pages: after Cancel both pages are there, also one that was slow to draw', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Both', 2)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Both.id}"]`);
+    await showing(page, c.Both.title, [1, 2], 'setup: two pages'); await sleep(500);
+    await page.click('#vCrop');
+    await page.waitForFunction(() => document.querySelector('#cropHint').textContent === 'Page 1 of 2');
+    /* page 2 takes a while; then the tablet resets its graphics (the page canvases and the Crop screen's each say so) */
+    await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      P.render = function(a){ const t = real.call(this, a); if(this.pageNumber !== 2) return t; return {promise: t.promise.then(() => new Promise(r => setTimeout(r, 600))), cancel: () => t.cancel()}; };
+      document.querySelector('#stage .sheet canvas').dispatchEvent(new Event('contextrestored')); document.querySelector('#cropCv').dispatchEvent(new Event('contextrestored')); });
+    await sleep(2500);
+    await page.keyboard.press('Escape'); await sleep(500);
+    const dark = await page.evaluate(() => [...document.querySelectorAll('#stage .sheet')].map(sh => { const cv = sh.querySelector('canvas'); if(!cv.width) return 0;
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100 && d[i] < 128) n++; return n; }));
+    assert(dark.length === 2 && dark.every(n => n > 20), 'after the reset and Cancel a page is blank (dark pixels per page): ' + fmt(dark));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 16: a drag on the Crop screen begun after the tablet was turned, before the page is drawn again, ends when it is', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Early', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Early.id}"]`);
+    await showing(page, c.Early.title, [1], 'setup: the song');
+    await page.click('#vCrop');
+    await page.waitForFunction(() => document.querySelector('#cropHint').textContent === 'Page 1 of 1');
+    const boxNow = () => page.evaluate(() => { const st = document.querySelector('#cropBox').style; return ['left', 'top', 'width', 'height'].map(k => parseFloat(st[k]) / 100); });
+    const width = () => page.evaluate(() => document.querySelector('#cropSheet').getBoundingClientRect().width);
+    /* the page at the new size takes a while */
+    await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      P.render = function(a){ const t = real.call(this, a); return {promise: t.promise.then(() => new Promise(r => setTimeout(r, 1500))), cancel: () => t.cancel()}; }; });
+    const was = await width();
+    await page.setViewportSize(UPRIGHT); await sleep(500);
+    assert(Math.abs(await width() - was) < 1, 'setup: the page was drawn again before the drag began');
+    const r = await page.locator('#cropBox .ch[data-h=nw]').boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await waitFor(async () => Math.abs(await width() - was) > 5, 'the page was not drawn again at the new size', 6000);
+    const held = await boxNow();
+    await page.mouse.move(x + 90, y + 90, {steps: 4}); await page.mouse.up();
+    assert(fmt(await boxNow()) === fmt(held), `the drag went on after the page was drawn again: ${fmt(held)} became ${fmt(await boxNow())}`);
+    noErrors(s);
+  } finally { await s.close(); }
+}},
 ];
