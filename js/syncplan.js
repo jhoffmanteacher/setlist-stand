@@ -11,9 +11,10 @@ import {MAX_READ} from './syncink.js';
 import {listLibrary, downloadJson, TooBig} from './driveops.js';
 import {DriveError} from './drive.js';
 import {mixSong} from './synckeep.js';
+import {chartTime} from './newversion.js';
 
 const lower = h => String(h || '').toLowerCase();
-const PROBLEM = {coll:collProblem, song:songProblem, set:setProblem};
+export const PROBLEM = {coll:collProblem, song:songProblem, set:setProblem};      // also asked before a record is sent (js/syncapply.js)
 const NAME = {coll:r => r.name, song:r => r.title || r.song, set:r => r.name};
 export const nameOf = (kind, rec) => String((rec && NAME[kind](rec)) || (rec && rec.id) || '').slice(0, 120);
 /* Drive's record made the way this app keeps its own: the same upgrade load() applies (a derived title, `colls` cleaned, `archived`
@@ -52,10 +53,11 @@ async function readLocal(){
 }
 const remoteIndex = lib => Object.fromEntries(KINDS.map(k => [k, new Map([...lib.records[k]].map(([id, e]) => [id, {u:e.u, c:e.c, d:e.d}]))]));
 
-/* The pages of a song (asked about because it was deleted elsewhere) with a mark made here since then: since the marker's time,
-   or since this tablet last synced when that is earlier (the other tablet's clock may be ahead). */
-async function newerMarks(song, marker, synced){
-  const since = synced && synced < marker.updated ? synced : marker.updated;
+/* What "newer here" means for a song asked about because it was deleted elsewhere: since the marker's time, or since this tablet
+   last synced when that is earlier (the other tablet's clock may be ahead). */
+const sinceDeletion = (marker, synced) => synced && synced < marker.updated ? synced : marker.updated;
+/* The pages of such a song with a mark made here since then. */
+async function newerMarks(song, since){
   let n = 0;
   for(let p = 1; p <= song.pages; p++) if(upgradeInk(await get('ink', song.id + ':' + p)).record.strokes.some(s => !s.deleted && s.updated > since)) n++;
   return n;
@@ -82,7 +84,7 @@ function ghostRows(local, lib){
     && (lib.records.song.get(it.id) || {}).d).map(it => it.id));
 }
 
-/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?, mixed?, clash?, ghost?}], asks: [{kind, id, name, marker, here, marks}]}.
+/* The state of both sides now, and what to do about it: {work: [{op:'up'|'down', kind, id, rec?, mixed?, clash?, ghost?}], asks: [{kind, id, name, marker, here, marks, chart}]}.
    `mixed` ('here' | 'there'): `rec` is one side's record with the other's chart, which is from the side named.
    `ghost`: a deletion marker brought only to clear a setlist row (ghostRows); it is not counted and not in the report.
    `clash`: the line for rep.both, added by the apply half only once this item is really written.
@@ -113,8 +115,8 @@ export async function survey(ctx, deferred){
   for(const b of local.bad) sskip(b.kind, b.rec, 'it could not be read here (its time is not a date, or it is damaged), so it is not synced');
   const ask = async (kind, id, marker) => {
     if(deferred.has(kind + ':' + id)) return;
-    const here = local.byId[kind].get(id);
-    asks.push({kind, id, name:nameOf(kind, here), marker, here, marks:kind === 'song' ? await newerMarks(here, marker, synced) : 0});
+    const here = local.byId[kind].get(id), since = sinceDeletion(marker, synced), song = kind === 'song';
+    asks.push({kind, id, name:nameOf(kind, here), marker, here, marks:song ? await newerMarks(here, since) : 0, chart:song && chartTime(here) > since});
   };
   for(const a of p.actions){
     check();

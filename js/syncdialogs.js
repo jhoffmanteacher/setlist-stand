@@ -24,8 +24,13 @@ export function introDialog(){
    taps, like Delete) or Keep. Resolves to Map "kind:id" -> 'delete' | 'keep'; a row left alone is asked again at the next sync. */
 export function deletionDialog(items){
   return new Promise(res => {
-    const newer = n => n ? `. <span class="warnline">You have newer marks on ${n} ${n === 1 ? 'page' : 'pages'} here. Delete here removes them too.</span>` : '';
-    const rows = items.map((it, i) => `<li class="row" data-row="${i}"><span class="main"><span class="t">${esc(it.name)}</span><span class="s">${esc(WORD[it.kind][0])}, deleted on your other tablet${newer(it.marks)}</span></span><span class="acts"><button data-del="${i}">Delete here</button><button data-keep="${i}">Keep</button></span></li>`).join('');
+    const newer = ({marks:n, chart}) => {          // what Delete here would take that the other tablet never had
+      const marks = `newer marks on ${n} ${n === 1 ? 'page' : 'pages'}`;
+      const text = chart ? 'You have a newer chart here' + (n ? `, and ${marks}. Delete here removes them too.` : '. Delete here removes it too.')
+        : n ? `You have ${marks} here. Delete here removes them too.` : '';
+      return text ? `. <span class="warnline">${text}</span>` : '';
+    };
+    const rows = items.map((it, i) => `<li class="row" data-row="${i}"><span class="main"><span class="t">${esc(it.name)}</span><span class="s">${esc(WORD[it.kind][0])}, deleted on your other tablet${newer(it)}</span></span><span class="acts"><button data-del="${i}">Delete here</button><button data-keep="${i}">Keep</button></span></li>`).join('');
     const m = modal(`<h2>Deleted on your other tablet</h2><p>These were deleted there. Delete them here too, or keep them (a kept one goes back to your other tablet at the next sync, but not back into the setlists or collections it was taken out of). Nothing is deleted until you tap.</p><ul class="syncdel">${rows}</ul><div class="btns"><button class="pri" data-x data-ok>Done</button></div>`);
     const answers = new Map(), key = i => items[i].kind + ':' + items[i].id;
     /* The answered row's buttons go; focus moves on (to the next row's first button, or Done) so Escape and Tab keep working inside this box. */
