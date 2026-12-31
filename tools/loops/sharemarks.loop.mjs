@@ -271,7 +271,7 @@ async function loopHere(ctx){
     assert(set.items.some(it => it.id === second.id) && !set.items.some(it => it.id === mine.id), 'the setlist does not play the marked version');
     await onlySetlist(page, a.set);
     /* their copy changes: the next import makes another, under a name no copy has */
-    await page.evaluate(async id => { const st = await import('./js/store.js'); await st.putInk(id, 1, []); }, second.id);
+    await page.evaluate(async id => { const st = await import('./js/store.js'); await st.put('ink', id + ':1', st.inkRecord([])); }, second.id);
     await take(page, a.set);
     const versions = (await liveSongs(page)).filter(x => x.hash === mine.hash).map(x => x.version).sort();
     assert(versions.join('|') === '|With marks|With marks 2', 'versions: ' + versions.join('|'));
@@ -283,7 +283,7 @@ async function loopHere(ctx){
       const st = await import('./js/store.js');
       for(const [k, v] of await st.inkEntries()){
         const [id, pn] = k.split(':');
-        await st.putInk(id, +pn, v.strokes.map(s => ({...s, id: 'z' + s.id, updated: 7})).reverse());
+        await st.put('ink', id + ':' + pn, st.inkRecord(v.strokes.map(s => ({...s, id: 'z' + s.id, updated: 7})).reverse()));      // the page replaced, not merged (putInk merges)
       }
     });
     await onlySetlist(page, a.set);
@@ -447,7 +447,7 @@ async function loopBinds(ctx){
     await page.evaluate(async () => {
       const st = await import('./js/store.js'), {uid} = await import('./js/util.js');
       const two = st.state.songs.find(s => s.title.toLowerCase().startsWith('two-page')), file = await st.get('files', two.id);
-      await st.putInk(two.id, 1, []); await st.putInk(two.id, 2, []); await st.putInk(two.id, 9, []);
+      for(const pn of [1, 2, 9]) await st.put('ink', two.id + ':' + pn, st.inkRecord([]));      // the pages emptied (putInk merges)
       const bob = {...two, id: uid(), version: 'for Bob', title: two.song + ' (for Bob)'};
       await st.putAll([{store: 'files', key: bob.id, value: file}, {store: 'songs', key: bob.id, value: bob}]);
       await st.putInk(bob.id, 1, [{id: uid(), t: 'pen', c: '#000000', w: .003, p: [[.1, .1], [.2, .2]], updated: 1}]);
@@ -556,7 +556,7 @@ async function loopLimits(ctx){
     const got = [];
     page.on('download', x => got.push(x));
     const two = byName(await liveSongs(page), 'two-page');
-    const ink = list => page.evaluate(async ([id, l]) => { await (await import('./js/store.js')).putInk(id, 1, l); }, [two.id, list]);
+    const ink = list => page.evaluate(async ([id, l]) => { const st = await import('./js/store.js'); await st.put('ink', id + ':1', st.inkRecord(l)); }, [two.id, list]);      // page 1 replaced (putInk merges)
     const mark = (id, over) => ({...LINE, id, updated: 1, ...over});
     const stopped = async (over, want) => {
       await lower(page, over);

@@ -20,18 +20,20 @@ export async function deleteOps(kind, id, {marker, ifUpdated, leave} = {}){
   const cur = await get(STORE[kind], id);
   const made = marker || {id, deleted:true, updated:stamp(cur)};
   const guard = ifUpdated === undefined ? {} : {ifUpdated};
+  /* a setlist or song edited between the read here and the write is never written over (StaleWrite, nothing written) */
+  const asRead = r => Number.isFinite(r.updated) ? {ifUpdated:r.updated} : {};
   const ops = [];
   if(kind === 'song') ops.push({store:'files', key:id, delete:true}, {deleteInkFor:id});
   ops.push({store:STORE[kind], key:id, value:made, ...guard});
   if(kind === 'song'){
     const isIt = it => it && it.type === 'song' && it.id === id;
     for(const st of await all('sets')){
-      if(st && !st.deleted && !skip('set', st) && Array.isArray(st.items) && st.items.some(isIt)) ops.push({store:'sets', key:st.id, value:{...st, items:st.items.filter(it => !isIt(it)), updated:stamp(st)}});
+      if(st && !st.deleted && !skip('set', st) && Array.isArray(st.items) && st.items.some(isIt)) ops.push({store:'sets', key:st.id, value:{...st, items:st.items.filter(it => !isIt(it)), updated:stamp(st)}, ...asRead(st)});
     }
   }
   if(kind === 'coll'){
     for(const [store, list] of [['songs', await all('songs')], ['sets', await all('sets')]]){
-      for(const r of list) if(r && !r.deleted && !skip(store === 'songs' ? 'song' : 'set', r) && Array.isArray(r.colls) && r.colls.includes(id)) ops.push({store, key:r.id, value:{...r, colls:r.colls.filter(x => x !== id), updated:stamp(r)}});
+      for(const r of list) if(r && !r.deleted && !skip(store === 'songs' ? 'song' : 'set', r) && Array.isArray(r.colls) && r.colls.includes(id)) ops.push({store, key:r.id, value:{...r, colls:r.colls.filter(x => x !== id), updated:stamp(r)}, ...asRead(r)});
     }
   }
   return ops;

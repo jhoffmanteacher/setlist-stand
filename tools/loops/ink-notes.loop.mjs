@@ -623,7 +623,66 @@ async function loopFingerStroke(ctx){
   } finally { await s.close(); }
 }
 
+/* A note belongs to the song it was written over. Song B is slow to open: a tap on the page of A that still shows opens no
+   box. A box that is open when the song changes all the same (there is no way to do that on the screen: next() is called)
+   saves on A: a new note, an edit and a deletion. */
+async function loopNoteSong(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    const [a, b] = await twoSongSet(s);
+    await page.evaluate(() => { const real = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = async function(){ if(window.__slow) await new Promise(r => setTimeout(r, window.__slow)); return real.call(this); }; });
+    if(await page.getAttribute('#v2up', 'aria-pressed') === 'true') await page.click('#v2up');
+    /* the set played again with reading slow, so song B is still being readied when the turn to it comes */
+    await page.click('#vBack');
+    await page.evaluate(() => { window.__slow = 4000; });
+    await page.click('#view [data-play="turns"]');
+    await page.waitForSelector('#viewer.on #stage .sheet canvas', {timeout: 15000});
+    await sheetsAre(page, [1]);
+    await page.keyboard.press('ArrowRight'); await sheetsAre(page, [2]);      // A's last page: the next turn is the next song
+    await page.click('#vAnn'); await annotSettled(page);
+    await pickTool(page, '#tools [data-tool=text]');
+    const cv = await page.locator('#stage .ink[data-pn="2"]').boundingBox(), at = {x: cv.x + cv.width * .3, y: cv.y + cv.height * .5};
+    const turn = name => page.evaluate(async name => { (await import('./js/viewer.js'))[name](); }, name);
+    const settled = () => page.evaluate(async () => !(await import('./js/viewer.js')).V.busy);
+    const box = page.locator('.modal textarea');
+    const texts = async () => Object.entries(await idbAll(page, 'ink')).flatMap(([k, r]) => r.strokes.map(x => `${k === a + ':2' ? 'A' : k === b + ':2' ? 'B' : k} ${x.deleted ? 'deleted' : x.text}`)).sort().join(', ');
+    const saved = want => waitFor(async () => await texts() === want, async () => `want the marks "${want}", there are "${await texts()}"`);
+    /* 1. a tap on the old page while the next song opens */
+    await turn('next');
+    assert(!await settled(), 'setup: the next song was not still opening');
+    await page.mouse.click(at.x, at.y); await sleep(300);
+    assert(!await box.count(), 'the note box opened over the page of a song that is leaving the screen');
+    await waitFor(settled, 'the next song never came up', 12000);
+    await page.evaluate(() => { window.__slow = 0; });
+    assert(await texts() === '', 'something was saved: ' + await texts());
+    await turn('prev'); await waitFor(settled, 'back'); await titleIs(page, 'Alpha'); await sheetsAre(page, [2]);
+    /* 2. the song changes while the box is open: the new note goes to A's page */
+    const inB = async () => { await turn('next'); await waitFor(settled, 'next'); await titleIs(page, 'Beta'); };
+    const inA = async () => { await turn('prev'); await waitFor(settled, 'back'); await titleIs(page, 'Alpha'); await sheetsAre(page, [2]); };
+    await page.mouse.click(at.x, at.y); await box.waitFor();
+    await box.fill('for A'); await inB();
+    await page.click('.modal [data-ok]');
+    await saved('A for A');
+    /* 3. an edit, the same way */
+    await inA();
+    await page.mouse.click(at.x + 4, at.y + 4); await box.waitFor();
+    assert(await box.inputValue() === 'for A', 'setup: the box is not the note\'s: ' + await box.inputValue());
+    await box.fill('changed'); await inB();
+    await page.click('.modal [data-ok]');
+    await saved('A changed');
+    /* 4. a deletion, the same way */
+    await inA();
+    await page.mouse.click(at.x + 4, at.y + 4); await box.waitFor();
+    await inB();
+    await page.click('.modal [data-del]');
+    await saved('A deleted');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'ink: a note is never saved on the next song: no box over a page that is leaving, and a box open when the song changes saves, edits and deletes on its own song', run: loopNoteSong},
   {name: 'ink: a first tap on Clear page is forgotten when the page or song turns or Annotate ends, so one tap never clears another page', run: loopClearForgotten},
   {name: 'ink: one Undo brings back both pages of a two-page Clear page, from the next spread too', run: loopSpreadUndo},
   {name: 'ink: any finger stroke in Annotate says tap Finger draws (only a sideways one once the stylus is in use), turns nothing, and the toast sits above the tool bar', run: loopFingerStroke},

@@ -26,6 +26,11 @@ export function cleanGig(v){
 }
 
 export function todayStr(d = new Date()){ return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+/* The day a gig is still "tonight" (Jonathan): until 4 in the morning it is the day before. The tablet's own hour is read,
+   not 4 hours taken off the time: on the night the clocks change that would land on the wrong day. */
+export function gigToday(d = new Date()){
+  return todayStr(d.getHours() < 4 ? new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12) : d);
+}
 const toDate = g => { const [y, m, d] = g.split('-').map(Number); return new Date(y, m - 1, d); };
 let LONG = null, SHORT = null;
 /* "Saturday, October 18, 2026" and "Sat, Oct 18, 2026", in the tablet's own language and calendar. */
@@ -39,18 +44,18 @@ export function gigShort(g){
 }
 
 /* ---------- a full date inside a setlist's name (the one-time fill-in) ----------
-   "Clearly a full date": a month name (full, or the usual three letters, any case) with a day and a four-digit year in either
-   order ("October 18 2026", "18 Oct 2026", "Oct 18, 2026"), or YYYY-MM-DD, or M/D/YYYY, and the date must exist. A name with
+   "Clearly a full date": a month name (full, the usual three letters, or "Sept", any case) with a day and a four-digit year in either
+   order ("October 18 2026", "18 Oct 2026", "Oct 18th, 2026", "1st of May 2026"), or YYYY-MM-DD, or M/D/YYYY, and the date must exist. A name with
    two date-shaped parts, one with no year or only two digits of year, or one that is not a real date is never a date. */
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 /* No lookbehind (iPadOS 16.0 to 16.3 cannot parse one, and a module that fails to parse stops the whole app): what comes
    before a match is checked in dateInName() instead. */
 const NAME_DATE = new RegExp([
   '(\\d{4})-(\\d{2})-(\\d{2})(?![\\d-])',                         // 1 2 3: YYYY-MM-DD
   '(\\d{1,2})/(\\d{1,2})/(\\d{4})(?![\\d/])',                      // 4 5 6: M/D/YYYY
-  `${MON}\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})(?!\\d)`,                    // 7 8 9: Month D YYYY
-  `(\\d{1,2})\\s+${MON}\\.?,?\\s+(\\d{4})(?!\\d)`,                    // 10 11 12: D Month YYYY
+  `${MON}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`,  // 7 8 9: Month D YYYY
+  `(\\d{1,2})(?:(?:st|nd|rd|th)(?:\\s+of)?)?\\s+${MON}\\.?,?\\s+(\\d{4})(?!\\d)`,  // 10 11 12: D Month YYYY ("of" only after "1st")
 ].join('|'), 'gi');
 /* The character before a match must not run into it: not a digit (or "-" or "/" for the numeric forms), not a letter before a month name. */
 const PREV_OK = [/^[\d-]$/, /^[\d/]$/, /^[a-z]$/i, /^\d$/];
@@ -88,10 +93,10 @@ export function importDate(text){
 export const fillCandidates = sets => sets.filter(st => !st.deleted && !gigOf(st)).map(st => ({set:st, gig:dateInName(st.name)})).filter(c => c.gig);
 
 /* ---------- the Setlists list in groups ----------
-   Upcoming (today or later, any year, soonest first), then this year's past gigs (newest first), then No date (newest made
+   Upcoming (today or later by gigToday(), any year, soonest first), then this year's past gigs (newest first), then No date (newest made
    first), then each earlier year (newest year first, collapsed to start with). null when no setlist has a date: the list
    then looks as it always did, without headers. A group with nothing in it is left out. */
-export function groupSets(sets, today = todayStr()){
+export function groupSets(sets, today = gigToday()){
   if(!sets.some(gigOf)) return null;
   const year = +today.slice(0, 4), by = (a, b) => (Number(b.created) || 0) - (Number(a.created) || 0) || (a.id < b.id ? -1 : 1);
   const upcoming = [], thisYear = [], none = [], earlier = new Map();

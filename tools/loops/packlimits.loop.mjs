@@ -105,8 +105,8 @@ async function loopSizes(ctx){
 /* `n` marks of 40,000 points each on page 1 of the song */
 const drawOn = (page, id, n) => page.evaluate(async ({id, n}) => {
   const st = await import('./js/store.js');
-  await st.putInk(id, 1, Array.from({length: n}, (_, k) => ({id: 'big' + k, t: 'pen', c: '#000000', w: .003, updated: Date.now(),
-    p: Array.from({length: 40000}, (_, i) => [(i % 997) / 1000, (k + 1) / 10])})));
+  await st.put('ink', id + ':1', st.inkRecord(Array.from({length: n}, (_, k) => ({id: 'big' + k, t: 'pen', c: '#000000', w: .003, updated: Date.now(),
+    p: Array.from({length: 40000}, (_, i) => [(i % 997) / 1000, (k + 1) / 10])}))));      // the page replaced (putInk merges)
 }, {id, n});
 const idOf = async (page, start) => (await songsOf(page)).find(x => x.title.toLowerCase().startsWith(start)).id;
 

@@ -104,12 +104,56 @@ function live(){
   if(raf) return;
   raf = requestAnimationFrame(() => { raf = 0; if(cur && cur.s && V.id === cur.id){ const cv = curCv(cur); if(cv.isConnected) paint(cv, cur.arr.concat([cur.s])); } });
 }
+/* The eraser and a stroke are both LINES, not dots: a line drawn very fast is a few points far apart, and a quick wipe is a
+   few places far apart, so each is compared segment by segment. Screen pixels. */
+const toSeg = (p, a, b) => {                  // from a point to a segment
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+};
+const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+/* true when segment a-b comes within `reach` of segment c-d (they cross, or an end of one is that close to the other) */
+const near = (a, b, c, d, reach) => (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0)
+  || toSeg(a, c, d) < reach || toSeg(b, c, d) < reach || toSeg(c, a, b) < reach || toSeg(d, a, b) < reach;
+/* A stroke's good points and the box round them (fractions of the page), worked out once: a page can hold many long strokes. */
+const boxes = new WeakMap();
+function boxOf(p){
+  let b = boxes.get(p);
+  if(!b){
+    b = {pts:p.filter(okPt), x0:Infinity, y0:Infinity, x1:-Infinity, y1:-Infinity};
+    for(const [x, y] of b.pts){ b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); }
+    boxes.set(p, b);
+  }
+  return b;
+}
+/* Erases what the eraser went over on its way from where it last was to where it is now (the places the browser gathered in
+   between included, as drawing does). */
 function eraseAt(e){
   const cv = curCv(cur); if(!cv.isConnected) return;
-  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, cr = cropOfCv(cv);
-  if(!(r.width > 0)) return;
+  const r = cv.getBoundingClientRect(), cr = cropOfCv(cv);
+  if(!(r.width > 0) || !(r.height > 0)) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  const path = (evs.length ? evs : [e]).map(ev => [ev.clientX - r.left, ev.clientY - r.top]);
+  /* the last place is kept as fractions of the page, and dropped when the page was drawn anew meanwhile (the tablet turned) */
+  if(cur.last && cur.last.cv === cv) path.unshift(toScreen(cv, r, cur.last.p));
+  const [ex, ey] = path[path.length - 1];
+  cur.last = {cv, p:[cr.x + ex / r.width * cr.w, cr.y + ey / r.height * cr.h]};
+  if(path.length === 1) path.push(path[0]);
+  const xs = path.map(q => q[0]), ys = path.map(q => q[1]), left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
   const arr = cur.arr;
-  const hit = s => !s.deleted && s.t !== 'text' && Array.isArray(s.p) && s.p.some(p => { const [sx, sy] = toScreen(cv, r, p); return Math.hypot(sx - x, sy - y) < 14 + s.w * r.width / cr.w / 2; });
+  const hit = s => {
+    if(s.deleted || s.t === 'text' || !Array.isArray(s.p)) return false;
+    const reach = 14 + s.w * r.width / cr.w / 2, b = boxOf(s.p);
+    const X = x => (x - cr.x) / cr.w * r.width, Y = y => (y - cr.y) / cr.h * r.height;
+    if(!(X(b.x0) - reach < right && X(b.x1) + reach > left && Y(b.y0) - reach < bottom && Y(b.y1) + reach > top)) return false;
+    const pts = b.pts.map(p => [X(p[0]), Y(p[1])]);
+    return pts.some((q, i) => {
+      if(!i && pts.length > 1) return false;                // a stroke of one point is a segment from it to itself
+      const prev = pts[i - 1] || q;
+      if(Math.min(prev[0], q[0]) - reach > right || Math.max(prev[0], q[0]) + reach < left
+        || Math.min(prev[1], q[1]) - reach > bottom || Math.max(prev[1], q[1]) + reach < top) return false;
+      return path.some((to, j) => j > 0 && near(path[j - 1], to, prev, q, reach));
+    });
+  };
   if(arr.some(hit)){
     const keep = arr.map(s => hit(s) ? {id:s.id, deleted:true, updated:stamp(s)} : s);     // stamp(): the marker beats the stroke, even one dated ahead
     cur.arr = keep; cur.changed = true; showArr(cur, keep);
@@ -158,23 +202,31 @@ function noteDialog(note, color){
     m.querySelector('[data-ok]').onclick = () => { const text = ta.value.replace(/\s+$/, ''); done(text.trim() ? {text, size:SIZES[size], c, sizeKey:size} : (note ? 'delete' : null)); };
   });
 }
-/* Change one page's strokes as a single undoable step. */
-function commit(cv, pn, next){
-  const before = (V.ink.get(pn) || []).slice();
-  V.ink.set(pn, next); V.hist.push({id:V.id, pn, before}); saveInk(V.id, pn, next); paint(cv, next);
+/* This page's marks canvas as it is on the stage NOW. A redraw (the tablet turned while a box was open) makes a new one, so a
+   canvas taken earlier may be off the screen. A page of the song just left, still on screen, is not the open song's. */
+const onStageNow = pn => [...stage.querySelectorAll(`.ink[data-pn="${pn}"]`)].find(x => x._ink === V.ink);
+/* Change one page's strokes as a single undoable step. id, ink: the song's and its marks map, which may no longer be the
+   song showing: then only that song's page is saved (no Undo step, nothing painted). */
+function commit(id, ink, pn, next){
+  const before = (ink.get(pn) || []).slice();
+  ink.set(pn, next); undoable({id, pn, before}); saveInk(id, pn, next);
+  if(ink !== V.ink) return;
+  const cv = onStageNow(pn); if(cv) paint(cv, next);
 }
-async function noteTap(cv, pn, note, pos){
+async function noteTap(pn, note, pos){
+  const id = V.id, opened = V.ink;      // the song the box is for, whatever is showing at Save
   const color = PEN_COLORS.includes(V.color) ? V.color : PEN_COLORS[0];
   const r = await noteDialog(note, color);
   if(!r) return;
-  const arr = V.ink.get(pn) || [];
+  const ink = V.id === id ? V.ink : opened;      // the song may have been left and opened again: its marks as read then
+  const arr = ink.get(pn) || [];
   if(note){
     /* an edit or a deletion is stamp()ed over the note as it is now, so it beats that note even when it is dated ahead */
-    if(r === 'delete') commit(cv, pn, arr.map(s => s.id === note.id ? {id:note.id, deleted:true, updated:stamp(s)} : s));
-    else { V.textSize = r.sizeKey; commit(cv, pn, arr.map(s => s.id === note.id ? {...s, text:r.text, size:r.size, c:r.c, updated:stamp(s)} : s)); }
+    if(r === 'delete') commit(id, ink, pn, arr.map(s => s.id === note.id ? {id:note.id, deleted:true, updated:stamp(s)} : s));
+    else { V.textSize = r.sizeKey; commit(id, ink, pn, arr.map(s => s.id === note.id ? {...s, text:r.text, size:r.size, c:r.c, updated:stamp(s)} : s)); }
   } else {
     V.textSize = r.sizeKey; V.color = r.c;
-    commit(cv, pn, arr.concat([{id:uid(), t:'text', x:r4(pos[0]), y:r4(pos[1]), text:r.text, size:r.size, c:r.c, updated:Date.now()}]));   // a new note: now
+    commit(id, ink, pn, arr.concat([{id:uid(), t:'text', x:r4(pos[0]), y:r4(pos[1]), text:r.text, size:r.size, c:r.c, updated:Date.now()}]));   // a new note: now
   }
 }
 
@@ -235,15 +287,15 @@ function endNote(c, cancelled){
   if(c.note && c.moved){            // moved: the note object was edited in place, so save it as one step
     const next = c.arr.map(s => s.id === c.note.id ? {...s, updated:stamp(s)} : s);       // the copy still has the note's old `updated`
     undoable(c); saveInk(c.id, c.pn, next); showArr(c, next);
-  } else if(V.id === c.id && curCv(c).isConnected){   // a tap: the note dialog, only while that page is still shown
-    c.cv = curCv(c);
+  } else if(V.id === c.id && !V.busy && curCv(c).isConnected){   // a tap: the note dialog, only while that page is shown and no turn is leaving it
     const orig = c.note && c.before.find(s => s.id === c.note.id);
-    noteTap(c.cv, c.pn, orig || null, c.pos);
+    noteTap(c.pn, orig || null, c.pos);
   }
 }
 export function inkPointerUp(e){
   if(cur && e.pointerId === cur.pid){
-    if(cur.kind === 'note'){ const c = cur; cur = null; endNote(c, false); } else endStroke();
+    if(cur.kind === 'note'){ const c = cur; cur = null; endNote(c, false); }
+    else { if(cur.tool === 'erase') eraseAt(e); endStroke(); }       // a quick wipe can end away from the last move
     return true;
   }
   return false;
@@ -316,7 +368,7 @@ export function initInk(){
     for(const s of steps){
       const back = reconcile(V.ink.get(s.pn) || [], s.before);
       saveInk(s.id, s.pn, back); V.ink.set(s.pn, back);
-      const cv = [...stage.querySelectorAll(`.ink[data-pn="${s.pn}"]`)].find(x => x._ink === V.ink);
+      const cv = onStageNow(s.pn);
       if(cv) paint(cv, back); else off = Math.min(off || s.pn, s.pn);
     }
     if(off){ V.page = off; draw(); }

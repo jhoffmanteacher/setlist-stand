@@ -111,51 +111,95 @@ async function inspect(file){
 /* Adding PDFs. First every file's hash is compared with the library (live and archived songs) and with the files
    before it in the same batch; PDFs already there are listed in ONE question (skip them, or add anyway).
    Each song is then saved with its PDF in one transaction, so a full tablet never leaves half a song behind.
-   A PDF that holds a share package (js/sharepdf.js) is never added as a song: after the others it goes to Import a share package. */
+   A PDF that holds a share package (js/sharepdf.js) is never added as a song: after the others it goes to Import a share package.
+   One batch at a time, over every way in: a second one would not see the first one's songs yet and add them all again. A box
+   says where it is, with Stop: what was added stays. */
 const plural = (n, w) => `${n} ${w}${n == 1 ? '' : 's'}`;
+let adding = false;
 export async function addFiles(fileList){
-  const fs = [], packages = [];
-  for(const f of [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) (await packageInPdf(f) ? packages : fs).push(f);
-  if(fs.length) await addPdfs(fs);
-  for(const f of packages) await importPackage(f);          // one at a time: each asks its own question
+  if(adding){ toast('PDFs are still being added. Try again when that is done.'); return; }
+  adding = true;
+  try{ for(const f of await addPdfs([...fileList])) await importPackage(f); }          // one at a time: each asks its own question
+  finally{ adding = false; }
 }
-async function addPdfs(fs){
-  toast(`Adding ${plural(fs.length, 'PDF')}…`);
-  await ensureHashes().catch(() => {});
-  const known = new Set(state.songs.map(s => s.hash).filter(Boolean)), items = [];
-  for(const f of fs){
-    let hash = null;
-    try{ hash = await sha256(await f.arrayBuffer()); }catch(err){}
-    const dup = !!hash && known.has(hash);
-    if(hash) known.add(hash);
-    items.push({f, dup});
-  }
-  const dups = items.filter(x => x.dup);
-  let skipped = 0;
-  if(dups.length && !(await askDuplicates(dups.map(x => x.f.name)))){ skipped = dups.length; }
-  let ok = 0, failed = 0;
-  const unread = [], refused = [];
-  for(const {f, dup} of items){
-    if(dup && skipped) continue;
-    let r;
-    try{ r = await inspect(f); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
-    const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
-    try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
-    catch(err){
-      failed = items.filter(x => !(x.dup && skipped)).length - ok - unread.length - refused.length;
-      await load(); hooks.render();
-      toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
-        : explainError(err));
-      return;
+/* Android's file picker can hand over a PDF with no type and no .pdf in its name: its first bytes say what it is (a zip may hold a
+   stored PDF near its start, so a zip is not one). A file that cannot be read counts as a PDF, so it is named "Could not read". */
+async function looksPdf(f){
+  if(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return true;
+  try{
+    const head = new TextDecoder('latin1').decode(await f.slice(0, 1024).arrayBuffer());
+    return !head.startsWith('PK') && head.includes('%PDF-');
+  }catch(e){ return true; }
+}
+/* A read of a picked file can hang for ever (a cloud file with no signal), so Stop does not wait for one: what it answers or
+   fails with later goes nowhere. Never used for the write.
+   What is raced must not answer with a file's bytes: job.onStop lasts as long as the box, and each race's answer stays with it,
+   so every PDF of a big batch would stay in memory until the end. Keep the bytes in a variable instead. */
+const unlessStopped = (job, read) => Promise.race([read, job.onStop]);
+/* What a picked file is: {notPdf}, {pkg} or {hash} (null when it could not be read). */
+async function look(f){
+  if(!(await looksPdf(f))) return {notPdf:true};
+  if(await packageInPdf(f)) return {pkg:true};
+  try{ return {hash:await sha256(await f.arrayBuffer())}; }catch(err){ return {hash:null}; }
+}
+/* Resolves to the share packages among the files, for addFiles() to import (none after Stop). */
+async function addPdfs(files){
+  if(!files.length) return [];
+  let job = busy('Adding PDFs', 'Getting ready…');          // before the first await
+  const packages = [], items = [], notPdf = [], unread = [], refused = [];
+  let ok = 0, skipped = 0, cut = false;                     // cut: Stop left something undone
+  try{
+    await ensureHashes().catch(() => {});
+    const known = new Set(state.songs.map(s => s.hash).filter(Boolean));
+    let k = 0;
+    for(const f of files){
+      if(job.stopped){ cut = true; break; }
+      job.say(`Checking PDF ${++k} of ${files.length}…`);
+      const got = await unlessStopped(job, look(f));
+      if(job.stopped){ cut = true; break; }
+      if(got.notPdf){ notPdf.push(f.name); continue; }
+      if(got.pkg){ packages.push(f); continue; }
+      const hash = got.hash, dup = !!hash && known.has(hash);
+      if(hash) known.add(hash);
+      items.push({f, dup});
     }
-  }
-  await load(); hooks.render();
+    const dups = items.filter(x => x.dup);
+    if(dups.length && !job.stopped){
+      job.close();                                          // only the question on the screen
+      if(!(await askDuplicates(dups.map(x => x.f.name)))) skipped = dups.length;
+      job = busy('Adding PDFs', 'Getting ready…');
+    }
+    const todo = items.filter(x => !(x.dup && skipped));
+    k = 0;
+    for(const {f} of todo){
+      if(job.stopped){ cut = true; break; }
+      job.say(`Adding PDF ${++k} of ${todo.length}…`);
+      let r = null;                                         // the bytes come here, not through the race (see unlessStopped)
+      try{ await unlessStopped(job, inspect(f).then(x => { r = x; })); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
+      if(job.stopped){ cut = true; break; }
+      const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
+      try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)
+      catch(err){
+        const failed = todo.length - ok - unread.length - refused.length;
+        await load().catch(() => {}); job.close(); hooks.render();      // storage gone: still say what went wrong
+        toast(ok ? `Added ${plural(ok, 'song')}. ${explainError(err, 'Something went wrong.').replace(' Nothing was changed.', '')} ${failed == 1 ? 'The last PDF was' : `The other ${failed} PDFs were`} not added.`
+          : explainError(err));
+        return packages;
+      }
+    }
+    if(job.stopped && packages.length) cut = true;
+    await load(); job.close(); hooks.render();              // closed first: once a new song shows, it can be tapped
+  } finally { job.close(); }
   const parts = [];
+  if(cut) parts.push('Stopped');
   if(ok) parts.push(`Added ${plural(ok, 'song')}`);
+  else if(cut) parts.push('Nothing was added');
   if(skipped) parts.push(`Skipped ${skipped} already in your library`);
   if(unread.length) parts.push(`Could not read ${unread.join(', ')}`);
   parts.push(...refused.map(why => `${why}, so it was not added`));
+  if(notPdf.length) parts.push(`Not a PDF: ${notPdf.slice(0, 3).join(', ')}${notPdf.length > 3 ? ` and ${notPdf.length - 3} more` : ''}`);
   if(parts.length) toast(parts.join('. ') + (parts.length > 1 ? '.' : ''));
+  return cut ? [] : packages;
 }
 
 /* One question for every PDF that is already in the library. Resolves true for "Add anyway". */
@@ -233,7 +277,7 @@ async function commitNewVersion(s, r, old){
     await load(); hooks.render();
     toast((copy ? 'New version in place. The old one is in Archived.' : 'New version in place. Its marks were cleared.') + (s.crop ? ' Its crop was cleared.' : ''));
     return true;
-  }catch(err){ await load(); hooks.render(); toast(err && err.name === 'StaleWrite' ? 'That song changed in the meantime. Nothing was changed.' : explainError(err)); return false; }
+  }catch(err){ await load().catch(() => {}); hooks.render(); toast(err && err.name === 'StaleWrite' ? 'That song changed in the meantime. Nothing was changed.' : explainError(err)); return false; }
 }
 /* Reformat's save (js/pasteimport.js): the clean chart's PDF `bytes` (a Uint8Array) with `pages` pages becomes song `s`'s New version.
    `s` is the record Reformat read (a song edited since is refused). The same duplicate question as New version, the same write; no
@@ -295,7 +339,8 @@ async function deleteSong(id){
      shared with sync's "Delete here"; each record gets a time later than its own last one, so the deletion beats what it was made from). */
   try{ await once('delsong', async () => { const ops = await deleteOps('song', id); await track(`Delete ${cutLabel(s.title)}`, keysOf(ops), () => putAll(ops)); }); }       // a read that fails is said plainly too, and nothing is written; Undo brings back the song, its PDF, its marks and its setlist places (js/undo.js)
   catch(err){ toast(explainError(err)); }
-  await load(); hooks.render();
+  await load().catch(() => {});          // storage that stopped answering: the message above stays
+  hooks.render();
 }
 
 /* Returns true when the click was for the library. */

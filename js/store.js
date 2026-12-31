@@ -1,5 +1,6 @@
 import {splitName, displayName, compareSongs, cutName} from './names.js';
 import {uid, MAX_PAGES} from './util.js';
+import {isQuota} from './errors.js';
 import {MAX_U, timeOf, readTime, repairTimes} from './recdate.js';
 export {MAX_U};                      // defined in js/recdate.js
 
@@ -12,9 +13,12 @@ export const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const STORE_NAMES = ['songs', 'files', 'sets', 'ink', 'colls'];
 export const DB_VERSION = 2;
 export let MEM = null;
-let dbp, upgrading = false;
+let dbp, upgrading = false, opened = false;
+/* A connection that failed or closed is forgotten, so the next call opens a new one. */
+const forget = p => { if(dbp === p) dbp = null; };
 function db(){
-  if(!dbp) dbp = new Promise((res, rej) => {
+  if(dbp) return dbp;
+  const p = new Promise((res, rej) => {
     const r = indexedDB.open('setlist-stand', DB_VERSION);
     r.onupgradeneeded = () => { upgrading = true; for(const n of STORE_NAMES) if(!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
     /* A tab still running the older app (version 1) keeps the database open and cannot be told to let go: the upgrade waits
@@ -23,25 +27,47 @@ function db(){
     r.onsuccess = () => {
       const d = r.result;
       /* A newer app in another tab wants to upgrade the database: let go at once so it is never blocked by this tab. */
-      d.onversionchange = () => { d.close(); dbp = null; dispatchEvent(new Event('ss-db-changed')); };
+      d.onversionchange = () => { d.close(); forget(p); dispatchEvent(new Event('ss-db-changed')); };
+      d.onclose = () => forget(p);      // the browser closed it (WebKit, after a while in the background)
+      opened = true;
       dispatchEvent(new Event('ss-db-open'));
       res(d);
     };
     r.onerror = () => rej(r.error);
   });
-  return dbp;
+  p.catch(() => forget(p));      // one failed open must not be remembered for ever
+  dbp = p;
+  return p;
 }
 /* A failed request reports its error on the request (e.target.error); the transaction's own `error` is still null at that
    moment in Safari, which would hide a "tablet is full" error behind a generic one. */
 const txErr = (t, e) => (e && e.target && e.target.error) || t.error || new Error('The save failed');
-async function tx(store, mode, fn){
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(store, mode); const r = fn(t.objectStore(store));
-    t.oncomplete = () => res(r && r.result); t.onerror = e => rej(txErr(t, e));
-    t.onabort = () => rej(t.error || new Error('aborted'));     // a full disk at commit aborts without an error event
-  });
+const isGone = e => !!e && (e.name === 'InvalidStateError' || (e.name === 'UnknownError' && /connection|lost/i.test(String(e.message || ''))));
+/* EVERY transaction goes through here. body(t, resolve, reject) is called at once with the new transaction (no await before its first
+   request). When the connection is gone it is opened once more and the body run again, but only when nothing can have been written:
+   transaction() itself threw, or it only reads. A write that had started is never repeated (it could have been saved). */
+async function withTx(stores, mode, body){
+  for(let again = false;; again = true){
+    const p = db();
+    let d = null, started = false;
+    try{
+      d = await p;
+      return await new Promise((res, rej) => { const t = d.transaction(stores, mode); started = true; body(t, res, rej); });
+    }catch(e){
+      const gone = isGone(e);
+      if(gone){ forget(p); if(d) try{ d.close(); }catch(err){} }
+      if(!again && gone && (!started || mode === 'readonly')) continue;
+      /* explainError (js/errors.js) says for this: the storage stopped answering, reload */
+      if(e && opened && (gone || !d) && e.name !== 'VersionError' && e.name !== 'QuotaExceededError') e.storageGone = true;
+      throw e;
+    }
+  }
 }
+const tx = (store, mode, fn) => withTx(store, mode, (t, res, rej) => {
+  const r = fn(t.objectStore(store));
+  t.oncomplete = () => res(r && r.result); t.onerror = e => rej(txErr(t, e));
+  t.onabort = () => rej(t.error || new Error('aborted'));     // a full disk at commit aborts without an error event
+});
 /* The newest `updated` of any record in any store but `files` (songs, setlists, collections, ink pages, and deletion markers): what
    the backup reminder compares with the time of the last backup (js/nudge.js). It is kept in memory as writes happen: put(),
    putAll() and update() here are the only write paths, so each one tells seen() what it wrote, and load() / initChanged() read it
@@ -55,19 +81,42 @@ export const newestChange = () => newest;
 export const newestRecordChange = () => newestRec;
 const RECORD_STORES = new Set(['songs', 'sets', 'colls', 'ink']);
 /* A record dated in the future (it came from a tablet with a wrong clock): READING it (at start, after a reload of the library) says
-   nothing about when anything changed here, so it is ignored; WRITING it is a change made now, so a date more than a day ahead counts as now.
+   nothing about when anything changed here, so it is ignored; WRITING it is a change made now, so any date ahead counts as now.
    Either way it can never sit above every real change and hide them, and it cannot keep a reminder on. */
-const AHEAD = 864e5;
-function seen(u, isRecord, read){
+function seen(u, isRecord, read, backedUp){
   const now = Date.now();
   u = timeOf(u);
-  if(u > now){ if(read) return; if(u > now + AHEAD) u = now; }       // a date still in the future cannot be a change that already happened: reading it counts for nothing
+  if(u > now){ if(read) return; u = now; }       // a date still in the future cannot be a change that already happened: reading it counts for nothing
   let moved = false;
-  if(u > newest){ newest = u; moved = true; }
+  if(!backedUp && u > newest){ newest = u; moved = true; }
   if(isRecord && u > newestRec){ newestRec = u; moved = true; }
   if(moved) dispatchEvent(new Event('ss-changed'));
 }
-const seenRec = (st, v, read) => { if(st !== 'files' && v && typeof v === 'object') seen(v.updated, RECORD_STORES.has(st), read); };
+/* Records dated ahead of a backup are in it, and their time comes later: without a note of them the reminder would come back then, with
+   nothing changed. `ss-backup-ahead` is {"store:key": updated} for those of the last backup; one read with that very `updated` is no change
+   to back up (the sync reminder is not touched). More than MAX_AHEAD: none are kept. */
+const AHEAD_KEY = 'ss-backup-ahead', MAX_AHEAD = 500;
+let ahead = {};
+function readAhead(){
+  try{ const v = JSON.parse(localStorage.getItem(AHEAD_KEY) || '{}'); ahead = isObj(v) ? v : {}; }catch(e){ ahead = {}; }
+}
+/* The records dated later than `since`, read before (or as) a backup is made. Never throws: at worst none are noted. */
+export async function aheadOf(since){
+  const list = {};
+  try{
+    for(const st of ['songs', 'sets', 'colls']) for(const r of await all(st)) if(r && timeOf(r.updated) > since) list[st + ':' + r.id] = r.updated;
+    for(const [k, v] of await inkEntries()) if(v && timeOf(v.updated) > since) list['ink:' + k] = v.updated;
+  }catch(e){ return {}; }
+  return list;
+}
+/* Kept with the time of a complete backup; replaces what the one before noted. */
+export function saveAhead(list){
+  const n = Object.keys(list).length;
+  try{ if(n && n <= MAX_AHEAD) localStorage.setItem(AHEAD_KEY, JSON.stringify(list)); else localStorage.removeItem(AHEAD_KEY); }catch(e){}
+}
+const seenRec = (st, v, read, key) => {
+  if(st !== 'files' && v && typeof v === 'object') seen(v.updated, RECORD_STORES.has(st), read, read && v.updated !== undefined && ahead[st + ':' + (key === undefined ? v.id : key)] === v.updated);
+};
 /* A sync wrote here, or kept here, something of this tablet's own that is not on Drive yet (a merged page of marks it could not send,
    or one it sends only later in the run): a change to SYNC made now, so the sync reminder is honest if the run ends before it goes up.
    It is not a change to back up (the backup reminder's time does not move). */
@@ -108,9 +157,7 @@ async function putAllRaw(ops){
     return;
   }
   if(!ops.length) return;
-  const d = await db();
-  await new Promise((res, rej) => {
-    const stores = [...new Set(ops.map(storeOf))], t = d.transaction(stores, 'readwrite');
+  await withTx([...new Set(ops.map(storeOf))], 'readwrite', (t, res, rej) => {
     let stale = null;
     t.oncomplete = () => res();
     t.onerror = e => rej(stale || txErr(t, e));
@@ -137,9 +184,8 @@ async function putAllRaw(ops){
    fn returns the new record, or undefined to leave it as it is. Resolves to what was written (or undefined). */
 export async function update(store, key, fn){
   if(MEM){ const v = fn(MEM[store].get(key)); if(v !== undefined){ seenRec(store, v); MEM[store].set(key, v); } return v; }
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction(store, 'readwrite'), st = t.objectStore(store);
+  return withTx(store, 'readwrite', (t, res, rej) => {
+    const st = t.objectStore(store);
     let out;
     t.oncomplete = () => { if(out !== undefined) seenRec(store, out); res(out); };
     t.onerror = e => rej(txErr(t, e));
@@ -152,15 +198,35 @@ export async function update(store, key, fn){
   });
 }
 
-/* Returns true when on-device storage works, false when it fell back to memory. */
+const HAD = 'ss-had-library';
+/* A library was here before: the mark below, or any other setting of the app (a version from before the mark). The problem log alone
+   is not one (a browser that never stored anything writes it too). */
+function hadLibrary(){
+  try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k.startsWith('ss-') && k !== 'ss-problems') return true; } }catch(e){}
+  return false;
+}
+/* Returns true when on-device storage works, false when this browser gives none and never had a library (kept in memory then). A
+   library that cannot be opened throws 'NoStorage' (js/main.js offers Reload): it must never look empty. */
 export async function openStore(){
-  try{ await db(); return true; }
-  catch(e){
-    /* A database made by a NEWER version of the app (this code was rolled back): never fall back to memory, where whatever is
-       added or restored is lost on reload. main.js says so and stops; a reload after the next update opens it. */
-    if(e && (e.name === 'VersionError' || upgrading)) throw e;      // ...or an upgrade that was started and failed (a full tablet): the library is still on disk
-    MEM = Object.fromEntries(STORE_NAMES.map(n => [n, new Map()])); return false;
+  let err;
+  for(const wait of [200, 500, 1000, 0]){      // one try, then three more: WebKit can fail and work a moment later
+    try{ await db(); try{ localStorage.setItem(HAD, '1'); }catch(e){} return true; }
+    catch(e){
+      /* A database made by a NEWER version of the app (this code was rolled back): never fall back to memory, where whatever is
+         added or restored is lost on reload. main.js says so and stops; a reload after the next update opens it. */
+      if(e && (e.name === 'VersionError' || upgrading)) throw e;      // ...or an upgrade that was started and failed (a full tablet): the library is still on disk
+      err = e;
+      if(wait) await new Promise(r => setTimeout(r, wait));
+    }
   }
+  if(hadLibrary()){
+    const e = new Error('storage could not be opened: ' + ((err && err.message) || err));
+    e.name = 'NoStorage';
+    e.plain = isQuota(err) ? 'The tablet is full. Free up some space, then reload. Your music is still stored on it.'
+      : 'ChartShark could not open its storage on this tablet. Your music is still stored on it. Reload to try again.';
+    throw e;
+  }
+  MEM = Object.fromEntries(STORE_NAMES.map(n => [n, new Map()])); return false;
 }
 
 /* ---------- records ----------
@@ -251,12 +317,15 @@ export async function load(){
   state.gone = new Set(okSongs.filter(s => s.deleted).map(s => s.id));   // a record that could not be read is in neither: it counts as not here, not as deleted
   state.sets = okSets.filter(s => !s.deleted).sort((a, b) => timeOf(b.created) - timeOf(a.created));
   state.colls = okColls.filter(c => !c.deleted && typeof c.name === 'string').sort(compareColls);
-  for(const r of [...okSongs, ...okSets, ...okColls]) seenRec('songs', r, true);        // the newest change among the records read here (ink pages: initChanged)
+  readAhead();
+  for(const [st, list] of [['songs', okSongs], ['sets', okSets], ['colls', okColls]]) for(const r of list) seenRec(st, r, true);        // the newest change among the records read here (ink pages: initChanged)
   return unread;
 }
 /* Reads the ink pages' newest `updated` once at start (after the first draw: it must not slow the Library down). */
 export async function initChanged(){
-  for(const r of await all('ink')) seenRec('ink', r, true);
+  const pages = await inkEntries();
+  readAhead();
+  for(const [k, v] of pages) seenRec('ink', v, true, k);
 }
 /* Collections A to Z by name (case and accents ignored, numbers as numbers), the same ties as everywhere: by id. */
 const COLL_COLLATOR = new Intl.Collator(undefined, {sensitivity:'base', numeric:true});
@@ -266,7 +335,20 @@ export const songById = id => state.songs.find(s => s.id === id);
    that one is later (a copy from a tablet whose clock is ahead), so an edit always beats the version it was made from.
    A brand-new record has nothing to beat (stamp(null) is now). Every edit of an existing song, setlist or collection uses it. */
 export const stamp = prev => Math.min(MAX_U, Math.max(Date.now(), timeOf(prev && prev.updated) + 1));
-export const saveSong = s => { s.title = displayName(s); s.updated = stamp(s); return put('songs', s.id, s); };
+/* Writes a song or setlist over the version it was made from, checked and written in ONE transaction. Another window may have saved
+   it since (or deleted it): then nothing is written and this rejects 'StaleWrite' (js/saving.js says so and draws the newest). A stored
+   time that is no time (a repair that could not be saved yet) does not count. */
+async function saveOver(store, rec){
+  const was = rec.updated;
+  rec.updated = stamp(rec);
+  try{
+    await update(store, rec.id, cur => {
+      if(cur && cur.updated !== was && (cur.deleted || (cur.updated > 0 && readTime(cur.updated) === cur.updated))) throw staleWrite({store, key:rec.id});
+      return rec;
+    });
+  }catch(e){ rec.updated = was; throw e; }      // the copy in hand still stands for the version it was made from
+}
+export const saveSong = s => { s.title = displayName(s); return saveOver('songs', s); };
 /* The record for a new song whose PDF (pages, hash) is about to be saved under its id. name: {song, artist, version};
    colls: the collections it joins (joinColls() in js/collections.js; [] by default). */
 export function newSong(name, pages, hash, colls = []){
@@ -274,7 +356,7 @@ export function newSong(name, pages, hash, colls = []){
   s.title = displayName(s);
   return s;
 }
-export const saveSet = st => { st.updated = stamp(st); return put('sets', st.id, st); };
+export const saveSet = st => saveOver('sets', st);
 /* The marker is stamped over the record as it is stored, read and written in one transaction. */
 export const markDeleted = async (store, id) => { await update(store, id, prev => ({id, deleted:true, updated:stamp(prev)})); };
 
@@ -373,9 +455,8 @@ export async function getInkPages(songId, n, {keep = true} = {}){
   let recs;
   if(MEM) recs = keys.map(k => MEM.ink.get(k));
   else {
-    const d = await db();
-    recs = await new Promise((res, rej) => {
-      const t = d.transaction('ink', 'readonly'), st = t.objectStore('ink'), reqs = keys.map(k => st.get(k));
+    recs = await withTx('ink', 'readonly', (t, res, rej) => {
+      const st = t.objectStore('ink'), reqs = keys.map(k => st.get(k));
       t.oncomplete = () => res(reqs.map(r => r.result)); t.onerror = e => rej(txErr(t, e));
       t.onabort = () => rej(t.error || new Error('aborted'));
     });
@@ -391,9 +472,8 @@ export async function getInkPages(songId, n, {keep = true} = {}){
 /* Every ink page as [key, stored value], in ONE read (a sync compares them with Drive; nothing is upgraded or written here). */
 export async function inkEntries(){
   if(MEM) return [...MEM.ink.entries()];
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction('ink', 'readonly'), st = t.objectStore('ink'), ks = st.getAllKeys(), vs = st.getAll();     // the same key order
+  return withTx('ink', 'readonly', (t, res, rej) => {
+    const st = t.objectStore('ink'), ks = st.getAllKeys(), vs = st.getAll();     // the same key order
     t.oncomplete = () => res(ks.result.map((k, i) => [k, vs.result[i]])); t.onerror = e => rej(txErr(t, e));
     t.onabort = () => rej(t.error || new Error('aborted'));
   });
@@ -402,16 +482,28 @@ export async function inkEntries(){
 export async function delInkFor(songId){
   const [lo, hi] = inkRange(songId);
   if(MEM){ for(const k of [...MEM.ink.keys()]) if(k >= lo && k <= hi) MEM.ink.delete(k); return; }
-  const d = await db();
-  await new Promise((res, rej) => {
-    const t = d.transaction('ink', 'readwrite'), st = t.objectStore('ink');
+  await withTx('ink', 'readwrite', (t, res, rej) => {
+    const st = t.objectStore('ink');
     st.openKeyCursor(IDBKeyRange.bound(lo, hi)).onsuccess = e => { const c = e.target.result; if(c){ st.delete(c.key); c.continue(); } };
     t.oncomplete = res; t.onerror = e => rej(txErr(t, e));
     t.onabort = () => rej(t.error || new Error('aborted'));
   });
 }
-/* Read and written in one transaction, so the page's `updated` is stamped over the record as it is stored. */
-export const putInk = (songId, pn, strokes) => update('ink', songId + ':' + pn, prev => inkRecord(strokes, prev));
+/* A page's marks to save over what is stored, which another window may have drawn or erased on since this one read it. A stored entry
+   this window does not know is kept (under its own marks); for one both have, the later `updated` wins, the erase marker on a tie (as
+   mergePage in js/syncink.js). js/ink.js always passes its erase markers too, so an erased mark cannot come back this way. */
+function mergeMarks(stored, strokes){
+  const kept = new Map();
+  for(const s of upgradeInk(stored).record.strokes) if(s.id != null) kept.set(s.id, s);
+  const out = strokes.map(s => {
+    const p = kept.get(s.id); if(!p) return s;
+    kept.delete(s.id);
+    return finiteU(p) > finiteU(s) || (finiteU(p) === finiteU(s) && p.deleted && !s.deleted) ? p : s;
+  });
+  return [...kept.values(), ...out];
+}
+/* Read, merged and written in one transaction (marks are never refused), so the page's `updated` is stamped over the record as it is stored. */
+export const putInk = (songId, pn, strokes) => update('ink', songId + ':' + pn, prev => inkRecord(mergeMarks(prev, strokes), prev));
 /* Makes `next` the page's strokes: strokes that vanished become deletion markers,
    strokes that came back (undo) or a note put back as it was get a new time so they beat their old marker or version.
    Every such time is stamp()ed over the entry it replaces (and over the one it brings back), never plain now: an entry dated

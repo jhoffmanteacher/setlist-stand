@@ -142,7 +142,7 @@ const oneWrite = (r, what) => assert(r.writes.length === 1 && r.writes[0].stores
 const others = s => ({songs: s.songs, files: s.files, ink: s.ink, colls: s.colls});
 
 const CASES = [
-  {name: 'numbers and bullets, case, accents, quotes.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena'], ['S', '1999 - Prince'], ['P', 'old song'], ['S', '99 Luftballons - Nena'], ['S', 'Superstition - Stevie Wonder'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena']],
+  {name: 'numbers and bullets, case, accents, quotes.txt', want: [['S', 'Café del Mar - Energy 52'], ['S', 'Don’t Stop Believin’ - Journey'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena'], ['S', '1999 - Prince'], ['P', 'old song'], ['S', '99 Luftballons - Nena'], ['P', '12 Superstition'], ['S', 'Superstition - Stevie Wonder'], ['S', '99 Luftballons - Nena']],
     text: '1. cafe DEL mar\n2) Don\'t Stop Believin\' - Journey\n- superstition\n* 99 Luftballons\n• 1999\n(6) old  song\n99 Luftballons\n12 Superstition\nThe Superstition\nan 99 Luftballons - Nena\n'},
   {name: 'Song - Artist and choices.txt', want: [['S', 'War Pigs - Black Sabbath'], ['S', 'War Pigs (in G) - Black Sabbath'], ['S', 'Hallelujah - Jeff Buckley'], ['S', 'Hallelujah - Leonard Cohen'], ['S', 'Yesterday - The Beatles'], ['S', 'War Pigs (in G) - Black Sabbath'], ['P', 'Nothing Like This']],
     text: 'War Pigs - Black Sabbath\nWar Pigs (in G) - Black Sabbath\nHallelujah\nhallelujah - leonard cohen\nYesterday\nYesterday – The Beatles\nWar Pigs\nNothing Like This\n',
@@ -282,7 +282,7 @@ async function mainLoop(ctx){
       if(c.long) assert(r.rows[0].cls.includes('none') && r.rows[0].in.length < 100, 'the long line was not shortened and marked no match: ' + r.rows[0].in.length);
       if(i === 0){
         assert(/placeholder/.test(r.rows.find(x => /old/i.test(x.in)).out), 'the archived song was used instead of a placeholder');
-        assert(r.rows.filter(x => !x.cls.includes('ok')).length === 1, 'case 1 rows: ' + JSON.stringify(r.rows.map(x => x.cls)));
+        assert(r.rows.filter(x => !x.cls.includes('ok')).length === 2, 'case 1 rows: ' + JSON.stringify(r.rows.map(x => x.cls)));
       }
       if(c.name.startsWith('Song - Artist')){
         const ch = r.box;
@@ -331,6 +331,133 @@ async function mainLoop(ctx){
     const restored = await idbAll(page, 'sets');
     for(const id of made) assert(!diff(end.sets[id], restored[id]).length, `setlist ${end.sets[id].name} changed over backup, wipe and restore: ` + diff(end.sets[id], restored[id]).join('; '));
     if(ctx.opts.verbose) console.log(`  ${n} of ${n} text setlists matched (${items} items), each one write; ${REFUSED.length} of ${REFUSED.length} refusals and 2 cancels wrote nothing`);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* Pages, capo notes, "#" and numbers: made-up songs, each setlist written down by hand. */
+const MORE_LIB = ['Wonderwall - Testers', 'Wonderwall (Capo 2) - Testers', 'Pam - Testers', 'Superstition - Stevie Wonder', 'Valerie - Testers', '#9 Dream - Testers',
+  'Love - Testers', 'Years - Testers', '7 Years - Testers', 'Days - Testers'];
+const paged = (name, setName, pages, want) => ({name, type: 'application/pdf', setName, want, pdf: () => setlistPdf(pages[0], {w: 700, h: 500, more: pages.slice(1)})});
+const col = (x, y, ...names) => names.map((n, i) => [x, y + 30 * i, n]);
+const P = (...names) => names.map(n => ['P', n]), SB = ['B', 'Set break'];
+const MORE = [
+  /* three sets side by side that run on to page 2: each goes on in its own column */
+  paged('side by side.pdf', 'Side Night', [
+    [[280, 30, 'Side Night', 18], [60, 70, 'SET 1'], [300, 70, 'SET 2'], [520, 70, 'SET 3'], ...col(60, 110, 'Ant', 'Bee'), ...col(300, 110, 'Cat', 'Dog'), ...col(520, 110, 'Eel', 'Fox')],
+    [[280, 30, 'Side Night', 18], ...col(520, 80, 'Owl'), ...col(60, 80, 'Gnu', 'Hen'), ...col(300, 80, 'Jay'), [330, 470, 'Page 2 of 2', 10]],
+  ], [...P('Ant', 'Bee', 'Gnu', 'Hen'), SB, ...P('Cat', 'Dog', 'Jay'), SB, ...P('Eel', 'Fox', 'Owl')]),
+  /* one column over three pages: lines above page 2's heading end Set 1; page 3 (no heading) ends Set 2 */
+  paged('one long column.pdf', 'Long Night', [
+    [[60, 30, 'Long Night', 18], [60, 70, 'SET 1'], ...col(60, 100, 'Ant', 'Bee')],
+    [...col(60, 40, 'Cat', 'Dog'), [60, 120, 'SET 2'], ...col(60, 150, 'Eel')],
+    [...col(60, 40, 'Fox', 'Gnu'), [60, 120, 'Alternates'], ...col(60, 150, 'Spare One')],
+  ], [...P('Ant', 'Bee', 'Cat', 'Dog'), SB, ...P('Eel', 'Fox', 'Gnu')]),
+  paged('alternates on page two.pdf', 'Spare Night', [
+    [[60, 30, 'Spare Night', 18], [60, 70, 'SET 1'], ...col(60, 100, 'Ant')],
+    [[60, 40, 'Alternates'], ...col(60, 70, 'Spare One', 'Spare Two')],
+    [...col(60, 40, 'Spare Three')],
+  ], P('Ant')),
+  /* page 1 ends in Alternates: they go on over the page until a set heading */
+  paged('a set after the spares.pdf', 'Late Night', [
+    [[60, 30, 'Late Night', 18], [60, 70, 'SET 1'], ...col(60, 100, 'Ant'), [60, 300, 'Alternates'], ...col(60, 330, 'Spare One')],
+    [...col(60, 40, 'Spare Two'), [60, 100, 'SET 2'], ...col(60, 130, 'Bee')],
+  ], [...P('Ant'), SB, ...P('Bee')]),
+  /* no set heading anywhere: as before, every line of every page */
+  paged('no headings.pdf', 'no headings', [[...col(60, 100, 'Ant', 'Bee')], [[60, 40, 'Notes'], ...col(60, 70, 'Cat')]], P('Ant', 'Bee', 'Cat')),
+  /* what stands above page 1's first heading is printed on every page: never a song there */
+  paged('a header on every page.pdf', 'Green Mill', [
+    [[60, 30, 'Green Mill', 18], [60, 60, 'Friday, doors 7 pm'], [60, 110, 'SET 1'], ...col(60, 140, 'Ant', 'Bee')],
+    [[60, 30, 'Green Mill', 18], [60, 60, 'Friday, doors 7 pm'], [60, 110, 'SET 2'], ...col(60, 140, 'Cat', 'Dog')],
+  ], [...P('Ant', 'Bee'), SB, ...P('Cat', 'Dog')]),
+  paged('a numbered header.pdf', 'The Band - page 1', [
+    [[60, 30, 'The Band - page 1'], [60, 70, 'SET 1'], ...col(60, 100, 'Ant')],
+    [[60, 30, 'The Band - page 2'], [60, 70, 'SET 2'], ...col(60, 100, 'Bee')],
+  ], [...P('Ant'), SB, ...P('Bee')]),
+  paged('a date and a name.pdf', 'Friday', [
+    [[60, 30, 'Friday'], [480, 30, 'The Night Owls'], [60, 90, 'SET 1'], ...col(60, 120, 'Ant')],
+    [[60, 30, 'Friday'], [480, 30, 'The Night Owls'], [60, 90, 'SET 2'], ...col(60, 120, 'Bee')],
+  ], [...P('Ant'), SB, ...P('Bee')]),
+  /* a song named like a header line, lower down, stays: over page 2's heading and under it; a page with no heading too */
+  paged('a song like the header.pdf', 'Blue Door', [
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], [60, 110, 'SET 1'], ...col(60, 140, 'Ant')],
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], [60, 100, 'Open Stage'], [60, 160, 'SET 2'], ...col(60, 190, 'Open Stage')],
+    [[60, 30, 'Blue Door', 18], [60, 60, 'Open Stage'], ...col(60, 100, 'Bee', 'Open Stage')],
+  ], [...P('Ant', 'Open Stage'), SB, ...P('Open Stage', 'Bee', 'Open Stage')]),
+  /* a capo note stays in a PDF: it picks that version; without one in the Library the line still finds the song */
+  paged('capo.pdf', 'capo', [[[60, 70, 'SET 1'], ...col(60, 100, 'Wonderwall (Capo 2)', 'Pam (capo 2)')]], [['S', 'Wonderwall (Capo 2) - Testers'], ['S', 'Pam - Testers']]),
+  {name: 'capo.txt', setName: 'capo (2)', text: 'Wonderwall (Capo 2)\nPam (capo 2)\n', want: [['S', 'Wonderwall (Capo 2) - Testers'], ['S', 'Pam - Testers']]},
+  /* "#1" is a number; "# " is a comment; "#9 Dream" is a song */
+  {name: 'hash.txt', text: '# the first half\n#1 Superstition\n#2. Valerie\n#hashtag\n#9 Dream\n', want: [['S', 'Superstition - Stevie Wonder'], ['S', 'Valerie - Testers'], ['S', '#9 Dream - Testers']]},
+  {name: 'one hash.txt', text: '#1 Superstition\n', want: [['S', 'Superstition - Stevie Wonder']]},
+  /* the file counts (also across a break): the number comes off; a whole line that is another song is asked about */
+  {name: 'counting.txt', text: '6 Love\n7 Years\nBreak\n8 Days\n9 Unknown One\n', choices: {'7 Years': '7 Years - Testers'},
+    want: [['S', 'Love - Testers'], ['S', '7 Years - Testers'], ['B', 'Break'], ['S', 'Days - Testers'], ['P', 'Unknown One']]},
+  /* a number is missing, and "01": still numbering */
+  {name: 'gap.txt', text: '1 Valerie\n2 Love\n4 Pam\n9 Unknown One\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', 'Unknown One']]},
+  {name: 'zero.txt', text: '01 Pam\n05 Unknown One\n', want: [['S', 'Pam - Testers'], ['P', 'Unknown One']]},
+  /* it does not count: a number with only a space is part of the name */
+  {name: 'loose.txt', text: '7 Years\nKites\n12 Days\nLanterns\n7. Years\nHarbours\n99 Nothing\nMeadows\n',
+    want: [['S', '7 Years - Testers'], ...P('Kites'), ['P', '12 Days'], ...P('Lanterns'), ['S', 'Years - Testers'], ...P('Harbours', '99 Nothing', 'Meadows')]},
+  /* numbering wherever the numbers stand: two columns read across, a countdown, steps of ten or two or four */
+  {name: 'two columns.txt', text: '1 Valerie\n4 Kites\n2 Love\n5 Lanterns\n3 Pam\n6 Harbours\n', want: [['S', 'Valerie - Testers'], ...P('Kites'), ['S', 'Love - Testers'], ...P('Lanterns'), ['S', 'Pam - Testers'], ...P('Harbours')]},
+  {name: 'countdown.txt', text: '4 Valerie\n3 Love\n2 Pam\n1 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', 'Kites']]},
+  {name: 'tens.txt', text: '10 Valerie\n20 Love\n30 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  {name: 'odd.txt', text: '1 Valerie\n3 Love\n5 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  {name: 'fours.txt', text: '2 Valerie\n6 Love\n10 Kites\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['P', 'Kites']]},
+  /* a tempo in front of every line; the set names are not counted against the numbered lines */
+  {name: 'tempos.txt', text: '120 Valerie\n98 Love\n134 Pam\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers']]},
+  {name: 'tempos in sets.txt', text: 'Set 1\n120 Valerie\nSet 2\n98 Love\nEncore\n134 Kites\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers'], ...P('Encore'), ['P', 'Kites']]},
+  /* one song in each set, each numbered 1 */
+  {name: 'one a set.txt', text: 'Set 1\n1 Valerie\nSet 2\n1 Love\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers']]},
+  /* a run from 1 is numbering for a placeholder's name too */
+  {name: 'one and two.txt', text: '1 Valerie\n2 Kites\n', want: [['S', 'Valerie - Testers'], ['P', 'Kites']]},
+  /* neighbours among other lines count, but two of them are not enough to cut a name that may be theirs */
+  {name: 'neighbours.txt', text: '7 Rivers\nKites\nLanterns\n8 Nights a Week\nHarbours\n', want: P('7 Rivers', 'Kites', 'Lanterns', '8 Nights a Week', 'Harbours')},
+  {name: 'apart.txt', text: '4 Valerie\n7 Years\n5 Love\nKites\nLanterns\nHarbours\nMeadows\nOrchards\n',
+    want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['S', 'Love - Testers'], ...P('Kites', 'Lanterns', 'Harbours', 'Meadows', 'Orchards')]},
+  /* "7 Years" alone among lines with no number is that song, never "Years" */
+  {name: 'alone.txt', text: 'Valerie\n7 Years\nKites\n', want: [['S', 'Valerie - Testers'], ['S', '7 Years - Testers'], ['P', 'Kites']]},
+  /* proof: two lines or more that name a song only without their number are numbering, however few and wherever they stand */
+  {name: 'proof among notes.txt', text: 'Green Mill\nLoad in at five\n120 Valerie\n98 Love\n134 Pam\n',
+    want: [...P('Green Mill', 'Load in at five'), ['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers']]},
+  {name: 'proof with two lines.txt', text: '120 Valerie\n98 Love\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers']]},
+  {name: 'proof across sets.txt', text: 'Set 1\n5 Valerie\nSet 2\n5 Love\n', want: [...P('Set 1'), ['S', 'Valerie - Testers'], ...P('Set 2'), ['S', 'Love - Testers']]},
+  /* one such line alone proves nothing: it stays the whole name */
+  {name: 'one proof.txt', text: 'Valerie\n120 Love\nKites\n', want: [['S', 'Valerie - Testers'], ...P('120 Love', 'Kites')]},
+  /* "1." and "2)" lines are numbering by themselves: they say nothing about a number with only a space after it */
+  {name: 'dots and a name.txt', text: '1. Valerie\n2. Love\n3. Pam\n7 Nation Army\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['P', '7 Nation Army']]},
+  {name: 'dots and a song.txt', text: '1. Valerie\n2. Love\n3. Pam\n7 Years\n', want: [['S', 'Valerie - Testers'], ['S', 'Love - Testers'], ['S', 'Pam - Testers'], ['S', '7 Years - Testers']]},
+  /* most of the file is numbered, but nothing proves it and no number follows another: the names keep them */
+  {name: 'numbers in every name.txt', text: '7 Rivers\n21 Guns\n99 Balloons\n', want: P('7 Rivers', '21 Guns', '99 Balloons')},
+  /* the number of a break line counts as a neighbour */
+  {name: 'a numbered break.txt', text: '1 Valerie\n2 Break\n3 Love\n', want: [['S', 'Valerie - Testers'], ['B', 'Break'], ['S', 'Love - Testers']]},
+];
+async function moreLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await page.addInitScript(TX_PROBE);
+    await s.goto();
+    await page.setInputFiles('#file', await Promise.all(MORE_LIB.map(async t => ({name: t + '.pdf', mimeType: 'application/pdf', buffer: await pdfFor(t)}))));
+    await page.waitForFunction(n => document.querySelectorAll('#libList [data-open]').length === n, MORE_LIB.length, {timeout: 20000});
+    const by = await songsByTitle(page);
+    for(const t of MORE_LIB) assert(by.has(t), `the fixture "${t}" did not get that title: ` + [...by.keys()].join(' | '));
+    const bad = [];
+    for(const c of MORE){
+      try{
+        const r = await importText(page, c.name, c.pdf ? await c.pdf() : c.text, {choices: c.choices, type: c.type});
+        assert(!r.refused, `${c.name}: refused: ${r.refused}`);
+        assert(r.set, `${c.name}: no setlist was made (toast: ${r.toast})`);
+        oneWrite(r, c.name);
+        sameItems(r.set, c.want, by, c.name);
+        assert(r.set.name === (c.setName || c.name.replace(/\.(txt|pdf)$/, '')), `${c.name}: the setlist is named "${r.set.name}"`);
+      }catch(e){
+        bad.push(e.message);
+        if(await page.locator('.modal').count()){ await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.modal')); }
+      }
+    }
+    assert(!bad.length, `${bad.length} of ${MORE.length} wrong:\n    ` + bad.join('\n    '));
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }
@@ -417,6 +544,7 @@ async function swapLoop(ctx){
 
 export const loops = [
   {name: 'setlisttext: text files become the setlists written down by hand, each in one write; refusals and Cancel write nothing; reload and backup keep them', run: mainLoop},
+  {name: 'setlisttext: sets that run over pages, capo notes, "#" and numbers in front of songs', run: moreLoop},
   {name: 'setlisttext: a song called Break is a song; a second file while the box is open is turned away', run: songWinsLoop},
   {name: 'setlisttext: a placeholder is swapped for the real song in one step, Undo brings it back, the viewer shows it', run: swapLoop},
 ];

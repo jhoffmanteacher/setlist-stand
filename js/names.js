@@ -159,11 +159,30 @@ export function firstAtOrAfter(list, L) {
   return list.find(s => COLLATOR.compare(sortKey(s.song || s.title), L) >= 0) || null;
 }
 
-/* The search match used by the Library's search box and by the song pickers ("Add songs", "Share songs", "Add songs to a collection"):
-   a song (or a picker item) matches when the text typed is somewhere in its title, song, artist or version, case ignored. An empty
-   search matches everything. */
+/* The search match used by the Library's search box and by the song pickers ("Add songs", "Share songs", "Add songs to a collection").
+   Both sides are folded the same way first, so what is typed need not have the marks of the name: accents off, lower case,
+   apostrophes, quotes, full stops and commas gone, brackets and dashes a space, one space between words ("dont" finds "Don’t",
+   "mr jones" finds "Mr. Jones", "route 66" finds "Route (66)"). #, &, /, + and other alphabets stay. It is still one plain
+   "is it in there", not word by word, over the title, song + version, song, artist and version. Typing that folds to nothing ("(", "-")
+   is matched as it is. An empty search matches everything. */
+const ACUTE = /\u00b4/g;                                          // taken out first: NFKD turns it into a space and an accent
+const MARKS = /\p{M}+/gu;
+const GONE = /['"`.,\u02b9-\u02bc\u2018-\u201f\u2032-\u2037\u2039\u203a\u00ab\u00bb]+/g;
+const SPACED = /[()[\]{}<>\u2329\u232a\u3008-\u3011\u3014-\u301b\-\u2010-\u2015\u2212\u2e3a\u2e3b\u30a0]/g;
+const BLANKS = /\s\s+|[^\S ]/g;                                     // only what is not already one space: far quicker
+/* The accents already apart go BEFORE NFKD too: it takes seconds to put a long pile of them in order. Plain ASCII has nothing
+   to decompose, which is most names. */
+const plain = (v) => /^[\x00-\x7f]*$/.test(v) ? v : v.replace(ACUTE, '').replace(MARKS, '').normalize('NFKD').replace(MARKS, '');
+const fold = (v) => plain(v).replace(GONE, '').toLowerCase().replace(SPACED, ' ').replace(BLANKS, ' ').trim();
+/* A search runs on every letter typed: each song's side is folded once and kept while the song's words are the same. */
+const folded = new WeakMap();
 export function songMatches(s, q) {
-  const needle = String(q ?? '').trim().toLowerCase();
-  if (!needle) return true;
-  return [s.title, s.song, s.artist, s.version].map(text).join(' ').toLowerCase().includes(needle);
+  const typed = String(q ?? '').trim();
+  if (!typed) return true;
+  const needle = fold(typed);
+  if (!needle) return [s.title, s.song, s.artist, s.version].map(text).join(' ').toLowerCase().includes(typed.toLowerCase());
+  const song = text(s.song), version = text(s.version), raw = [text(s.title), `${song} ${version}`, song, text(s.artist), version].join(' ');
+  let f = folded.get(s);
+  if (!f || f.raw !== raw) folded.set(s, f = { raw, is: fold(raw) });
+  return f.is.includes(needle);
 }

@@ -12,6 +12,8 @@ import {isPhone} from './device.js';
 import {drawn} from './drawguard.js';
 import {keyOf, turnOf, tabbing, pedalBox} from './pedal.js';
 import {initZoom, zoomed, zoomReset, zoomDown, zoomMove, zoomUp} from './zoom.js';
+import {resetNext, placeNext, nextAgain} from './nextlabel.js';
+import {noteShown, noteClosed} from './reopen.js';
 
 export const stage = $('#stage'), viewer = $('#viewer');
 /* cache: rendered pages (js/pagecache.js). prep: queue index -> {id, p: Promise of an open pdf.js document} for the songs
@@ -50,6 +52,7 @@ export function resumeState(){
 }
 export function closeViewer(){
   inkReset();                 // a gesture still open (no pen-up arrived) saves to its own song and page now
+  noteClosed();               // closed by the person: the next start shows the Library (js/reopen.js)
   setAnnot(false);
   viewer.classList.remove('on');
   V.tok++; V.dt++; V.brk = null; V.bad = false; V.hist = []; gest = null; V.busy = false; V.right = 0;
@@ -91,7 +94,7 @@ function enterFs(){
    refusal (no tap, e.g. the song put back after a reload) is silent. Waits for the switch (at most 600 ms), so the page is drawn
    once, at its full-screen size. */
 const installed = () => { try{ return navigator.standalone !== true && ['standalone', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches); }catch(e){ return false; } };
-async function chartFs(){
+export async function chartFs(){
   const root = document.documentElement;
   if(fsElement() || !installed() || typeof root.requestFullscreen !== 'function') return;
   let p; try{ p = root.requestFullscreen({navigationUI: 'hide'}); }catch(e){ return; }
@@ -353,7 +356,7 @@ export function renderPage(pn, W, H, crop, src = V){
   const doc = src.doc, id = src.id;          // taken now: V.doc moves on when a turn changes song, and a late page must never be drawn from the next song's PDF
   if(heavy.has(id + ':' + pn)) return Promise.reject(Object.assign(new Error('This page has too much to draw.'), {heavy:true}));
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  let task = null, late = false;               // late: over its time before pdf.js had a task to cancel
+  let task = null, late = false;               // late: ended (over its time, or passed by) before pdf.js had a task to cancel
   const stop = () => { if(task) try{ task.cancel(); }catch(e){} };
   const pr = (async () => {
     /* a page the background pass has already drawn and kept (js/prerender.js) comes back from its picture; any trouble with that and it is drawn as before */
@@ -363,10 +366,14 @@ export function renderPage(pn, W, H, crop, src = V){
       cv?.addEventListener('contextrestored', redraw);
       if(cv) return {cv, cw:snap.cw, ch:snap.ch, crop};
     }
+    /* pdf.js's worker answers only when it is free. A page ended while we waited is never asked to be drawn: once asked, the
+       worker reads and unpacks it however soon it is cancelled, and every page after it waits. */
+    await doc.getPage(pn);
+    if(late) throw new Error('This page was passed by.');
     const p = await paintPage(doc, pn, W, H, cr, t => { task = t; if(late) stop(); }).catch(e => { tooMuch(e, id, pn); throw e; });
     return {cv:p.cv, cw:p.cw, ch:p.ch, crop};
   })();
-  V.cache.put(key, pr, W * H * dpr * dpr);
+  V.cache.put(key, pr, W * H * dpr * dpr, () => { late = true; stop(); });
   /* a page nobody is looking at (the spread ahead, a readied song, one turned away from before it was done) has a time limit:
      this drawing ends; the document on screen (or being opened) and its other pages stay */
   timeLimit(pr, () => !looking(doc, id, pn), () => {
@@ -426,6 +433,7 @@ function drawBreak(){
   el.querySelector('p:last-child').textContent = nx ? 'Next: ' + (songById(nx.id)?.title || '') : 'End of set';
   setStage(el);
   updateChrome();
+  noteShown();
   /* a break page is the time to ready the songs on both sides (also after a resize or the Two pages toggle emptied the cache) */
   prepare(nextSong(V.qi), 'first'); prepare(prevSong(V.qi), 'last');
 }
@@ -441,6 +449,7 @@ export const BAD_CHART = 'This chart could not be opened. Your music is safe.', 
 function drawBad(){
   setStage(badPage(BAD_CHART));
   updateChrome();
+  noteShown();
   prepare(nextSong(V.qi), 'first'); prepare(prevSong(V.qi), 'last');
 }
 export async function draw(){
@@ -456,7 +465,15 @@ export async function draw(){
   const {W, H} = stageSize(V.per);
   const pns = [];
   for(let i = 0; i < V.per; i++){ const p = V.page + i; if(p <= V.n) pns.push(p); }
-  const keys = pns.map(p => pageKey(V, p, W, H, cropOf(V.song, p) || FULL_CROP));
+  const keyFor = p => pageKey(V, p, W, H, cropOf(V.song, p) || FULL_CROP);
+  const keys = pns.map(keyFor);
+  /* Quick turns: a page passed by and still being drawn is ended, so the one asked for does not wait behind all of them. Wanted are
+     the spread to show and the one either side. Not while Crop is open: it draws pages of its own. */
+  if($('#cropper').hidden){
+    const want = new Set();
+    for(let p = Math.max(1, V.page - V.per); p < V.page + 2 * V.per && p <= V.n; p++) want.add(keyFor(p));
+    V.cache.stopBut(tagOf(V.doc) + ':', want);
+  }
   const free = V.cache.hold(keys);                  // these pages must not be evicted before they are on the stage
   try{
     /* a page that fails to draw gets the placeholder in its place: the stage always moves to the page (and song) V holds,
@@ -475,6 +492,8 @@ export async function draw(){
     }));
   } finally { free(); }
   updateChrome();
+  placeNext();                                      // the "Next: ..." label off the music (js/nextlabel.js)
+  noteShown();                                      // where to come back to if the tablet closes the app (js/reopen.js)
   /* Ready the spreads either side, so a turn either way needs no wait; then the songs either side at the ends. */
   const ahead = (start) => { for(let i = 0; i < V.per; i++){ const p = start + i; if(p >= 1 && p <= V.n && !slow.has(V.id + ':' + p)) renderPage(p, W, H, cropOf(V.song, p)).catch(() => {}); } };
   ahead(V.page + V.per);
@@ -486,6 +505,7 @@ const entryLabel = e => e.type === 'break' ? e.name : (songById(e.id)?.title || 
 function updateChrome(){
   const nu = $('#nextup'), songs = V.queue.filter(e => e.type === 'song');
   const noEdit = !!V.brk || V.bad || isPhone();          // a phone views only: no Annotate, no Crop (js/device.js)
+  resetNext();
   $('#vAnn').hidden = noEdit; $('#vCrop').hidden = noEdit;
   twoFit();
   if(V.brk){
@@ -579,7 +599,7 @@ stage.addEventListener('pointerup', e => {
   if(sideways){ tuck(); dx < 0 ? next() : prev(); return; }
   if(Math.hypot(dx, dy) < 12 && held < TAP_MS){
     const f = e.clientX / innerWidth;
-    if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot) viewer.classList.toggle('hide');
+    if(f < .3){ tuck(); prev(); } else if(f > .7){ tuck(); next(); } else if(!V.annot){ viewer.classList.toggle('hide'); nextAgain(); }
     /* A finger is ignored while annotating unless "Finger draws" is on (the stylus only, so a resting palm marks nothing):
        with Text chosen, a tap in the middle of the page would otherwise seem to do nothing. Tell the player what to press. */
     else if(V.tool === 'text' && !V.finger && e.pointerType === 'touch') toast('To add a note with your finger, tap "Finger draws" first');

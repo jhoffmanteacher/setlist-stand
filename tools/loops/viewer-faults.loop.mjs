@@ -5,6 +5,9 @@
  * browser's own Worker constructor and terminate(), so a worker left running after the viewer closes is seen.
  * The charts are made here with pdf-lib (text only, no music).
  * 7 to 9 (2026-12-30): the open song when something goes on around it: a slow song left behind, the tablet turned, its graphics reset.
+ * 10 to 13 (2026-12-30): a note saved after the tablet was turned, the eraser and a line drawn very fast, the Crop screen turned,
+ * quick turns through a long chart.
+ * 14: the "Next: ..." label and music under it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -384,6 +387,8 @@ export const loops = [
     }
     /* Full screen with only the prefixed call */
     for(const [q, want] of [['?nofs', 'prefixed'], ['?nofs2', 'none']]){
+      /* close the song first: a song left open is put back at the next start (reopen.loop) */
+      await toLibrary(page);
       await page.goto(s.base + 'index.html' + q); await page.waitForSelector('#libList, #view');
       await toLibrary(page);
       await page.click(`#libList [data-open="${c.Crop.id}"]`);
@@ -561,5 +566,343 @@ export const loops = [
       noErrors(s);
     } finally { await s.close(); }
   } finally { await browser.close(); }
+}},
+
+{name: 'viewer faults 10: a note written, changed or deleted after the tablet was turned with its box open shows on the page at once', async run(ctx){
+  const s = await ctx.session({viewport: UPRIGHT, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Note', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Note.id}"]`);
+    await showing(page, c.Note.title, [1], 'setup: the song');
+    await page.click('#vMore'); await page.click('.modal.menubox [data-item="#vAnn"]'); await annotSettled(page);      // upright, Annotate is in Tools
+    await page.click('#tools [data-tool=text]');
+    const painted = () => page.evaluate(() => { const cv = document.querySelector('#stage .ink'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 3; i < d.length; i += 4) if(d[i] > 20) n++; return n; });
+    const stored = async () => ((await idbAll(page, 'ink'))[c.Note.id + ':1']?.strokes || []).filter(x => !x.deleted);
+    const at = async (fx, fy) => { const b = await page.locator('#stage .sheet').boundingBox(); await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy); await page.waitForSelector('.modal textarea'); };
+    /* turns the tablet with the box open, and waits for the page to be drawn anew at the new size */
+    const turn = async size => {
+      await page.evaluate(() => { window.__was = document.querySelector('#stage .ink'); });
+      await page.setViewportSize(size);
+      await page.waitForFunction(() => { const cv = document.querySelector('#stage .ink'); return cv && cv !== window.__was; });
+      await sleep(200);
+    };
+    /* new */
+    await at(.3, .5); await turn(SIDEWAYS);
+    await page.fill('.modal textarea', 'watch the coda'); await page.click('.modal [data-ok]'); await sleep(300);
+    assert((await stored()).map(x => x.text).join() === 'watch the coda', 'setup: the note was not stored: ' + fmt(await stored()));
+    const one = await painted();
+    assert(one > 100, 'the note written after turning the tablet is not on the page: ' + one + ' pixels painted');
+    /* changed: longer text, so more is painted */
+    await at(.32, .505); await turn(UPRIGHT);
+    await page.fill('.modal textarea', 'watch the coda and count four before it'); await page.click('.modal [data-ok]'); await sleep(300);
+    const long = await painted();
+    await page.setViewportSize({width: 800, height: 1270}); await sleep(700);      // drawn once more: what it should look like
+    const redrawn = await painted();
+    assert(long > one && Math.abs(long - redrawn) < redrawn * .1, `the changed note was not painted as it is after turning: ${long} pixels, ${redrawn} after the next redraw (it was ${one})`);
+    /* deleted */
+    await at(.32, .505); await turn(SIDEWAYS);
+    await page.click('.modal [data-del]'); await sleep(300);
+    assert(!(await stored()).length, 'setup: the note was not deleted: ' + fmt(await stored()));
+    assert(await painted() === 0, 'the note deleted after turning the tablet is still on the page: ' + await painted() + ' pixels painted');
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 11: the eraser takes a line drawn very fast wherever it is crossed, also by a very quick wipe, and nothing it does not reach', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Fast', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Fast.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Fast.title, [1], 'setup: the song');
+    await page.click('#vAnn'); await annotSettled(page);
+    const b = await page.locator('#stage .sheet').boundingBox(), P = (fx, fy) => [b.x + b.width * fx, b.y + b.height * fy];
+    const live = async () => ((await idbAll(page, 'ink'))[c.Fast.id + ':1']?.strokes || []).filter(x => !x.deleted);
+    const count = async n => waitFor(async () => (await live()).length === n, async () => `want ${n} strokes, there are ${(await live()).length}: ${fmt((await live()).map(x => x.p))}`, 3000);
+    const gesture = async pts => { await page.mouse.move(...pts[0]); await page.mouse.down(); for(const p of pts.slice(1)) await page.mouse.move(...p); await page.mouse.up(); await sleep(150); };
+    /* four lines of two or three points each, drawn very fast, and a dot */
+    for(const fy of [.3, .5, .7]) await gesture([P(.1, fy), P(.5, fy), P(.9, fy)]);
+    await gesture([P(.1, .9), P(.9, .9)]);
+    await gesture([P(.6, .15)]);
+    await count(5);
+    assert((await live()).slice(0, 4).every(x => x.p.length <= 3), 'setup: the lines were not drawn as two or three points: ' + fmt(await live()));
+    await page.click('#tools [data-tool=erase]');
+    const has = async y => (await live()).some(x => Math.abs(x.p[0][1] - y) < .02);
+    /* a wipe that stops short of the line (25 px above it) takes nothing */
+    await gesture([[P(.25, .3)[0], P(.25, .3)[1] - 90], [P(.25, .3)[0], P(.25, .3)[1] - 25]]);
+    await sleep(200);
+    assert((await live()).length === 5, 'a wipe that stopped 25 px short of a line erased it');
+    /* crossing between the line's points, the eraser seen only well above and well below it */
+    await gesture([[P(.25, .3)[0], P(.25, .3)[1] - 60], [P(.25, .3)[0], P(.25, .3)[1] + 60]]);
+    await count(4);
+    assert(!(await has(.3)), 'the wipe across the first line took another one');
+    /* a wipe so quick that nothing is seen between putting the eraser down and lifting it */
+    await page.evaluate(([x, y0, y1]) => {
+      const at = (type, y, more) => document.querySelector('#stage .ink').dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 41, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, ...more}));
+      at('pointerdown', y0, {buttons: 1}); at('pointerup', y1, {buttons: 0});
+    }, [P(.3, .5)[0], P(.3, .5)[1] - 60, P(.3, .5)[1] + 60]);
+    await count(3);
+    assert(!(await has(.5)), 'the down-and-up wipe across the second line took another one');
+    /* one long sweep across two lines at once, on a slant */
+    await gesture([P(.7, .63), P(.75, .97)]);
+    await count(1);
+    assert((await live())[0].p.length === 1, 'the dot is not the one left: ' + fmt(await live()));
+    /* a stroke of one point, crossed between two eraser places */
+    await gesture([[P(.6, .15)[0] - 70, P(.6, .15)[1]], [P(.6, .15)[0] + 70, P(.6, .15)[1]]]);
+    await count(0);
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 12: the Crop screen follows a turn of the tablet and a graphics reset: all eight handles on the screen, the same box, Auto still Auto\'s, a drag ended, and it saves that box', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    /* page 1 has its words in a narrow block, page 2 wider and lower: a crop for the whole song has to hold both */
+    const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const say = (pg, t, x, y) => pg.drawText(t, {x, y, size: 30, font, color: rgb(0, 0, 0)});
+    const p1 = doc.addPage([612, 792]); say(p1, 'left edge here', 150, 600); say(p1, 'and a foot', 150, 300);
+    const p2 = doc.addPage([612, 792]); say(p2, 'a much wider line than the first page has', 30, 600); say(p2, 'and lower down', 150, 80);
+    const f = path.join(TMP, 'vf-Turned.pdf'); fs.writeFileSync(f, await doc.save());
+    const c = await importFiles(page, [f]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Turned.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Turned.title, [1], 'setup: the song');
+    const openCrop = async () => { await page.click('#vCrop'); await page.waitForFunction(() => !document.querySelector('#cropper').hidden && document.querySelector('#cropHint').textContent === 'Page 1 of 2'); };
+    const boxNow = () => page.evaluate(() => { const s = document.querySelector('#cropBox').style; return ['left', 'top', 'width', 'height'].map(k => parseFloat(s[k]) / 100); });
+    const screen = () => page.evaluate(() => {
+      const st = document.querySelector('#cropStage').getBoundingClientRect(), sh = document.querySelector('#cropSheet').getBoundingClientRect(), cv = document.querySelector('#cropCv');
+      return {sheetIn: sh.left >= st.left - 1 && sh.right <= st.right + 1 && sh.top >= st.top - 1 && sh.bottom <= st.bottom + 1, sheet: [Math.round(sh.width), Math.round(sh.height)],
+        handles: [...document.querySelectorAll('#cropBox .ch')].filter(h => { const r = h.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= st.bottom; }).length,
+        cv: [cv.width, cv.height]};
+    });
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < .002);
+    const drag = async (h, dx, dy, lift = true) => { const r = await page.locator(`#cropBox .ch[data-h=${h}]`).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, {steps: 4}); if(lift) await page.mouse.up(); };
+    const turn = async size => { const was = (await screen()).sheet; await page.setViewportSize(size);
+      await waitFor(async () => { const n = await screen(); return String(n.sheet) !== String(was) && n.sheetIn; }, async () => `the Crop screen was not drawn again at ${size.width}x${size.height}: ${fmt(await screen())}`, 4000);
+      await sleep(200); };
+    await openCrop();
+    await drag('nw', 60, 50); await drag('se', -40, -70);
+    const mine = await boxNow();
+    assert(mine[0] > .05 && mine[1] > .03 && mine[2] < .95 && mine[3] < .95, 'setup: the handles did not move the box: ' + fmt(mine));
+    for(const size of [UPRIGHT, SIDEWAYS, UPRIGHT]){
+      await turn(size);
+      const n = await screen();
+      assert(n.handles === 8 && n.sheetIn, `at ${size.width}x${size.height} the Crop screen does not fit: ${fmt(n)}`);
+      assert(same(await boxNow(), mine), `the box changed with the turn: ${fmt(mine)} is now ${fmt(await boxNow())}`);
+    }
+    /* a finger on a handle while the tablet turns: the drag ends there */
+    await drag('e', -30, 0, false);
+    const held = await boxNow();
+    await turn(SIDEWAYS);
+    await page.mouse.move(300, 300, {steps: 3}); await page.mouse.up(); await sleep(150);
+    assert(same(await boxNow(), held), `a drag under way went on after the turn: ${fmt(held)} became ${fmt(await boxNow())}`);
+    /* the graphics reset: the page canvas comes back empty */
+    const dark = () => page.evaluate(() => { const cv = document.querySelector('#cropCv'); if(!cv.width) return 0; const t = document.createElement('canvas'); t.width = 120; t.height = 160;
+      const x = t.getContext('2d', {willReadFrequently: true}); x.drawImage(cv, 0, 0, 120, 160); const d = x.getImageData(0, 0, 120, 160).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100 && d[i] < 128) n++; return n; });
+    assert(await dark() > 10, 'setup: the Crop screen\'s page has no dark pixels');
+    await page.evaluate(() => { const cv = document.querySelector('#cropCv'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.dispatchEvent(new Event('contextrestored')); });
+    await waitFor(async () => await dark() > 10, 'after a graphics reset the Crop screen stayed white', 4000);
+    assert(same(await boxNow(), held), 'the box changed with the graphics reset');
+    const nothing = (await idbAll(page, 'songs'))[c.Turned.id].crop;
+    assert(!nothing, 'turning saved a crop by itself: ' + fmt(nothing));
+    await page.click('#cropPage');
+    await waitFor(async () => (await idbAll(page, 'songs'))[c.Turned.id].crop?.pages?.[1], 'Crop this page saved nothing');
+    const r = (await idbAll(page, 'songs'))[c.Turned.id].crop.pages[1];
+    assert(same([r.x, r.y, r.w, r.h], held), `Crop this page saved ${fmt(r)}, the box was ${fmt(held)}`);
+    /* Auto, a turn, then Crop whole song: it is still Auto's box, so every page is looked at */
+    await openCrop();
+    await page.click('#cropReset'); await waitFor(() => page.evaluate(() => document.querySelector('#cropper').hidden), 'Reset did not close');
+    await openCrop();
+    await page.click('#cropAuto');
+    await waitFor(() => page.evaluate(() => /Box set around the music/.test(document.querySelector('#cropHint').textContent)), 'Auto set no box');
+    const auto = await boxNow();
+    await turn(UPRIGHT);
+    assert(same(await boxNow(), auto), 'the turn changed Auto\'s box');
+    assert(/Box set around the music/.test(await page.textContent('#cropHint')), 'the turn took Auto\'s words off the bar: ' + await page.textContent('#cropHint'));
+    await page.click('#cropSong');
+    await waitFor(async () => (await idbAll(page, 'songs'))[c.Turned.id].crop?.all, 'Crop whole song saved nothing', 8000);
+    const all = (await idbAll(page, 'songs'))[c.Turned.id].crop.all;
+    assert(all.x < 35 / 612 && all.y + all.h > 1 - 85 / 792, 'after a turn Auto\'s box was taken for the person\'s own: page 2\'s music is cut by ' + fmt(all));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 13: quick turns end the pages passed by (drawing or still waiting for pdf.js), keep the finished ones, and a turn back draws an ended page', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Quick', 14)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Quick.id}"]`);
+    await oneUp(page);
+    await showing(page, c.Quick.title, [1], 'setup: the song');
+    const settled = () => waitFor(() => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [...V.cache.keys()].every(k => V.cache.settled.has(k)); }), 'the pages were not drawn');
+    await settled();
+    /* every drawing from here on is held (a slow scan), and each one asked for is written down */
+    await page.evaluate(async () => {
+      const {V} = await import('./js/viewer.js');
+      const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      window.__asked = []; window.__held = true; window.__go = [];
+      P.render = function(a){
+        const task = real.call(this, a), rec = {pn: this.pageNumber, ended: false};
+        window.__asked.push(rec);
+        if(!window.__held) return task;
+        let go, no; const gate = new Promise((ok, err) => { go = ok; no = err; });
+        window.__go.push(go);
+        return {promise: Promise.all([task.promise, gate]), cancel(){ rec.ended = true; task.cancel(); no(new Error('ended')); }};
+      };
+    });
+    const release = () => page.evaluate(() => { window.__held = false; for(const go of window.__go) go(); window.__go = []; });
+    const pending = () => page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [...V.cache.keys()].filter(k => !V.cache.settled.has(k)).map(k => +k.split(':')[1]).sort((a, b) => a - b); });
+    const press = async (k, n) => { for(let i = 0; i < n; i++){ await page.keyboard.press(k); await sleep(120); } };
+    await press('ArrowRight', 6);                  // to page 7
+    const asked = await page.evaluate(() => window.__asked.map(r => [r.pn, r.ended]));
+    assert(JSON.stringify(await pending()) === '[6,7]', `after six quick turns these pages are still being drawn: ${JSON.stringify(await pending())}, only 7 and the page before it are wanted`);
+    assert(JSON.stringify(asked.filter(r => r[1]).map(r => r[0])) === '[3,4,5]', 'the pages passed by were not ended (page, ended): ' + JSON.stringify(asked));
+    await release();
+    await showing(page, c.Quick.title, [7], 'the page asked for did not arrive');
+    await settled();
+    /* back to a page that was ended: it is drawn now, and shows */
+    await press('ArrowLeft', 4);
+    await showing(page, c.Quick.title, [3], 'a turn back to a page that was ended');
+    const dark = await page.evaluate(() => { const cv = document.querySelector('#stage .sheet canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i] < 100 && d[i + 3] > 200) n++; return n; });
+    assert(dark > 500, 'the page turned back to is blank: ' + dark + ' dark pixels');
+    await settled();
+    assert(await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); return [2, 3, 4].every(p => [...V.cache.keys()].some(k => +k.split(':')[1] === p)); }), 'the pages either side of page 3 are not readied (an ended page counts as too slow)');
+    /* pdf.js is busy (it has not even handed over the pages yet): a page passed by meanwhile is never asked to be drawn */
+    await page.evaluate(async () => {
+      const {V} = await import('./js/viewer.js'), doc = V.doc, get = doc.getPage.bind(doc);
+      window.__asked = []; window.__wait = [];
+      doc.getPage = pn => window.__wait ? new Promise(r => window.__wait.push(r)).then(() => get(pn)) : get(pn);
+    });
+    await press('ArrowRight', 9);                  // to page 12
+    await page.evaluate(() => { const w = window.__wait; window.__wait = null; for(const r of w) r(); });
+    await showing(page, c.Quick.title, [12], 'the page asked for did not arrive after the wait');
+    await settled();
+    const drawnNow = await page.evaluate(() => window.__asked.map(r => r.pn).sort((a, b) => a - b));
+    assert(!drawnNow.includes(9) && !drawnNow.includes(10) && drawnNow.includes(12), 'pages passed by while pdf.js was busy were drawn all the same: ' + JSON.stringify(drawnNow));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 14: "Next: ..." never lies over music: bottom right, else bottom left, else bottom middle; with all three under music it fades after 6 seconds and a tap in the middle brings it back', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    /* pages of about the stage's shape, so the label lies over them; words where `lines` says (points from the page's foot) */
+    const sheet = async (name, pages, size = [1264, 732]) => {
+      const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.HelveticaBold);
+      for(const lines of pages){
+        const pg = doc.addPage(size);
+        pg.drawText(name, {x: 60, y: size[1] - 80, size: 36, font, color: rgb(0, 0, 0)});
+        for(const [x, text] of lines) pg.drawText(text, {x, y: 14, size: 24, font, color: rgb(0, 0, 0)});
+      }
+      const f = path.join(TMP, `vf-${name}.pdf`); fs.writeFileSync(f, await doc.save()); return f;
+    };
+    const R = [1060, 'the last bar'], L = [20, 'first of all'], M = [560, 'and between'];
+    const c = await importFiles(page, [await sheet('Top', [[]]), await sheet('Right', [[R]]), await sheet('Sides', [[L, R]]),
+      await sheet('Full', [[[10, 'la di da dum da di '.repeat(8)]]]), await sheet('Marked', [[]]), await sheet('Pair', [[], [[430, 'the last bar']]], [612, 732]), await sheet('Last', [[R]])]);
+    const now = Date.now();
+    await idbPut(page, 'ink', c.Marked.id + ':1', {updated: now, strokes: [{id: 's1', t: 'pen', c: '#d62828', w: .006, p: [[.86, .97], [.98, .97]], updated: now}]});
+    await playNewSet(page, 'vf14', [c.Top.id, c.Right.id, c.Sides.id, c.Full.id, c.Marked.id, c.Pair.id, c.Last.id]);
+    const label = () => page.evaluate(() => { const n = document.querySelector('#nextup'), r = n.getBoundingClientRect(), sh = [...document.querySelectorAll('#stage .sheet')];
+      return {text: n.hidden ? null : n.textContent, place: n.classList.contains('left') ? 'left' : n.classList.contains('mid') ? 'middle' : 'right', opacity: +getComputedStyle(n).opacity,
+        over: sh.some(e => { const b = e.getBoundingClientRect(); return r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top; }), box: [Math.round(r.left), Math.round(r.right), innerWidth]}; });
+    const settledAt = async (place, what, opacity = 1) => waitFor(async () => { const l = await label(); return l.text && l.place === place && l.opacity === opacity; },
+      async () => `${what}: want the label at the bottom ${place}${opacity ? '' : ' and faded'}, it is ${fmt(await label())}`, 4000);
+    const next = async t => { await page.keyboard.press('ArrowRight'); await showing(page, t, [1], 'Next'); };
+    await showing(page, c.Top.title, [1], 'setup: the set');
+    await settledAt('right', 'a page with nothing at its foot');
+    assert((await label()).over, 'setup: the label does not lie over the page, so nothing is proved: ' + fmt(await label()));
+    await next(c.Right.title); await settledAt('left', 'music under the bottom right');
+    await next(c.Sides.title); await settledAt('middle', 'music under both corners');
+    const m = await label();
+    assert(Math.abs((m.box[0] + m.box[1]) / 2 - m.box[2] / 2) < 3, 'the label is not in the middle: ' + fmt(m));
+    /* turned upright the sheet is small and the label is below it: off the page is free; back again it moves off the music again */
+    await page.setViewportSize(UPRIGHT); await settledAt('right', 'below the sheet');
+    assert(!(await label()).over, 'setup: upright, the label still lies over the page: ' + fmt(await label()));
+    await page.setViewportSize(SIDEWAYS); await settledAt('middle', 'turned back');
+    /* music under all three places */
+    assert(await page.evaluate(async () => (await import('./js/nextlabel.js')).SHOW.ms) === 6000, 'the label is not shown for 6 seconds');
+    await page.evaluate(async () => { (await import('./js/nextlabel.js')).SHOW.ms = 1200; });
+    await next(c.Full.title);
+    await settledAt('right', 'music under all three');
+    await settledAt('right', 'music under all three, a while later', 0);
+    const tap = () => page.mouse.click(640, 400);
+    await tap(); await settledAt('right', 'after a tap in the middle of the page');
+    await settledAt('right', 'a while after the tap', 0);
+    await tap(); await settledAt('right', 'after a second tap');
+    /* the next page starts afresh, and a pen mark is in the way like print is */
+    await next(c.Marked.title); await settledAt('left', 'a pen mark under the bottom right');
+    await sleep(1600);
+    assert((await label()).opacity === 1, 'a label with a free place faded away: ' + fmt(await label()));
+    /* two pages side by side: the right page's foot has words */
+    await page.keyboard.press('ArrowRight'); await showing(page, c.Pair.title, [1, 2], 'the two pages');
+    await settledAt('left', 'music under the right page\'s corner');
+    /* a chart alone from the Library has no label, and none of the last one's place */
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Right.id}"]`);
+    await showing(page, c.Right.title, [1], 'the single chart'); await sleep(300);
+    assert((await label()).text === null && (await label()).place === 'right', 'a single chart shows a label: ' + fmt(await label()));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 15: a graphics reset with the Crop screen open over two pages: after Cancel both pages are there, also one that was slow to draw', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Both', 2)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Both.id}"]`);
+    await showing(page, c.Both.title, [1, 2], 'setup: two pages'); await sleep(500);
+    await page.click('#vCrop');
+    await page.waitForFunction(() => document.querySelector('#cropHint').textContent === 'Page 1 of 2');
+    /* page 2 takes a while; then the tablet resets its graphics (the page canvases and the Crop screen's each say so) */
+    await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      P.render = function(a){ const t = real.call(this, a); if(this.pageNumber !== 2) return t; return {promise: t.promise.then(() => new Promise(r => setTimeout(r, 600))), cancel: () => t.cancel()}; };
+      document.querySelector('#stage .sheet canvas').dispatchEvent(new Event('contextrestored')); document.querySelector('#cropCv').dispatchEvent(new Event('contextrestored')); });
+    await sleep(2500);
+    await page.keyboard.press('Escape'); await sleep(500);
+    const dark = await page.evaluate(() => [...document.querySelectorAll('#stage .sheet')].map(sh => { const cv = sh.querySelector('canvas'); if(!cv.width) return 0;
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for(let i = 0; i < d.length; i += 4) if(d[i + 3] > 100 && d[i] < 128) n++; return n; }));
+    assert(dark.length === 2 && dark.every(n => n > 20), 'after the reset and Cancel a page is blank (dark pixels per page): ' + fmt(dark));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'viewer faults 16: a drag on the Crop screen begun after the tablet was turned, before the page is drawn again, ends when it is', async run(ctx){
+  const s = await ctx.session({viewport: SIDEWAYS, hasTouch: true}), page = s.page;
+  try{
+    await s.goto();
+    const c = await importFiles(page, [await chart('Early', 1)]);
+    await toLibrary(page);
+    await page.click(`#libList [data-open="${c.Early.id}"]`);
+    await showing(page, c.Early.title, [1], 'setup: the song');
+    await page.click('#vCrop');
+    await page.waitForFunction(() => document.querySelector('#cropHint').textContent === 'Page 1 of 1');
+    const boxNow = () => page.evaluate(() => { const st = document.querySelector('#cropBox').style; return ['left', 'top', 'width', 'height'].map(k => parseFloat(st[k]) / 100); });
+    const width = () => page.evaluate(() => document.querySelector('#cropSheet').getBoundingClientRect().width);
+    /* the page at the new size takes a while */
+    await page.evaluate(async () => { const {V} = await import('./js/viewer.js'); const P = Object.getPrototypeOf(await V.doc.getPage(1)), real = P.render;
+      P.render = function(a){ const t = real.call(this, a); return {promise: t.promise.then(() => new Promise(r => setTimeout(r, 1500))), cancel: () => t.cancel()}; }; });
+    const was = await width();
+    await page.setViewportSize(UPRIGHT); await sleep(500);
+    assert(Math.abs(await width() - was) < 1, 'setup: the page was drawn again before the drag began');
+    const r = await page.locator('#cropBox .ch[data-h=nw]').boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await waitFor(async () => Math.abs(await width() - was) > 5, 'the page was not drawn again at the new size', 6000);
+    const held = await boxNow();
+    await page.mouse.move(x + 90, y + 90, {steps: 4}); await page.mouse.up();
+    assert(fmt(await boxNow()) === fmt(held), `the drag went on after the page was drawn again: ${fmt(held)} became ${fmt(await boxNow())}`);
+    noErrors(s);
+  } finally { await s.close(); }
 }},
 ];

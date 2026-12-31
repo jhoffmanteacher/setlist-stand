@@ -43,7 +43,7 @@ function menuItems(){
     {group: back, id: 'restore', label: 'Restore from backup', hint: 'Bring your library back from a backup file'},
     {group: back, id: 'drive', label: 'Google Drive settings', hint: 'Connect or disconnect'},
     {group: more, id: 'colls', label: 'Collections', hint: 'Make, rename or delete a collection'},
-    {group: more, id: 'dlall', label: 'Download all setlists', hint: coll ? `Every setlist in ${coll.name} as a PDF, in one file` : 'Every setlist as a PDF, in one file', disabled: !anySongs},
+    {group: more, id: 'dlall', label: 'Download all setlists', hint: coll ? `Charts and song lists of ${coll.name}, in one zip file` : 'Setlist charts and song lists, in one zip file', disabled: !anySongs},
     {group: more, id: 'pedal', label: 'Foot pedal', hint: 'Test or set up a Bluetooth page-turn pedal'},
   ];
 }

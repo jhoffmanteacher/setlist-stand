@@ -70,5 +70,5 @@ export async function copySong(id){
     await track(`Copy ${cur.song.length > 40 ? cur.song.slice(0, 40) + '\u2026' : cur.song} (${version})`, keysOf(ops), () => putAll(ops));
     await load(); hooks.render();
     toast('Copied. The new version has the same marks.');
-  }catch(err){ await load(); hooks.render(); toast(explainError(err)); }
+  }catch(err){ await load().catch(() => {}); hooks.render(); toast(explainError(err)); }
 }

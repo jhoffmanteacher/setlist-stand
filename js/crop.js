@@ -1,7 +1,8 @@
 /* The crop editor: the whole current page with a draggable box. The box is stored as fractions of the full page. */
-import {$, toast, hideToast} from './util.js';
+import {$, toast, hideToast, hooks} from './util.js';
 import {explainError} from './errors.js';
-import {saveSong, cropOf, CROP_MIN} from './store.js';
+import {saveSong, cropOf, CROP_MIN, load, songById} from './store.js';
+import {STALE} from './saving.js';
 import {V, renderPage, paintPage, draw} from './viewer.js';
 import {release} from './pagecache.js';
 import {contentBox, unionBox} from './autocrop.js';
@@ -30,22 +31,45 @@ export async function openCropper(){
   $('#cropper').hidden = false;
   await showPage(V.page);
 }
-/* Shows page pn in the editor (the arrows in the bar move between pages, so any page of a spread can be cropped). */
-async function showPage(pn){
+/* Shows page pn in the editor (the arrows in the bar move between pages, so any page of a spread can be cropped).
+   keep: the same page shown again at a new size (redo()): the box, whether it is Auto's, and the bar's words stay. */
+let shownPn = 1;
+async function showPage(pn, keep){
   const cropper = $('#cropper'), stage = $('#cropStage'), token = ++loadTok;
-  st = null;
+  if(!keep) st = null;
+  shownPn = pn;
   const W = stage.clientWidth - 32, H = stage.clientHeight - 32;
   let r;
   try{ r = await renderPage(pn, W, H, null); }catch(e){ if(token === loadTok) close(); return; }
   if(token !== loadTok || cropper.hidden) return;
   const cv = $('#cropCv'); cv.width = r.cv.width; cv.height = r.cv.height;
   cv.getContext('2d').drawImage(r.cv, 0, 0);
+  if(keep) drag = null;      // one begun before this redraw is measured against the old size
   const sh = sheet(); sh.style.width = r.cw + 'px'; sh.style.height = r.ch + 'px';
-  const cur = cropOf(V.song, pn);
-  st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
+  if(!keep){
+    const cur = cropOf(V.song, pn);
+    st = {pn, rect:cur ? {...cur} : {x:0, y:0, w:1, h:1}, auto:null};
+  }
   place();
-  pageLine();
+  if(!keep) pageLine();
   $('#cropPrev').disabled = pn <= 1; $('#cropNext').disabled = pn >= V.n;
+}
+/* The tablet was turned, or reset its graphics (the page came back white): the same page is shown again at the new size, 150 ms
+   later like the viewer's pages. A drag ends where it is (its finger is measured against the old size). While Auto or Crop whole
+   song is looking at pages, it waits. Nothing is saved. */
+let again = 0, drag = null;
+function redo(reset){
+  if($('#cropper').hidden) return;
+  drag = null;
+  clearTimeout(again);
+  again = setTimeout(() => {
+    if($('#cropper').hidden) return;
+    if(busy){ redo(reset); return; }
+    /* the pages kept are as white as this one, and the viewer's own redraw may come later; clearing also empties a page that redraw
+       is still drawing, so the viewer draws again */
+    if(reset){ V.cache.clear(); draw(); }
+    showPage(st ? st.pn : shownPn, !!st);
+  }, 150);
 }
 /* Closing frees the editor's page-sized canvas (iPad Safari takes canvas memory back only from an emptied canvas). */
 function close(){
@@ -74,12 +98,36 @@ async function apply(whole){
   toast(whole ? 'Cropped the whole song' : `Cropped page ${pn}`);
 }
 /* Saves a copy of the song with `crop`; V.song (the state's record) takes it, and the new `updated`, only after the write went through.
-   A refused save says why and leaves the crop screen open as it was. True when saved. */
+   A refused save says why and leaves the crop screen open as it was. True when saved. A song another window saved in the meantime is
+   read again, so the next tap saves over the newest one. */
+let saving = false;                 // a second tap while the first save runs would look like another window to it
+/* A song another window gave a new chart, or deleted: the chart on the screen is the old one, so its box must never be saved over
+   the newest record. Kept by the song as it was opened; every later tap says the same and writes nothing. */
+const outdated = new WeakMap();
+const newChart = (s, song) => s.chartAt !== song.chartAt || (!!song.hash && s.hash !== song.hash);      // chartAt: a song opened before it had a hash
 async function saveCrop(song, crop, fail){
+  if(outdated.has(song)){ say(outdated.get(song)); return false; }
+  if(saving) return false;
+  saving = true;
   const next = {...song, crop};
   try{ await saveSong(next); clearUndo(); }       // not on the Undo list: Undo must not jump over it (js/undo.js)
-  catch(err){ say(explainError(err, fail)); return false; }       // the screen stays open: the message goes in its bar, not over its buttons
+  catch(err){                                                      // the screen stays open: the message goes in its bar, not over its buttons
+    if(!err || err.name !== 'StaleWrite') say(explainError(err, fail));
+    else {
+      say(STALE);
+      try{
+        await load();
+        const s = songById(song.id), why = !s ? 'This song was deleted in another window.' : newChart(s, song) ? 'This song has a new chart. Close it and open it again.' : '';
+        if(why){ outdated.set(song, why); say(why); }
+        else { V.song = s; draw(); }
+        hooks.render();
+      }catch(e){}
+    }
+    return false;
+  }
+  finally{ saving = false; }
   Object.assign(song, next);
+  const rec = songById(song.id); if(rec) Object.assign(rec, next);      // the list may have been read again since the song was opened
   return true;
 }
 const round = n => Math.round(n * 1e4) / 1e4;
@@ -145,6 +193,7 @@ export function initCrop(){
     if(!st || busy) return;
     pageLine();
     const song = V.song, pn = st.pn; let msg;
+    if(outdated.has(song)){ say(outdated.get(song)); return; }      // before "no crop" is said of the old record
     const crop = song.crop && typeof song.crop === 'object' ? JSON.parse(JSON.stringify(song.crop)) : null;      // a copy, see apply()
     if(crop && crop.pages && crop.pages[pn]){ delete crop.pages[pn]; msg = 'Page crop removed'; }
     else if(crop && crop.all){ crop.all = null; msg = 'Song crop removed'; }
@@ -155,8 +204,9 @@ export function initCrop(){
   addEventListener('keydown', e => { if(e.key === 'Escape' && !$('#cropper').hidden) close(); });   // also while the page is still being drawn (st not set yet): Escape and back close it
 
   /* dragging: a handle resizes, the box body moves */
-  let drag = null;
   const stageEl = $('#cropStage');
+  addEventListener('resize', () => redo(false));
+  $('#cropCv').addEventListener('contextrestored', () => redo(true));
   stageEl.addEventListener('pointerdown', e => {
     if(!st || busy) return;
     const h = e.target.closest('.ch'), inBox = e.target.closest('#cropBox');

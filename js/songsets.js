@@ -1,6 +1,6 @@
 import {esc, modal, toast} from './util.js';
 import {state, saveSet, liveItems, setRows, isMissing, songById} from './store.js';
-import {gigOf, gigShort, todayStr} from './gigdate.js';
+import {gigOf, gigShort, gigToday} from './gigdate.js';
 import {commit, once} from './saving.js';
 import {track} from './undo.js';
 
@@ -9,7 +9,7 @@ import {track} from './undo.js';
    them (newest made first). A setlist is named by its plain name, with its gig date when it has one. */
 
 const cut = t => t.length > 40 ? t.slice(0, 40) + '…' : t;
-export function upcomingFirst(sets, today = todayStr()){
+export function upcomingFirst(sets, today = gigToday()){
   const up = sets.filter(st => gigOf(st) && gigOf(st) >= today).sort((a, b) => gigOf(a) < gigOf(b) ? -1 : gigOf(a) > gigOf(b) ? 1 : 0);
   return [...up, ...sets.filter(st => !up.includes(st))];
 }

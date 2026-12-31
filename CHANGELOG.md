@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-31: The second fixes from the whole-app review
+- **If the tablet closes ChartShark while a chart is open, it opens again on that chart**, on the same page of the same setlist. A chart you closed stays closed.
+- **Tonight's gig is still tonight after midnight.** Until 4 in the morning the setlist keeps its place and its Tonight line.
+- **When the tablet's storage stops answering, the app says so and offers Reload.** It used to look like an empty library.
+- **Two windows open at once no longer undo each other's work.** The second one says the song or setlist was changed and shows the newest version. Pen marks from both are kept.
+- **The backup reminder no longer comes back with nothing changed** when the other tablet's clock runs ahead.
+- **Add PDFs shows a box with a count and a Stop button.** What was added stays. Adding a second batch while the first is running no longer adds songs twice. A PDF with no ".pdf" in its name is taken.
+- **A library too big for one backup file is said plainly**, with what to do.
+- **A shared file that is still in the cloud** says to copy it to the tablet first, instead of "that file is not a share package".
+- **"Next: ..." moves out of the way of the music.** With music everywhere it fades after 6 seconds; a tap in the middle brings it back.
+- **Pen, notes and Crop hold when the tablet is turned** or when you change song with a box open. A mark is no longer lost or put on the wrong song.
+- **Search finds a name whatever the accents, apostrophes or dashes**: "dont stop" finds Don't Stop.
+- **Setlists read from a PDF keep their sets over several pages.** A capo note picks the right version, "#1" in front of a song is a number, and "7 Years" keeps its 7.
+
 ## 2026-12-30: Scan a QR code instead of typing
 - **Get a code now shows a QR code too.** The other person taps the menu (☰), Get charts with a code, then **Scan**, and points their camera at your screen. The charts arrive without typing.
 - **Scan is inside ChartShark.** The iPad's own Camera app can't do it: it would open Safari, not your library.

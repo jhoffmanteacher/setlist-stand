@@ -15,7 +15,7 @@ import {compareSongs, displayName, cutName} from './names.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
 import {limits, isObj, short, mb, crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY} from './shareimport.js';
 import {unpacked} from './sharepack.js';
-import {declaredSize} from './zipread.js';
+import {declaredSize, willNotRead, cannotRead} from './zipread.js';
 
 export const CHART_UPDATE_VERSION = 1;
 const NOT_UPDATE = 'That file is not a ChartShark chart update file.';
@@ -44,11 +44,15 @@ export async function readChartFile(file, opts = {}){
   const bad = msg => ({error:msg + ' Nothing was changed.'});
   const damaged = err => /crc|corrupt/i.test(String(err && err.message));
   if(file.size > limits.maxPdfBytes + limits.maxJson) return bad(`That file is too big: more than ${mb(limits.maxPdfBytes)}.`);
-  const dir = await directoryProblem(file);
-  if(dir) return bad(dir === NOT_PACKAGE ? NOT_UPDATE : dir === TOO_MANY ? 'That file has too many files in it.' : dir);
   let zip;
-  try{ zip = await JSZip.loadAsync(file); }                     // no checkCRC32: see readPackage() in js/shareimport.js (the cap, and the hashes below)
-  catch(err){ return bad(damaged(err) ? 'That file is damaged.' : NOT_UPDATE); }
+  try{
+    const dir = await directoryProblem(file);
+    if(dir) return bad(dir === NOT_PACKAGE ? NOT_UPDATE : dir === TOO_MANY ? 'That file has too many files in it.' : dir);
+    zip = await JSZip.loadAsync(file);                        // no checkCRC32: see readPackage() in js/shareimport.js (the cap, and the hashes below)
+  }catch(err){
+    if(await willNotRead(file, err)) return {error:cannotRead('file')};
+    return bad(damaged(err) ? 'That file is damaged.' : NOT_UPDATE);
+  }
   const entry = zip.file('update.json');
   if(!entry) return bad(zip.file('share.json') ? 'That is a share package, not a chart update file. Use Import a share package.'
     : zip.file('library.json') ? 'That is a backup, not a chart update file. Use Restore from backup.' : NOT_UPDATE);

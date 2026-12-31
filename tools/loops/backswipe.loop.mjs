@@ -279,7 +279,9 @@ async function reloadLoop(ctx){
        Back leaves the app */
     await s.goto(); await openSong(page);
     /* the entry must be gone BEFORE the list is first drawn (taking it off later can load the page again under his finger) */
-    await page.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const v = document.querySelector('#view'); if(!v) return;
+    /* a reload within 3 s of the page showing keeps nothing to put back (reopen.loop has the other case). Said here, so a
+       slow machine does not turn this into the other case */
+    await page.addInitScript(() => { try{ localStorage.removeItem('ss-open'); }catch(e){ /* the page before the app has no storage */ } document.addEventListener('DOMContentLoaded', () => { const v = document.querySelector('#view'); if(!v) return;
       new MutationObserver((ms, o) => { if(v.querySelector('#libList')){ window.__dAtDraw = history.state && history.state.d || 0; o.disconnect(); } }).observe(v, {childList: true, subtree: true}); }); });
     await page.reload();
     await page.waitForSelector('#libList [data-open]');

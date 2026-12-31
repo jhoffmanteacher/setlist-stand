@@ -3,7 +3,7 @@ import {esc, toast, modal} from './util.js';
 /* Plain words for what went wrong, and a small private problem log.
    The log lives only in this browser (localStorage `ss-problems`, the last 30 entries). Nothing is ever sent anywhere. */
 
-const isQuota = err => !!err && (err.name === 'QuotaExceededError' || err.code === 22 || /quota/i.test(String(err.message || '')));
+export const isQuota = err => !!err && (err.name === 'QuotaExceededError' || err.code === 22 || /quota/i.test(String(err.message || '')));
 
 /* Safari's private windows cannot store files ("Error preparing Blob/File data to be stored in object store"). */
 const isPrivateWindow = err => !!err && err.name === 'UnknownError' && /blob|file data/i.test(String(err.message || ''));
@@ -12,6 +12,7 @@ const isPrivateWindow = err => !!err && err.name === 'UnknownError' && /blob|fil
 export function explainError(err, fallback = 'Something went wrong. Nothing was lost.'){
   if(err && typeof err.plain === 'string') return err.plain;       // an error that carries its own plain sentence (a DriveError, js/drive.js)
   if(isQuota(err)) return 'The tablet is full. Free up some space, then try again. Nothing was changed.';
+  if(err && err.storageGone) return "The tablet's storage stopped answering. Your last change may not be saved. Reload ChartShark. Your music is still on it.";      // js/store.js: opening again failed too
   if(isPrivateWindow(err)) return "This window can't save files (is it a private window?). Open ChartShark in a normal tab or from the home screen. Nothing was changed.";
   return fallback;
 }

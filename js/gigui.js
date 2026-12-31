@@ -3,7 +3,7 @@ import {state, get, putAll, load, stamp, liveItems} from './store.js';
 import {explainError} from './errors.js';
 import {driveSetUp} from './syncui.js';
 import {lastSync} from './sync.js';
-import {validGig, gigOf, gigLong, fillCandidates, importDate, todayStr, YEAR_MIN, YEAR_MAX} from './gigdate.js';
+import {validGig, gigOf, gigLong, fillCandidates, importDate, gigToday, YEAR_MIN, YEAR_MAX} from './gigdate.js';
 import {clearUndo} from './undo.js';
 
 /* The gig-date dialogs. All go through modal(): focus trapped, Escape cancels, the page behind inert. */
@@ -104,16 +104,31 @@ export async function offerFill(){
   } finally { asking = false; }
 }
 
-/* "Tonight" (Jonathan, 2026-11-23): when a setlist's gig date is TODAY (the tablet's own date), the top of the Library and of the
+/* "Tonight" (Jonathan, 2026-11-23): when a setlist's gig date is TODAY (gigToday(): until 4 in the morning), the top of the Library and of the
    Setlists list shows one line, "Tonight: <name>", with Play (js/setlists.js plays it as Play setlist does). More than one: the first
    by name, and "and N more setlists today", which opens the Setlists list (on that list it is plain text). Nothing when there is none.
    Every collection's setlists count: a gig tonight matters whatever is being shown. */
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity:'base', numeric:true}) || (a.id < b.id ? -1 : 1);
 export function tonightHtml(onSetlists = false){
-  const today = todayStr(), sets = state.sets.filter(st => gigOf(st) === today).sort(byName);
+  const today = drawnDay = gigToday(), sets = state.sets.filter(st => gigOf(st) === today).sort(byName);
   if(!sets.length) return '';
   const st = sets[0], n = liveItems(st).filter(it => it.type === 'song').length, more = sets.length - 1;
   const moreTxt = more ? `and ${more} more setlist${more == 1 ? '' : 's'} today` : '';
   return `<div class="tonight" data-tonightline><div class="tn"><span class="tn1">Tonight: <b>${esc(st.name)}</b></span>${!more ? '' : onSetlists ? `<span class="tnmore">${moreTxt}</span>` : `<button class="tnmore" data-tonightmore>${moreTxt}</button>`}</div>`
     + `<button class="pri" data-tonight="${esc(st.id)}" aria-label="Play ${esc(st.name)}" ${n ? '' : 'disabled'}>Play</button></div>`;
 }
+
+/* The lists are only drawn after a tap, so an app left open overnight would still offer last night's gig: when it comes back on
+   screen, and once a minute while it is there, the lists are drawn again if the day has moved on. Never under a box, a song, a
+   dragged row or a box being typed in (that waits for the next look). */
+let drawnDay = '';                       // the day the list on screen was drawn with (tonightHtml, which both lists start with)
+const inUse = () => document.body.classList.contains('playing') || !!document.querySelector('.modal, .sorting')
+  || !!(document.activeElement && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]), textarea'));
+function newDay(){
+  if(document.hidden || !drawnDay || gigToday() === drawnDay || inUse()) return;
+  drawnDay = gigToday();                  // also when the screen drawn now is an open setlist, which has no Tonight line
+  hooks.render();
+}
+document.addEventListener('visibilitychange', newDay);
+addEventListener('pageshow', e => { if(e.persisted) newDay(); });
+setInterval(newDay, 60e3);

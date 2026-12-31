@@ -22,21 +22,25 @@
  *             offers it; a last sync over a day ahead counts as never (offered, as on a tablet without Drive).
  * gigdates 7  New setlist: a date in the typed name fills the Gig date box and follows the name until the date is set or cleared by hand;
  *             Rename afterwards leaves the gig as it was.
+ * gigdates 8  a made clock: at 00:30 on January 1 a gig of December 31 is still Tonight and Upcoming; at 4 the list is drawn
+ *             again on its own (a minute tick, or coming back to the app), never under a box, typing, a drag or a song.
  * The tablet's "today" is the browser's local date; the browser runs on this machine, so Node's local date is the same one.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, snapshot, diff, download, backupNow, restoreZip, wipe, openSetMenu} from './harness.mjs';
+import {FIX, TMP, JSZip, assert, sleep, sha256, idbAll, snapshot, diff, download, backupNow, restoreZip, wipe, openSetMenu, openAppMenu} from './harness.mjs';
 import {importFixtures, songsOf, closeDone, readPackage, passMarks} from './share-lib.mjs';
 import {openTablet, syncTap, reportCounts} from './sync-two.mjs';
-import * as G from '../../js/gigdate.js';
+import {pathToFileURL} from 'node:url';
 import {setAct} from './setrow.mjs';
 
 /* ---------- small helpers ---------- */
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const dayOff = n => { const t = new Date(); return ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n)); };
+/* days are counted from the gig day: before 4 in the morning "today" is still yesterday (gigToday() in js/gigdate.js) */
+const gigDay = () => new Date(Date.now() - (new Date().getHours() < 4 ? 864e5 : 0));
+const dayOff = n => { const t = gigDay(); return ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n)); };
 const localDate = g => { const [y, m, d] = g.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmt = (lang, long) => new Intl.DateTimeFormat(lang, long ? {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'} : {weekday: 'short', year: 'numeric', month: 'short', day: 'numeric'});
 const waitFor = async (fn, what, ms = 8000) => { const end = Date.now() + ms; let v; while(Date.now() < end){ v = await fn(); if(v) return v; await sleep(100); } throw new Error(typeof what === 'function' ? await what() : what); };
@@ -146,8 +150,22 @@ const NAME_TABLE = [
   ['2/29/2028', '2028-02-29'],
   ['2/29/2027', null],
   /* ordinals, two-digit or missing years, impossible parts */
-  ['October 18th 2026', null],
-  ['18th Oct 2026', null],
+  /* "Sept", and "1st", "2nd", "18th" after or before the month */
+  ['October 18th 2026', '2026-10-18'],
+  ['18th Oct 2026', '2026-10-18'],
+  ['18th October 2026', '2026-10-18'],
+  ['1st of May 2026', '2026-05-01'],
+  ['Oct 2nd, 2026', '2026-10-02'],
+  ['3rd Sept 2027', '2027-09-03'],
+  ['Sept 12 2026', '2026-09-12'],
+  ['Sept. 12, 2026', '2026-09-12'],
+  ['Septic 12 2026', null],
+  ['May the 4th 2026', null],
+  ['1 of May 2026', null],
+  ['April 31st 2026', null],
+  ['Oct 18th', null],
+  ['18th Oct 26', null],
+  ['Oct 1st 2026 and Oct 2nd 2026', null],
   ['Oct 18 26', null],
   ['Party 3/7/26', null],
   ['October 2026', null],
@@ -163,7 +181,7 @@ const NAME_TABLE = [
   /* a month name inside a word, the three-letter rule, digits glued on */
   ['Mayday 5 2026', null],
   ['Marching 18 2026', null],
-  ['Sept 18 2026', null],                 // "Sept" is neither the full name nor the three-letter form
+  ['Sept 18 2026', '2026-09-18'],
   ['12026-10-18', null],
   ['2026-10-188', null],
   ['Oct 18 20266', null],
@@ -176,6 +194,8 @@ const NAME_TABLE = [
   ['Rehearsal', null],
 ];
 async function loopNode(ctx){
+  /* the file under test (--root), so a planted mistake in it is seen here too */
+  const G = await import(pathToFileURL(path.join(ctx.root, 'js', 'gigdate.js')));
   const bad = [];
   for(const [name, want] of NAME_TABLE){ const got = G.dateInName(name); if(got !== want) bad.push(`dateInName(${JSON.stringify(name)}) = ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); }
   const matched = NAME_TABLE.length - bad.length;
@@ -197,6 +217,17 @@ async function loopNode(ctx){
   for(const [st, want] of [[{gig: '2026-10-18'}, '2026-10-18'], [{gig: '2026-02-31'}, null], [{gig: 5}, null], [{}, null], [null, null], [undefined, null]])
     if(G.gigOf(st) !== want) bad.push(`gigOf(${JSON.stringify(st)}) = ${JSON.stringify(G.gigOf(st))}`);
   if(G.todayStr(new Date(2026, 0, 5)) !== '2026-01-05' || G.todayStr(new Date(2026, 11, 31, 23, 59)) !== '2026-12-31') bad.push('todayStr is not the local calendar date');
+
+  /* a gig is "tonight" until 4 in the morning, by the tablet's own clock, also on the nights the clocks change */
+  const tz = process.env.TZ;
+  try{
+    process.env.TZ = 'America/Los_Angeles';
+    for(const [args, want] of [[[2026, 11, 31, 23, 59], '2026-12-31'], [[2027, 0, 1, 0, 0], '2026-12-31'], [[2027, 0, 1, 3, 59], '2026-12-31'], [[2027, 0, 1, 4, 0], '2027-01-01'],
+      [[2028, 2, 1, 1, 0], '2028-02-29'], [[2026, 2, 8, 3, 59], '2026-03-07'], [[2026, 2, 8, 4, 0], '2026-03-08'], [[2026, 10, 1, 3, 59], '2026-10-31'], [[2026, 10, 1, 4, 0], '2026-11-01']]){
+      const got = G.gigToday?.(new Date(...args));
+      if(got !== want) bad.push(`gigToday(${args}) = ${got}, expected ${want}`);
+    }
+  } finally { if(tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
 
   /* fillCandidates: only live sets with no real gig and a name holding one date */
   const fc = G.fillCandidates([
@@ -247,7 +278,7 @@ async function loopNode(ctx){
 
 /* ---------- gigdates 2: the list, dates and the fill-in ---------- */
 async function loopList(ctx){
-  const now = new Date(), Y = now.getFullYear(), TODAY = dayOff(0);
+  const Y = gigDay().getFullYear(), TODAY = dayOff(0);
   const s = await ctx.session();
   try{
     const {page} = s;
@@ -890,6 +921,81 @@ async function loopNameDate(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- gigdates 8: a gig is tonight until 4 in the morning, and a list left on screen moves on by itself ---------- */
+async function loopNight(ctx){
+  const s = await ctx.session();
+  try{
+    await s.context.addInitScript(() => { try{ localStorage.setItem('ss-gig-fill', '1'); }catch(e){} });
+    const {page} = s, at = (...a) => new Date(...a);
+    await page.clock.install({time: at(2026, 11, 31, 23, 50)});
+    await s.goto();
+    await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
+    await page.locator('#libList [data-open]').first().waitFor({timeout: 15000});
+    const song = Object.keys(await idbAll(page, 'songs'))[0];
+    await putSets(page, [setRec('NYE Show', {gig: '2026-12-31', items: [{type: 'song', id: song}, {type: 'break', id: rid('gb'), name: 'Set 2'}]}), setRec('Brunch', {gig: '2027-01-01'})]);
+    await s.goto();
+    const line = () => page.evaluate(() => document.querySelector('#view .tonight .tn1')?.textContent ?? null);
+    const tick = async t => { if(t) await page.clock.setSystemTime(t); await page.clock.runFor(61000); };
+    const mark = () => page.evaluate(() => { document.querySelector('#view').firstElementChild.dataset.same = '1'; });
+    const marked = () => page.evaluate(() => !!document.querySelector('#view [data-same]'));
+    assert(await line() === 'Tonight: NYE Show', 'at 23:50 on the 31st the line reads ' + await line());
+
+    /* past midnight it is still that night: the Library, the Setlists list and "Add to setlist" all say so */
+    await tick(at(2027, 0, 1, 0, 30));
+    await page.click('#tSets'); await page.click('#tLib');
+    assert(await line() === 'Tonight: NYE Show', 'drawn at 00:31 on the 1st the line reads ' + await line());
+    await toSets(page);
+    await expectGroups(page, [{label: 'Upcoming', expanded: 'true', names: ['NYE Show', 'Brunch']}], 'the list at half past midnight');
+    const first = await page.evaluate(async () => { const {upcomingFirst} = await import('./js/songsets.js'), {state} = await import('./js/store.js');
+      return upcomingFirst([...state.sets].sort((a, b) => (a.gig < b.gig ? 1 : -1))).map(x => x.name); });
+    assert(first[0] === 'NYE Show', 'upcoming gigs first at half past midnight: ' + first);
+    await mark(); await tick(); await tick();
+    assert(await marked(), 'the list was drawn again although the day had not changed');
+
+    /* a box being typed in waits; then the list is drawn again with no tap */
+    await page.click('#tLib');
+    await page.focus('#q');
+    await tick(at(2027, 0, 1, 4, 0, 30));
+    assert(await line() === 'Tonight: NYE Show', 'the Library was drawn again under the search box being typed in');
+    await page.evaluate(() => document.activeElement.blur());
+    await tick();
+    assert(await line() === 'Tonight: Brunch', 'left on screen past 4 am the Library still says ' + await line());
+
+    /* a new year by gigToday(): last night's gig goes under 2026 */
+    await toSets(page);
+    await expectGroups(page, [{label: 'Upcoming', expanded: 'true', names: ['Brunch']}, {label: '2026 (1)', expanded: 'false', names: null}], 'the list after 4 am');
+
+    /* a dragged row is left alone */
+    await openSet(page, (await setNamed(page, 'NYE Show')).id);
+    const h = await page.locator('#items .handle').first().boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down();
+    await tick(at(2027, 0, 2, 5, 0));
+    assert(await page.locator('#items .row.dragging').count() === 1, 'the list was drawn again under a row being dragged');
+    await page.mouse.up();
+    await page.click('#view [data-allsets]');
+
+    /* a box waits too; coming back to the app draws it at once */
+    await page.click('#tLib');
+    await tick(at(2027, 0, 1, 12, 0));
+    assert(await line() === 'Tonight: Brunch', 'setup: the line for the 1st reads ' + await line());
+    await openAppMenu(page);
+    await tick(at(2027, 0, 2, 5, 0));
+    assert(await line() === 'Tonight: Brunch', 'the Library was drawn again under an open box');
+    await page.keyboard.press('Escape'); await noModal(page);
+    await page.evaluate(() => { document.activeElement.blur(); document.dispatchEvent(new Event('visibilitychange')); });
+    assert(await line() === null, 'coming back to the app on the 2nd still shows ' + await line());
+
+    /* a song on screen waits */
+    await tick(at(2027, 0, 1, 12, 0)); await page.click('#tSets'); await page.click('#tLib');
+    await mark();
+    await page.click('#libList [data-open]');
+    await page.waitForSelector('#viewer.on');
+    await tick(at(2027, 0, 2, 5, 0));
+    assert(await marked(), 'the Library was drawn again while a song was open');
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'gigdates 1: parser table, validGig / cleanGig, and the groups in Node', run: loopNode},
   {name: 'gigdates 2: the list, dates and the fill-in', run: loopList},
@@ -898,4 +1004,5 @@ export const loops = [
   {name: 'gigdates 5: a gig date set on one tablet, then changed and cleared on the other, syncs both ways', run: loopSync},
   {name: 'gigdates 6: on a tablet that uses Google Drive the fill-in waits for a recent sync', run: loopFillAfterSync},
   {name: 'gigdates 7: New setlist takes the date in its name, until the date is set or cleared by hand', run: loopNameDate},
+  {name: 'gigdates 8: a gig is tonight until 4 in the morning; a list left on screen is drawn again when the day changes, never under a box, a drag or a song', run: loopNight},
 ];
