@@ -16,7 +16,7 @@ import {explainError} from './errors.js';
 import {joinColls} from './collections.js';
 import {ID_RE, LIMITS, okText as okName} from './backup.js';
 import {SHARE_VERSION, limits, unpacked} from './sharepack.js';
-import {crc32, readCapped, mb, declaredSize, directoryProblem as zipDirectoryProblem, NOT_PACKAGE, TOO_MANY} from './zipread.js';
+import {crc32, readCapped, mb, declaredSize, directoryProblem as zipDirectoryProblem, willNotRead, cannotRead, NOT_PACKAGE, TOO_MANY} from './zipread.js';
 import {clearUndo} from './undo.js';
 import {packageInPdf} from './sharepdf.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
@@ -69,13 +69,17 @@ export async function readPackage(file, isStopped = () => false){
   const damaged = err => /crc|corrupt/i.test(String(err && err.message));
   /* A file bigger than the PDFs and share.json may be together is refused before it is read at all. */
   if(file.size > limits.maxPdfBytes + limits.maxJson + limits.maxInk) return bad(`That package is too big: more than ${mb(limits.maxPdfBytes)}.`);
-  const dir = await directoryProblem(file);
-  if(dir) return bad(dir);
   let zip;
   /* No checkCRC32: with it JSZip inflates every entry completely just to open the zip, which would defeat the cap in readCapped.
      A damaged PDF is caught anyway: every song's recorded SHA-256 is required and compared below. */
-  try{ zip = await JSZip.loadAsync(file); }
-  catch(err){ return bad(damaged(err) ? 'That package is damaged.' : 'That file is not a ChartShark share package.'); }
+  try{
+    const dir = await directoryProblem(file);
+    if(dir) return bad(dir);
+    zip = await JSZip.loadAsync(file);
+  }catch(err){
+    if(await willNotRead(file, err)) return {error:cannotRead('package')};
+    return bad(damaged(err) ? 'That package is damaged.' : 'That file is not a ChartShark share package.');
+  }
   const entry = zip.file('share.json');
   if(!entry) return bad(zip.file('library.json') ? 'That is a backup, not a share package. Use Restore from backup.'
     : zip.file('update.json') ? 'That is a chart update file, not a share package. Use Import chart updates.' : 'That file is not a ChartShark share package.');

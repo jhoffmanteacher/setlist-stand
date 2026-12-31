@@ -432,6 +432,102 @@ export const loops = [
       .catch(async () => { throw new Error('the reminder stays after a whole backup: ' + await nudge()); });
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
+}},
+
+{name: 'backupself m: a restore, share package or chart update file that will not read is said so, not "not a backup"; it works once the file reads', async run(ctx){
+  const s = await ctx.session(), {page} = s;
+  try{
+    await s.goto();
+    await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
+    await page.waitForSelector('#libList [data-open]');
+    const {file} = await backupNow(page);
+    const zipped = async (name, entries) => {
+      const z = new JSZip();
+      for(const [n, v] of Object.entries(entries)) z.file(n, v);
+      const f = path.join(TMP, name);
+      await fsp.writeFile(f, await z.generateAsync({type: 'nodebuffer'}));
+      return f;
+    };
+    const share = await zipped('gone-share.zip', {'share.json': JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, songs: []})});
+    const update = await zipped('gone-update.zip', {'update.json': JSON.stringify({app: 'setlist-stand', kind: 'chart-update', version: 1, charts: []})});
+    /* window.__gone: {name, slices, whole}. slices: reading any piece of a picked file fails; whole: reading all of it fails */
+    await page.evaluate(() => {
+      const no = () => new DOMException('The requested file could not be read', window.__gone.name);
+      const slice = File.prototype.slice;
+      File.prototype.slice = function(...a){
+        const b = slice.apply(this, a);
+        if(window.__gone && window.__gone.slices) b.arrayBuffer = b.text = () => Promise.reject(no());
+        return b;
+      };
+      const read = FileReader.prototype.readAsArrayBuffer;
+      FileReader.prototype.readAsArrayBuffer = function(b){
+        if(window.__gone && window.__gone.whole && b instanceof File){ const error = no(); setTimeout(() => this.onerror({target: {error}}), 0); return; }
+        return read.call(this, b);
+      };
+    });
+    const before = await snapshot(page);
+    const rest = 'could not be read just now\\. Nothing was changed\\. If it is in Google Drive or on a card, copy it to this tablet first, then try again\\.';
+    const cases = [
+      ['nothing of the file reads', {name: 'NotReadableError', slices: true, whole: true}],
+      ['only the pieces fail', {name: 'NotReadableError', slices: true}],
+      ['the read fails in the middle', {name: 'NotFoundError', whole: true}],
+      ['an error with another name', {name: 'AbortError', slices: true, whole: true}],
+    ];
+    for(const [what, gone] of cases){
+      await page.evaluate(g => { window.__gone = g; }, gone);
+      await clear(page);
+      await page.click('#tLib');
+      await page.setInputFiles('#restoreFile', file);
+      await toast(page, new RegExp(`^That file ${rest}$`), 'Restore, ' + what);
+      await page.waitForFunction(() => !document.querySelector('.modal'), null, {timeout: 10000});
+      for(const [input, f, word] of [['#shareFile', share, 'package'], ['#chartUpdateFile', update, 'file']]){
+        await page.setInputFiles(input, f);
+        const box = page.locator('.modal').filter({hasText: "Can't import"});
+        await box.waitFor({timeout: 10000});
+        const text = (await box.locator('p').innerText()).trim();
+        assert(new RegExp(`^That ${word} ${rest}$`).test(text), `${input}, ${what}: "${text}"`);
+        await box.locator('[data-x]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal'), null, {timeout: 10000});
+      }
+    }
+    assert(!diff(await snapshot(page), before).length, 'a file that would not read changed the library');
+    await page.evaluate(() => { window.__gone = null; });
+    await restoreZip(page, file, 60000);
+  } finally { await s.close(); }
+}},
+
+{name: 'backupself n: a backup bigger than restore takes is saved, says so in a box that stays, and does not count', async run(ctx){
+  const s = await ctx.session(), {page} = s;
+  const limits = o => page.evaluate(`(async () => { const m = await import(new URL('js/backup.js', location.href).href); Object.assign(m.restoreLimits, ${JSON.stringify(o)}); })()`);
+  try{
+    await s.goto();
+    await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
+    await page.waitForSelector('#libList [data-open]');
+    const end = 'It still holds every PDF, and a computer can open it\\. Delete charts you no longer need, then back up again\\.';
+    for(const [what, low, why] of [
+      ['the file', {maxFile: 1000}, 'It is \\d+ KB, and ChartShark can restore up to 1 KB\\.'],
+      ['the list of songs', {maxFile: 1.5e9, maxJson: 50}, 'Its list of songs, setlists and pen marks is \\d+ KB, and ChartShark can restore up to 0 KB\\.'],
+      ['the list of files', {maxJson: 200e6, maxDirectory: 40}, 'It has more files in it than ChartShark can restore\\.'],
+    ]){
+      await limits(low);
+      await clear(page);
+      const {file} = await backupNow(page);
+      const box = page.locator('.modal.backupbig');
+      await box.waitFor({timeout: 10000}).catch(async () => { throw new Error(`${what} too big: no box; the message is "${await page.locator('#toast').textContent()}"`); });
+      const text = (await box.locator('p').innerText()).trim();
+      assert(new RegExp(`^This backup is too big to bring back\\. ${why} ${end}$`).test(text), `${what}: "${text}"`);
+      assert((await JSZip.loadAsync(await fsp.readFile(file))).file(/^files\/.*\.pdf$/).length === 1, what + ': the file saved does not hold the PDF');
+      assert(await lastBackup(page) === null, what + ': a backup that cannot be restored counted as a backup');
+      assert(!/Backup saved/.test(await page.locator('#toast').textContent()), what + ': it also says "Backup saved"');
+      await box.locator('[data-x]').click();
+      assert(await page.locator('[data-backupnow]').count() > 0, what + ': the reminder to back up went away');
+    }
+    await limits({maxDirectory: 10e6});
+    await clear(page);
+    await backupNow(page);
+    await toast(page, /^Backup saved$/, 'a backup within the limits');
+    assert(!(await page.locator('.modal').count()) && await lastBackup(page) !== null, 'a backup within the limits did not count');
+  } finally { await s.close(); }
 }}
 
 ];

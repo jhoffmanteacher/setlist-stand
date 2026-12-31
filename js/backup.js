@@ -3,7 +3,7 @@ import {explainError} from './errors.js';
 import {gigOf} from './gigdate.js';
 import {get, all, inkEntries, load, state, upgradeSong, upgradeSet, upgradeColl, upgradeInk, liveStrokes, cleanMark, oldId, ensureHashes, putAll, sha256, ID_RE, aheadOf, saveAhead} from './store.js';
 import {timeOf} from './recdate.js';
-import {crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY, mb} from './zipread.js';
+import {crc32, readCapped, directoryProblem, willNotRead, cannotRead, NOT_PACKAGE, TOO_MANY, mb} from './zipread.js';
 import {planRestore, buildKeeps, ifUpdatedOf} from './restoreplan.js';
 import {askRestore, restoredText, showRestored} from './restoreask.js';
 import {clearUndo} from './undo.js';
@@ -28,7 +28,7 @@ export function backupName(t){
    chart must not stop every backup. But when more charts cannot be read than can, storage is failing and nothing is made. A backup
    with anything in `unread` is saved but does not count as a backup (the reminder stays). The songs counted in `skipped` are named
    in `noPdf`. The whole is then checked as restore checks it: nothing is saved that would not restore.
-   Resolves to {blob, skipped, noPdf:[names], unread:[names], left:[names]}. */
+   Resolves to {blob, listBytes (library.json), skipped, noPdf:[names], unread:[names], left:[names]}. */
 export async function makeBackup(job){
   const zip = new JSZip(), ink = {}, out = [], sets = [], colls = [], left = [], noPdf = [], unread = [];
   let skipped = 0, k = 0, inkPages = 0, read = 0;
@@ -92,11 +92,14 @@ export async function makeBackup(job){
   const data = {app:'setlist-stand', version:BACKUP_VERSION, saved:new Date().toISOString(), songs:out, sets, colls, ink};
   const refused = validateBackup(data);
   if(refused) throw Object.assign(new Error(refused), {plain:`The backup could not be made, because it could not have been restored (${refused}). Nothing was saved.`});
-  zip.file('library.json', JSON.stringify(data));
+  const json = JSON.stringify(data);
+  zip.file('library.json', json);
+  /* its size in bytes, counted only when it could be near what restore reads (no character is more than 3 bytes) */
+  const listBytes = json.length * 3 > restoreLimits.maxJson ? new Blob([json]).size : json.length;
   if(job) job.say('Making the backup file…');
   const blob = await zip.generateAsync({type:'blob'}, job ? m => job.say(`Making the backup file… ${Math.round(m.percent)}%`) : undefined);
   if(job && job.stopped) return null;                     // pressed during the last step, which cannot be interrupted: the file is thrown away
-  return {blob, skipped, noPdf, unread, left};
+  return {blob, listBytes, skipped, noPdf, unread, left};
 }
 /* One stored chart's bytes and their SHA-256, or null when the song has none. A tablet's storage can fail once and then answer,
    so a read that fails is tried once more after a short pause; then it throws. */
@@ -151,6 +154,21 @@ async function noteBackup(){
   try{ localStorage.setItem(LAST_BACKUP, String(at)); }catch(e){}      // at once: the download has started
   saveAhead(await aheadOf(at));
 }
+/* Why restoreFrom() would refuse the file just made (its own limits), in words; '' when it will take it. */
+async function whyTooBig({blob, listBytes}){
+  const gb = (n, round) => n >= 1e9 ? `${round(n / 1e8) / 10} GB` : mb(n);       // the file's size rounds up: never "1.5 GB, up to 1.5 GB"
+  const over = (what, size, max) => `${what} ${gb(size, Math.ceil)}, and ChartShark can restore up to ${gb(max, Math.floor)}.`;
+  if(blob.size > restoreLimits.maxFile) return over('It is', blob.size, restoreLimits.maxFile);
+  if(listBytes > restoreLimits.maxJson) return over('Its list of songs, setlists and pen marks is', listBytes, restoreLimits.maxJson);
+  return await directoryProblem(blob, restoreLimits.maxDirectory) ? 'It has more files in it than ChartShark can restore.' : '';
+}
+/* A box that stays until OK. `whole`: nothing was left out of the file. */
+function showTooBig(why, whole){
+  const m = modal(`<h2>Backup too big</h2><p>This backup is too big to bring back. ${esc(why)} ${whole ? 'It still holds every PDF, and a computer can open it.' : 'A computer can still open it.'} Delete charts you no longer need, then back up again.</p>
+    <div class="btns"><button class="pri" data-x>OK</button></div>`);
+  m.classList.add('backupbig');
+  m.querySelector('[data-x]').onclick = () => m.remove();
+}
 
 /* Back up: a box says what it is doing ("Packing song 12 of 74…", then the percentage of the file) and has Stop, which
    works at any point and saves nothing (and leaves "last backup" as it was). */
@@ -162,14 +180,17 @@ export async function backupNow(b){
   let saved = false;
   try{
     const made = await makeBackup(job);
+    const big = made ? await whyTooBig(made) : '';
     job.close();
     if(!made) toast('Backup stopped. Nothing was saved.');
     else if(saveBlob(made.blob, backupName(Date.now()))){
       const {skipped, noPdf, unread, left} = made;
       saved = true;
-      toast(skipped ? `Backup saved. ${skipped == 1 ? '1 song had' : skipped + ' songs had'} no PDF and ${skipped == 1 ? 'was' : 'were'} left out.` : 'Backup saved');
-      if(!unread.length) await noteBackup();
+      /* a file restore would refuse is still saved, but it is not a backup: the reminder stays */
+      if(!big) toast(skipped ? `Backup saved. ${skipped == 1 ? '1 song had' : skipped + ' songs had'} no PDF and ${skipped == 1 ? 'was' : 'were'} left out.` : 'Backup saved');
+      if(!unread.length && !big) await noteBackup();
       if(left.length || noPdf.length || unread.length) showLeft([...noPdf, ...left], unread);
+      if(big) showTooBig(big, !(left.length || noPdf.length || unread.length));
     }
   }
   catch(err){ job.close(); toast(explainError(err, 'Backup failed. Nothing was lost.')); }
@@ -225,6 +246,7 @@ export async function restoreFrom(f, render, {drive = false} = {}){
     data = JSON.parse(new TextDecoder().decode(raw));
     if(data.app !== 'setlist-stand' || !Array.isArray(data.songs) || !Array.isArray(data.sets)) throw new Error('not a backup');
   }catch(err){
+    if(await willNotRead(f, err)) return stop(cannotRead('file'));       // a good backup that is only out of reach is not "not a backup"
     if(zip && zip.file('share.json')) return stop('That is a share package, not a backup. Use Import a share package. Nothing was changed.');
     return stop(/crc|corrupt/i.test(String(err && err.message)) ? 'That backup is damaged. Nothing was changed.' : 'That file is not a ChartShark backup');
   }

@@ -11,6 +11,19 @@ export const NOT_PACKAGE = 'That file is not a ChartShark share package.', TOO_M
 /* What the zip says its entries named like `re` unpack to, together. It can lie: a first, cheap refusal only, readCapped is the guard. */
 export const declaredSize = (zip, re) => Object.values(zip.files).reduce((n, e) => n + (!e.dir && re.test(e.name) && Number(e._data && e._data.uncompressedSize) || 0), 0);
 
+/* True when the file will not give up its bytes right now (kept in a cloud and not on the tablet, a card pulled out), so an error
+   from reading it does not mean it is not a zip. The first and last bytes are tried again; a read that failed in the middle is
+   known by the error's name. */
+export async function willNotRead(file, err){
+  if(err && (err.name === 'NotReadableError' || err.name === 'NotFoundError')) return true;
+  try{
+    await file.slice(0, 4).arrayBuffer();
+    await file.slice(Math.max(0, file.size - 22)).arrayBuffer();
+    return false;
+  }catch(e){ return true; }
+}
+export const cannotRead = what => `That ${what} could not be read just now. Nothing was changed. If it is in Google Drive or on a card, copy it to this tablet first, then try again.`;
+
 /* Why the zip's list of files (its "central directory") cannot be opened safely, as a plain sentence, or null when it is fine.
    JSZip builds heap for every record just to open a zip and has no limit of its own: a small file with a million records costs
    about a gigabyte. So the end-of-directory record must be the last thing in the file (padding after it is never in a real package;
