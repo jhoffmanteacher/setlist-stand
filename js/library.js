@@ -132,7 +132,9 @@ async function looksPdf(f){
   }catch(e){ return true; }
 }
 /* A read of a picked file can hang for ever (a cloud file with no signal), so Stop does not wait for one: what it answers or
-   fails with later goes nowhere. Never used for the write. */
+   fails with later goes nowhere. Never used for the write.
+   What is raced must not answer with a file's bytes: job.onStop lasts as long as the box, and each race's answer stays with it,
+   so every PDF of a big batch would stay in memory until the end. Keep the bytes in a variable instead. */
 const unlessStopped = (job, read) => Promise.race([read, job.onStop]);
 /* What a picked file is: {notPdf}, {pkg} or {hash} (null when it could not be read). */
 async function look(f){
@@ -172,8 +174,8 @@ async function addPdfs(files){
     for(const {f} of todo){
       if(job.stopped){ cut = true; break; }
       job.say(`Adding PDF ${++k} of ${todo.length}…`);
-      let r;
-      try{ r = await unlessStopped(job, inspect(f)); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
+      let r = null;                                         // the bytes come here, not through the race (see unlessStopped)
+      try{ await unlessStopped(job, inspect(f).then(x => { r = x; })); }catch(err){ if(err && err.plain) refused.push(err.plain); else unread.push(f.name); continue; }
       if(job.stopped){ cut = true; break; }
       const s = newSong(parseFileName(f.name), r.pages, r.hash, joinColls()), id = s.id;
       try{ await putAll([{store:'files', key:id, value:new Blob([r.buf], {type:'application/pdf'})}, {store:'songs', key:id, value:s}]); clearUndo(); ok++; }       // Add PDFs, New version: not on the Undo list (js/undo.js)

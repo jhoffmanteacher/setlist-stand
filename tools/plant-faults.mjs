@@ -364,6 +364,8 @@ const FAULTS = [
     loop: 'import: one batch', why: 'the same files picked again while they are added are all added twice, with no question'},
   {id: 'add-stop-waits-for-a-stuck-file', file: 'js/library.js', find: 'Promise.race([read, job.onStop]);', replace: 'read;',
     loop: 'import: Stop ends the box', why: 'a file that never answers (a cloud file with no signal) keeps the box up after Stop: the app is locked until it is closed'},
+  {id: 'add-keeps-every-pdf-in-memory', file: 'js/library.js', find: 'await unlessStopped(job, inspect(f).then(x => { r = x; })); }', replace: 'r = await unlessStopped(job, inspect(f)); }',
+    loop: 'import: what Stop is raced', why: 'every PDF of a big import stays in memory until the box closes, and Safari may close the app'},
   {id: 'add-no-first-bytes-look', file: 'js/library.js', find: "return !head.startsWith('PK') && head.includes('%PDF-');", replace: 'return false;',
     loop: 'import: a PDF with no', why: 'a PDF that Android hands over with no type and no .pdf in its name is not added'},
   {id: 'backup-page-count-as-stored', file: 'js/backup.js', find: 'if(!okPage(n)){', replace: 'if(false){',

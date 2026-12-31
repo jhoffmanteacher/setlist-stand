@@ -178,6 +178,15 @@ export const loops = [{
   }
 },
 {
+  /* A source test: Chromium frees these bytes either way, so no screen test can see it (Safari's engine holds them). */
+  name: 'import: what Stop is raced against never answers with a PDF\'s bytes (they would stay in memory until the box closes)',
+  async run(ctx){
+    const src = fs.readFileSync(path.join(ctx.root, 'js', 'library.js'), 'utf8');
+    assert(src.includes('unlessStopped(job, inspect('), 'addPdfs no longer reads a PDF through unlessStopped: look at this test again');
+    assert(!/unlessStopped\(job,\s*inspect\([^()]*\)\s*\)/.test(src), 'addPdfs races inspect() itself against Stop: its answer holds the whole PDF');
+  }
+},
+{
   name: 'import: a PDF with no .pdf in its name is added by its first bytes; anything else picked is named "Not a PDF"',
   async run(ctx){
     const s = await ctx.session(), {page} = s;
