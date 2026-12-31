@@ -306,7 +306,20 @@ export const songById = id => state.songs.find(s => s.id === id);
    that one is later (a copy from a tablet whose clock is ahead), so an edit always beats the version it was made from.
    A brand-new record has nothing to beat (stamp(null) is now). Every edit of an existing song, setlist or collection uses it. */
 export const stamp = prev => Math.min(MAX_U, Math.max(Date.now(), timeOf(prev && prev.updated) + 1));
-export const saveSong = s => { s.title = displayName(s); s.updated = stamp(s); return put('songs', s.id, s); };
+/* Writes a song or setlist over the version it was made from, checked and written in ONE transaction. Another window may have saved
+   it since (or deleted it): then nothing is written and this rejects 'StaleWrite' (js/saving.js says so and draws the newest). A stored
+   time that is no time (a repair that could not be saved yet) does not count. */
+async function saveOver(store, rec){
+  const was = rec.updated;
+  rec.updated = stamp(rec);
+  try{
+    await update(store, rec.id, cur => {
+      if(cur && cur.updated !== was && (cur.deleted || (cur.updated > 0 && readTime(cur.updated) === cur.updated))) throw staleWrite({store, key:rec.id});
+      return rec;
+    });
+  }catch(e){ rec.updated = was; throw e; }      // the copy in hand still stands for the version it was made from
+}
+export const saveSong = s => { s.title = displayName(s); return saveOver('songs', s); };
 /* The record for a new song whose PDF (pages, hash) is about to be saved under its id. name: {song, artist, version};
    colls: the collections it joins (joinColls() in js/collections.js; [] by default). */
 export function newSong(name, pages, hash, colls = []){
@@ -314,7 +327,7 @@ export function newSong(name, pages, hash, colls = []){
   s.title = displayName(s);
   return s;
 }
-export const saveSet = st => { st.updated = stamp(st); return put('sets', st.id, st); };
+export const saveSet = st => saveOver('sets', st);
 /* The marker is stamped over the record as it is stored, read and written in one transaction. */
 export const markDeleted = async (store, id) => { await update(store, id, prev => ({id, deleted:true, updated:stamp(prev)})); };
 
@@ -447,8 +460,21 @@ export async function delInkFor(songId){
     t.onabort = () => rej(t.error || new Error('aborted'));
   });
 }
-/* Read and written in one transaction, so the page's `updated` is stamped over the record as it is stored. */
-export const putInk = (songId, pn, strokes) => update('ink', songId + ':' + pn, prev => inkRecord(strokes, prev));
+/* A page's marks to save over what is stored, which another window may have drawn or erased on since this one read it. A stored entry
+   this window does not know is kept (under its own marks); for one both have, the later `updated` wins, the erase marker on a tie (as
+   mergePage in js/syncink.js). js/ink.js always passes its erase markers too, so an erased mark cannot come back this way. */
+function mergeMarks(stored, strokes){
+  const kept = new Map();
+  for(const s of upgradeInk(stored).record.strokes) if(s.id != null) kept.set(s.id, s);
+  const out = strokes.map(s => {
+    const p = kept.get(s.id); if(!p) return s;
+    kept.delete(s.id);
+    return finiteU(p) > finiteU(s) || (finiteU(p) === finiteU(s) && p.deleted && !s.deleted) ? p : s;
+  });
+  return [...kept.values(), ...out];
+}
+/* Read, merged and written in one transaction (marks are never refused), so the page's `updated` is stamped over the record as it is stored. */
+export const putInk = (songId, pn, strokes) => update('ink', songId + ':' + pn, prev => inkRecord(mergeMarks(prev, strokes), prev));
 /* Makes `next` the page's strokes: strokes that vanished become deletion markers,
    strokes that came back (undo) or a note put back as it was get a new time so they beat their old marker or version.
    Every such time is stamp()ed over the entry it replaces (and over the one it brings back), never plain now: an entry dated

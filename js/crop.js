@@ -1,7 +1,8 @@
 /* The crop editor: the whole current page with a draggable box. The box is stored as fractions of the full page. */
-import {$, toast, hideToast} from './util.js';
+import {$, toast, hideToast, hooks} from './util.js';
 import {explainError} from './errors.js';
-import {saveSong, cropOf, CROP_MIN} from './store.js';
+import {saveSong, cropOf, CROP_MIN, load, songById} from './store.js';
+import {STALE} from './saving.js';
 import {V, renderPage, paintPage, draw} from './viewer.js';
 import {release} from './pagecache.js';
 import {contentBox, unionBox} from './autocrop.js';
@@ -97,12 +98,22 @@ async function apply(whole){
   toast(whole ? 'Cropped the whole song' : `Cropped page ${pn}`);
 }
 /* Saves a copy of the song with `crop`; V.song (the state's record) takes it, and the new `updated`, only after the write went through.
-   A refused save says why and leaves the crop screen open as it was. True when saved. */
+   A refused save says why and leaves the crop screen open as it was. True when saved. A song another window saved in the meantime is
+   read again, so the next tap saves over the newest one. */
+let saving = false;                 // a second tap while the first save runs would look like another window to it
 async function saveCrop(song, crop, fail){
+  if(saving) return false;
+  saving = true;
   const next = {...song, crop};
   try{ await saveSong(next); clearUndo(); }       // not on the Undo list: Undo must not jump over it (js/undo.js)
-  catch(err){ say(explainError(err, fail)); return false; }       // the screen stays open: the message goes in its bar, not over its buttons
+  catch(err){                                                      // the screen stays open: the message goes in its bar, not over its buttons
+    if(!err || err.name !== 'StaleWrite') say(explainError(err, fail));
+    else { say(STALE); try{ await load(); const s = songById(song.id); if(s){ V.song = s; draw(); hooks.render(); } }catch(e){} }
+    return false;
+  }
+  finally{ saving = false; }
   Object.assign(song, next);
+  const rec = songById(song.id); if(rec) Object.assign(rec, next);      // the list may have been read again since the song was opened
   return true;
 }
 const round = n => Math.round(n * 1e4) / 1e4;
