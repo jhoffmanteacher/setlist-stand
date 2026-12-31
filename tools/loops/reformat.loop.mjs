@@ -26,6 +26,7 @@
  *  reformat 8  Try a capo on a picture chart (Jonathan, 2026-12-20): the question is titled Try a capo (Cancel and Escape change nothing), Cancel
  *              while reading changes nothing, then the capo box opens with most of the chords, no capo picked until Easiest capo is pressed, and the "check the
  *              chords" note; Cancel writes nothing; Add makes ONE new song and the scan's song, PDF bytes and marks are unchanged
+ *  reformat 13 a small "7" lowered within a chord line goes to its chord beside "Am" or "Bb"
  *  reformat 12 words set smaller and close under the chords (14/11/13, 14/10/12, 16/12/14 points): a hyphen, a "7", the "m" of
  *              "I'm" and a comma that start where a chord ends stay in the words
  * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
@@ -989,6 +990,29 @@ export const loops = [
     await boxUp(page);
     const text = await boxText(page), lines = nonBlank(text).map(l => l.trim().replace(/ +/g, ' '));
     const want = [0, 1, 2].flatMap(() => ['G D A C', "silver - tin 7 I'm marble oh,"]);
+    assert(JSON.stringify(lines) === JSON.stringify(want), 'the box reads:\n' + text);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+/* a "7" lowered 2 to 3 points stays in the chord's OWN line, where a two-letter chord must not be taken for a word */
+{name: 'reformat 13: a small "7" lowered within a chord line goes to its chord when the line holds "Am" or "Bb"', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const doc = await PDFDocument.create(), f = await doc.embedFont(StandardFonts.Helvetica), b = await doc.embedFont(StandardFonts.HelveticaBold),
+      p = doc.addPage([612, 792]);
+    let y = 700;
+    for(const other of ['Am', 'Bb']){
+      p.drawText('G          ' + other, {x: 60, y, size: 14, font: b});
+      p.drawText('7', {x: 60 + b.widthOfTextAtSize('G', 14), y: y - 3, size: 9, font: b});
+      p.drawText('silver tin marble', {x: 60, y: y - 20, size: 12, font: f});
+      y -= 60;
+    }
+    const [A] = await addPdfs(page, [{name: 'Low Seven.pdf', buf: Buffer.from(await doc.save())}]);
+    await s.goto();
+    await startReformat(page, A);
+    await boxUp(page);
+    const text = await boxText(page), lines = nonBlank(text).map(l => l.trim().replace(/ +/g, ' '));
+    const want = ['G7 Am', 'silver tin marble', 'G7 Bb', 'silver tin marble'];
     assert(JSON.stringify(lines) === JSON.stringify(want), 'the box reads:\n' + text);
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }

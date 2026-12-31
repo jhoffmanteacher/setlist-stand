@@ -72,8 +72,9 @@ function groupLines(items){
 
 /* A small raised (or lowered) "7" or "sus4" is the end of the chord it starts after, but a baseline of its own makes it a line
    of its own. Such a piece moves into that chord's line with no space (glue). Only beside a chord in a line of chords, so a
-   footnote, page number or finger number stays put. In a line that also holds words, a piece clearly below the chord is a
-   letter or mark of those words (lyrics set smaller and close under the chords), never a tail.
+   footnote, page number or finger number stays put. A piece from ANOTHER line that also holds words, clearly below the chord,
+   is a letter or mark of those words (lyrics set smaller and close under the chords), never a tail. A piece lowered within
+   the chord's own line is not asked: "Am" or "Bb" beside it would pass for words.
    Looks at a few lines and pieces each, so a page full of pieces is fast. */
 const TAIL_MAX = 12, NEAR_LINES = 6, NEAR_PIECES = 8;
 function glueTails(lines){
@@ -112,7 +113,7 @@ function glueTails(lines){
         if(end > it.x + it.fs) break;
         const at = base.at === undefined ? base.y : base.at;     // the chord's own baseline (a tail that is a base has moved)
         if(base === it || it.fs >= size * 0.8 || Math.abs(it.y - at) >= size || Math.abs(it.x - end) > half) continue;
-        if(at - it.y > 1.5 && hasWords(lines[i])) continue;
+        if(k !== i && at - it.y > 1.5 && hasWords(lines[i])) continue;
         const word = base.chord || (/\S*$/.exec(base.s.slice(-40)) || [''])[0];
         if(!word || !splitChord(word + t) || !isChords(lines[k], size)) continue;
         found = {k, base, size, chord:word + t};
