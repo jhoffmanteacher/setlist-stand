@@ -43,7 +43,7 @@ const LONG = {song: 'The Extremely Long Song Name That Goes On and On for a Very
   version: 'arranged for the Thursday Jazz Trio at the Harbor'};
 const LONG_SET = 'Thursday Jazz Trio at the Harbor Summer Series Opening Night Extended Edition';
 const pad = n => String(n).padStart(2, '0');
-const dayFromNow = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayFromNow = n => { const d = new Date(Date.now() + n * 864e5 - (new Date().getHours() < 4 ? 864e5 : 0)); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
 /* A backup (version 3) of the whole fixture library. */
 async function backupFile(){

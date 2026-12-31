@@ -22,7 +22,7 @@ import {itemAct} from './itemrow.mjs';
 
 const T = 1700000000000;
 const pad = n => String(n).padStart(2, '0');
-const dayFromNow = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayFromNow = n => { const d = new Date(Date.now() + n * 864e5 - (new Date().getHours() < 4 ? 864e5 : 0)); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const titleOf = s => s.song + (s.version ? ` (${s.version})` : '') + (s.artist ? ` - ${s.artist}` : '');
 const FULL = 'The tablet is full. Free up some space, then try again. Nothing was changed.';
 
