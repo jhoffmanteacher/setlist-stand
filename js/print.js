@@ -87,6 +87,8 @@ export async function buildSetPdf(ids, withInk, opts = {}){
   /* The built-in PDF font only knows Western letters. Musical signs become their plain look-alikes; anything else it can't draw is dropped. */
   const known = new Set(font.getCharacterSet());
   const printable = str => [...str.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n')].filter(ch => known.has(ch.codePointAt(0))).join('');
+  /* A line's width as drawn: letter by letter, because widthOfTextAtSize takes off kerning that drawText does not apply. */
+  const drawnWidth = (str, size) => [...str].reduce((sum, ch) => sum + font.widthOfTextAtSize(ch, size), 0);
   /* Annotations, then the crop, of one output page. box and rot describe the page as pdf-lib sees it. */
   const markPage = async (pg, box, rot, id, song, pn) => {
     /* Marks are stored as fractions of the page AS DISPLAYED (rotation applied), so every point goes through toPdf. */
@@ -95,10 +97,20 @@ export async function buildSetPdf(ids, withInk, opts = {}){
     for(const s of strokes){
       if(s.t === 'text'){
         if(!Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.size) || typeof s.text !== 'string') continue;
-        const px = s.size * dispW;
-        s.text.split('\n').map(printable).forEach((ln, k) => {
+        const lines = s.text.split('\n').map(printable);
+        let px = s.size * dispW, u = s.x;
+        /* The screen draws a note in another letter; this one is wider in places. A note that would pass the right edge of
+           what is shown (the page, or its crop) is drawn a little smaller, and if need be further left, never past the left. */
+        const cr = cropOf(song, pn), left = cr ? cr.x : 0, right = cr ? cr.x + cr.w : 1;
+        const wide = lines.reduce((max, ln) => Math.max(max, drawnWidth(ln, px) / dispW), 0);
+        if(u < right && u + wide > right){
+          const k = Math.max(.7, (right - u) / wide);
+          px *= k;
+          u = Math.min(u, Math.max(left, right - wide * k));
+        }
+        lines.forEach((ln, k) => {
           if(!ln) return;
-          const [x, y] = toPdf(box, rot, s.x, s.y + (.85 + 1.2 * k) * px / dispH);   // the baseline of line k
+          const [x, y] = toPdf(box, rot, u, s.y + (.85 + 1.2 * k) * px / dispH);     // the baseline of line k
           pg.drawText(ln, {x, y, size:px, font, color:hexRgb(s.c), rotate:degrees(rot)});
         });
         continue;

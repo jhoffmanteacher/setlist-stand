@@ -1225,4 +1225,85 @@ export const loops = [
     noErrors(s);
   } finally { await s.close(); }
 }},
+
+{name: 'print: a note near the right edge keeps every letter: drawn smaller, then further left, inside the page or the crop, rotated pages too; a note that fits is unmoved', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const files = [];
+    for(const [name, rot] of [['Plain', 0], ['Turned', 90], ['Flipped', 270], ['Cut', 0]]){
+      const doc = await PL.PDFDocument.create(), font = await doc.embedFont(PL.StandardFonts.Helvetica);
+      const pg = doc.addPage([PW, PH]);
+      pg.drawText(`${name} chart`, {x: 60, y: 400, size: 20, font});
+      pg.setRotation(PL.degrees(rot));
+      const f = path.join(TMP, `print-loop-edge-${name}.pdf`);
+      fs.writeFileSync(f, await doc.save());
+      files.push(f);
+    }
+    const ids = await importFiles(page, files), id = n => ids[`print-loop-edge-${n}.pdf`];
+    const M = .018, L = .028, note = (i, x, y, text, size = M) => ({id: 'n' + i, t: 'text', x, y, text, size, c: BLUE, updated: 100 + i});
+    const LONG = 'Watch the drummer for the ending', TWO = 'Repeat the last line twice\nthen stop';
+    const CROP = {x: .1, y: .05, w: .7, h: .9};
+    await page.evaluate(async ([marks, cut, crop]) => {
+      const S = await import(new URL('js/store.js', location.href).href);
+      for(const [id, strokes] of marks) await S.putInk(id, 1, strokes);
+      const song = await S.get('songs', cut); await S.saveSong({...song, crop: {all: crop}});
+    }, [[
+      [id('Plain'), [note(1, .1, .1, 'Fits easily'), note(2, .79, .25, TWO), note(3, .95, .4, LONG), note(4, .5, .6, (LONG + ' ').repeat(5), L)]],
+      [id('Turned'), [note(5, .93, .3, LONG), note(6, .1, .5, 'Fits easily')]],
+      [id('Flipped'), [note(7, .93, .3, LONG)]],
+      [id('Cut'), [note(8, .62, .3, LONG), note(9, .9, .6, LONG), note(10, .2, .8, 'Fits easily')]],
+    ], id('Cut'), CROP]);
+    await s.goto();
+    await setOf(page, 'Edges', files.map((f, i) => ids[path.basename(f)]));
+    const bytes = await printSet(page, true);
+    await ensureKit(page);
+    /* every line of the notes as it is shown: left and right edge, size and baseline in points of the visible page */
+    const pages = await page.evaluate(async b64 => {
+      const u = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const doc = await pdfjsLib.getDocument({data: u}).promise, out = [];
+      for(let p = 1; p <= doc.numPages; p++){
+        const pg = await doc.getPage(p), vp = pg.getViewport({scale: 1}), tc = await pg.getTextContent();
+        const lines = tc.items.filter(i => i.str.trim() && !/ chart$/.test(i.str)).map(i => { const m = pdfjsLib.Util.transform(vp.transform, i.transform);
+          return {s: i.str, x: m[4], right: m[4] + i.width, y: m[5], size: Math.hypot(m[0], m[1])}; });
+        out.push({w: vp.width, h: vp.height, lines});
+      }
+      await doc.destroy();
+      return out;
+    }, Buffer.from(bytes).toString('base64'));
+    assert(pages.length === 4, `printed ${pages.length} pages, expected 4`);
+    const [plain, turned, flipped, cut] = pages, fails = [];
+    const find = (pg, text, size) => pg.lines.filter(l => l.s === text).sort((a, b) => a.y - b.y)[0] || (fails.push(`"${text}" is not on its page: ${fmt(pg.lines.map(l => l.s))}`), {x: -99, right: 1e9, y: 0, size: 0});
+    const inside = (l, pg, what) => { if(l.x < -.5 || l.right > pg.w + .5) fails.push(`${what}: drawn from ${l.x.toFixed(1)} to ${l.right.toFixed(1)}, the page shows 0 to ${pg.w.toFixed(1)}`); };
+    const same = (got, want, what) => { if(!near(got, want, .05)) fails.push(`${what}: ${got.toFixed(2)}, expected ${want.toFixed(2)}`); };
+
+    const px = M * PW;
+    const fits = find(plain, 'Fits easily');
+    same(fits.x, .1 * PW, 'a note that fits: left edge'); same(fits.size, px, 'a note that fits: size'); same(fits.y, .1 * PH + .85 * px, 'a note that fits: baseline');
+    const a = find(plain, 'Repeat the last line twice'), b = find(plain, 'then stop');
+    inside(a, plain, 'a little over the edge'); same(a.x, .79 * PW, 'a little over the edge: left edge stays');
+    if(!(a.size < px - .2 && a.size >= .7 * px - .05)) fails.push(`a little over the edge: size ${a.size.toFixed(2)}, expected under ${px.toFixed(2)} and at least 70% of it`);
+    same(b.size, a.size, 'both lines of one note have one size'); same(b.x, a.x, 'both lines start together'); same(b.y - a.y, 1.2 * a.size, 'the line step follows the size');
+    const far = plain.lines.filter(l => l.s === LONG)[0] || find(plain, LONG);
+    inside(far, plain, 'a long note at .95'); same(far.size, .7 * px, 'a long note at .95: size'); same(far.right, PW, 'a long note at .95 ends at the edge');
+    /* pdf.js leaves out what is off the page: the start of the very wide note is what it shows */
+    const huge = plain.lines.find(l => l.s.startsWith(LONG + ' Watch')) || find(plain, LONG + ' Watch');
+    same(huge.x, 0, 'a note wider than the page starts at its left edge');
+    same(huge.size, .7 * L * PW, 'a note wider than the page: 70%, no smaller');
+    for(const [pg, name] of [[turned, 'turned 90'], [flipped, 'turned 270']]){
+      const l = find(pg, LONG);
+      inside(l, pg, name); same(l.right, pg.w, name + ': the long note ends at the edge'); same(l.size, .7 * M * PH, name + ': size');
+      if(!near(l.y, .3 * pg.h + .85 * l.size, .05)) fails.push(`${name}: baseline ${l.y.toFixed(2)}, expected ${(.3 * pg.h + .85 * l.size).toFixed(2)}`);
+    }
+    same(find(turned, 'Fits easily').size, M * PH, 'turned 90: a note that fits keeps its size');
+    same(cut.w, CROP.w * PW, 'the cropped page is as wide as the crop');
+    /* the note the crop hides (x .9) stays hidden: only the one near the crop's edge is read */
+    const longs = cut.lines.filter(l => l.s.startsWith('Watch'));
+    if(longs.length !== 1 || longs[0].s !== LONG) fails.push(`the cropped page reads ${fmt(longs.map(l => l.s))}, expected the one whole note`);
+    else { inside(longs[0], cut, 'a note near the edge of a crop'); same(longs[0].right, cut.w, 'it ends at the crop\'s edge'); }
+    same(find(cut, 'Fits easily').x, (.2 - CROP.x) * PW, 'a note that fits on the cropped page');
+    assert(!fails.length, fails.join('\n  '));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
 ];
