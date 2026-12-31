@@ -134,6 +134,24 @@ async function pictureChart(page, pages = 1, kind = 'chart'){
   return Buffer.from(await doc.save());
 }
 
+/* A black-and-white scan of SCAN2's words as the bits of an image mask: 0 paints, 1 lets the paper show. {w, h, b64} */
+const maskBits = page => page.evaluate(SCAN => {
+  const w = 1275, h = 1650, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+  x.fillStyle = '#000'; x.font = 'bold 36px "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace';
+  let y = 220;
+  for(const [chords, words] of SCAN){
+    const ws = words.split(' ');
+    for(const [name, i] of chords) x.fillText(name, 110 + x.measureText(ws.slice(0, i).join(' ') + (i ? ' ' : '')).width, y);
+    x.fillText(words, 110, y + 52);
+    y += 190;
+  }
+  const d = x.getImageData(0, 0, w, h).data, row = Math.ceil(w / 8), bits = new Uint8Array(row * h);
+  for(let j = 0; j < h; j++) for(let i = 0; i < w; i++) if(d[(j * w + i) * 4] > 128) bits[j * row + (i >> 3)] |= 128 >> (i & 7);
+  let t = ''; for(let i = 0; i < bits.length; i += 30000) t += String.fromCharCode(...bits.subarray(i, i + 30000));
+  return {w, h, b64: btoa(t)};
+}, SCAN2);
+
 /* ---------- the app ---------- */
 async function addPdfs(page, items){
   await page.click('#tLib');
@@ -841,4 +859,106 @@ export const loops = [
   } finally { await s.close(); }
 }},
 
+
+/* a small raised or lowered 7 or sus4 reads as the end of its chord; a footnote, a page number and a finger number stay put */
+{name: 'reformat 9: a small raised or lowered "7", "sus4" or "maj7" is joined to its chord; a footnote and a page number stay where they were', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const doc = await PDFDocument.create(), f = await doc.embedFont(StandardFonts.Helvetica), p = doc.addPage([612, 792]);
+    const wide = (t, size = 14) => f.widthOfTextAtSize(t, size);
+    const put = (t, x, y, size = 14) => p.drawText(t, {x, y, size, font: f});
+    /* a chord line at y: [left edge, chord, its small end, what follows at full size] */
+    const chords = (y, raise, list) => { for(const [x, base, end, rest] of list){
+      put(base, x, y); put(end, x + wide(base), y + raise, 8);
+      if(rest) put(rest, x + wide(base) + wide(end, 8), y);
+    } };
+    chords(700, 5, [[60, 'G', '7'], [170, 'D', 'sus4'], [290, 'C', 'maj7', '/G']]);
+    put('over the hill we go walking slowly home tonight', 60, 684);
+    chords(650, -4, [[60, 'A', '7'], [170, 'E', 'sus4']]);
+    put('under the bridge the quiet water runs to sea', 60, 634);
+    chords(600, 2, [[60, 'F', '7'], [170, 'B', 'm7']]);                 // raised only a little: already on the chord's line
+    put('the lamps are lit along the harbor wall', 60, 584);
+    put('a footnote word', 60, 540); put('1', 60 + wide('a footnote word'), 545, 8);
+    put('2', 66, 508, 8); put('the hill is high', 60, 500);             // a finger number over a word
+    put('3', 300, 40, 8);                                               // the page number
+    const [A] = await addPdfs(page, [{name: 'Raised Song.pdf', buf: Buffer.from(await doc.save())}]);
+    await s.goto();
+    await startReformat(page, A);
+    await boxUp(page);
+    const text = await boxText(page), lines = nonBlank(text).map(l => l.trim().replace(/ +/g, ' '));
+    const want = ['G7 Dsus4 Cmaj7/G', 'over the hill we go walking slowly home tonight', 'A7 Esus4', 'under the bridge the quiet water runs to sea',
+      'F7 Bm7', 'the lamps are lit along the harbor wall', '1', 'a footnote word', '2', 'the hill is high', '3'];
+    assert(JSON.stringify(lines) === JSON.stringify(want), 'the box reads:\n' + text);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* the song's own name may end in brackets: the heading that says it is still left out */
+{name: 'reformat 10: a title that ends in brackets, "Harbor Lights (Live)", is not printed twice after Reformat', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    await page.click('#tLib');
+    await openShareMenu(page, 'paste');
+    await page.locator('.modal.pastebox').waitFor();
+    await page.locator('.pastebox [data-text]').fill('C        G\nwalking by the harbor\nAm       F\nwatching the lights');
+    await page.locator('.pastebox [data-k=song]').fill('Harbor Lights (Live)');
+    await page.locator('.pastebox [data-k=artist]').fill('The Testers');
+    await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal.pastebox').waitFor({state: 'detached', timeout: 15000});
+    const A = Object.values(await idbAll(page, 'songs'))[0].id;
+    await startReformat(page, A);
+    await boxUp(page);
+    const text = await boxText(page);
+    assert(!/Harbor Lights/.test(text) && nonBlank(text).join('|') === 'Key: C|C        G|walking by the harbor|Am       F|watching the lights', 'the heading is still in the text:\n' + text);
+    await page.locator('.pastebox [data-text]').fill(text.trimEnd() + '\nand one more line');     // unchanged, the bytes would be the same
+    await page.waitForFunction(() => document.querySelectorAll('.pastebox [data-prev] canvas').length > 0, null, {timeout: 10000});
+    await page.click('.pastebox [data-ok]');
+    await waitToast(page, /^New version in place/);
+    await noModal(page);
+    const stored = await storedText(page, A);
+    assert(stored.filter(l => l.includes('Harbor Lights (Live)')).length === 1, 'the title is on the new chart more than once:\n' + stored.join('\n'));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* a pure black-and-white scan is drawn as an image mask: it is still a picture; a tiny mask on a typed page is not */
+{name: 'reformat 11: a black-and-white scanned page (an image mask) is noticed and read; a tiny ornament drawn as a mask is not taken for a scan', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const bits = await maskBits(page);
+    const make = async (w, h, data, place, typedOnTwo) => {
+      const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Courier), p1 = doc.addPage([612, 792]);
+      [[690, '[Verse 1]'], [674, 'G       D'], [658, 'Walking down the quiet road'], [642, 'Em      C'], [626, 'Counting every star above']]
+        .forEach(([y, t]) => p1.drawText(t, {x: LEFT, y, size: 12, font}));
+      const p2 = doc.addPage([612, 792]);
+      if(typedOnTwo) p2.drawText(typedOnTwo, {x: LEFT, y: 690, size: 12, font});
+      const name = p2.node.newXObject('Mask', doc.context.register(doc.context.flateStream(data, {Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ImageMask: true, BitsPerComponent: 1})));
+      p2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(...place), PDFLib.drawObject(name), PDFLib.popGraphicsState());
+      return Buffer.from(await doc.save());
+    };
+    const scan = await make(bits.w, bits.h, Buffer.from(bits.b64, 'base64'), [612, 0, 0, 792, 0, 0]);
+    const ornament = await make(8, 8, new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0]), [8, 0, 0, 8, 60, 40], 'Fine');
+    const [A, B] = await addPdfs(page, [{name: 'Fax Song.pdf', buf: scan}, {name: 'Ornament Song.pdf', buf: ornament}]);
+    await s.goto();
+
+    /* the ornament: straight to the box, no question */
+    await startReformat(page, B);
+    await boxUp(page);
+    assert(/Walking down the quiet road/.test(await boxText(page)), 'the typed chart with an ornament: ' + await boxText(page));
+    await page.click('.pastebox [data-x]'); await noModal(page);
+
+    /* the scan: asked, then read */
+    await startReformat(page, A);
+    await page.locator('.modal [data-ok]').waitFor({timeout: 15000});
+    assert(await page.locator('.modal [data-ok]').textContent() === 'Read the picture', 'a black-and-white scan was not noticed: the box says ' + await page.locator('.modal').textContent());
+    await page.click('.modal [data-ok]');
+    await boxUp(page, 240000);
+    const low = (await boxText(page)).toLowerCase(), words = SCAN2.flatMap(([, l]) => l.toLowerCase().split(' '));
+    const missed = words.filter(w => !low.includes(w));
+    assert(missed.length <= Math.floor(words.length * 0.15), `the scanned page's words are missing (${missed.join(', ')}); the box says:\n${low}`);
+    assert(low.includes('walking down the quiet road'), 'the typed page was lost:\n' + low);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
 ];

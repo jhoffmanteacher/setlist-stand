@@ -10,6 +10,7 @@
    baseline (y GROWS UP the page, as in a PDF), its width and its text height, all in one unit within a page. What it does:
    - pieces on one baseline make a line; each piece is spread out one character at a time, using the width of a typical letter on
      the page, so words and gaps come out in the columns they were drawn in;
+   - a small raised or lowered "7" or "sus4" right after a chord is joined to it (glueTails);
    - the left margin of the page is column 0; a gap bigger than 1.6 line steps becomes a blank line;
    - a line of chords (js/chordtext.js isChordLine, after js/chordfix.js has repaired a scan's misread names) with a line of words
      right under it: each chord is moved to the column of the letter that was under it on the page, and the two lines are kept
@@ -23,7 +24,7 @@
      the artist ("by Artist" too) and "N / M" page feet. Without drop nothing is left out. */
 
 import {} from './util.js';                          // installs the pdf.js stand-in (no eval) before any PDF opens
-import {isChordLine} from './chordtext.js';
+import {isChordLine, splitChord} from './chordtext.js';
 import {repairChordLine, isJunkLine} from './chordfix.js';
 
 export const PDF_TEXT_LIMITS = {maxItems:60000, maxPages:40};
@@ -65,7 +66,68 @@ function groupLines(items){
     if(L && Math.abs(L.y - it.y) <= Math.max(1.5, Math.min(L.fs, it.fs) * 0.4)){ L.items.push(it); L.fs = Math.max(L.fs, it.fs); }
     else lines.push({y:it.y, fs:it.fs, items:[it]});
   }
+  glueTails(lines);
   return lines;
+}
+
+/* A small raised (or lowered) "7" or "sus4" is the end of the chord it starts after, but a baseline of its own makes it a line
+   of its own. Such a piece moves into that chord's line with no space (glue). Only beside a chord in a line of chords, so a
+   footnote, page number or finger number stays put. Looks at a few lines and pieces each, so a page full of pieces is fast. */
+const TAIL_MAX = 12, NEAR_LINES = 6, NEAR_PIECES = 8;
+function glueTails(lines){
+  const sorted = new Map();                                      // line -> its pieces by right edge
+  const byEnd = L => {
+    if(!sorted.has(L)) sorted.set(L, L.items.slice().sort((a, b) => (a.x + a.w) - (b.x + b.w)));
+    return sorted.get(L);
+  };
+  const firstFrom = (list, x) => {                               // the first piece in a sorted list that ends at x or later
+    let lo = 0, hi = list.length;
+    while(lo < hi){ const mid = (lo + hi) >> 1; if(list[mid].x + list[mid].w < x) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const chordLine = new Map();                                   // line -> are its full-size pieces chords
+  const isChords = (L, fs) => {
+    if(!chordLine.has(L)) chordLine.set(L, isChordish(L.items.filter(it => it.fs >= fs * 0.8 && !it.glued && it.s.trim())
+      .sort((a, b) => a.x - b.x).map(it => it.s.trim()).join(' ').replace(/ \//g, '/')));
+    return chordLine.get(L);
+  };
+  const tails = [], robbed = new Set();                          // robbed: lines a piece moved out of
+  lines.forEach((L, i) => { for(const it of L.items){ const t = it.s.trim(); if(t && t.length <= TAIL_MAX) tails.push({it, t, i}); } });
+  tails.sort((a, b) => a.it.x - b.it.x);                         // left to right: "maj" is on its chord before the "7" after it
+  for(const {it, t, i} of tails){
+    let found = null;
+    for(let k = Math.max(0, i - NEAR_LINES); !found && k <= Math.min(lines.length - 1, i + NEAR_LINES); k++){
+      const list = byEnd(lines[k]);
+      const lo = firstFrom(list, it.x - it.fs);                  // pieces that end near where this one starts
+      for(let q = lo; q < Math.min(list.length, lo + NEAR_PIECES); q++){
+        const base = list[q], size = base.size || base.fs;
+        const end = base.x + base.w, half = (base.w / base.s.length || size * 0.5) * 0.5;
+        if(end > it.x + it.fs) break;
+        if(base === it || it.fs >= size * 0.8 || Math.abs(it.y - (base.at === undefined ? base.y : base.at)) >= size || Math.abs(it.x - end) > half) continue;
+        const word = base.chord || (/\S*$/.exec(base.s.slice(-40)) || [''])[0];
+        if(!word || !splitChord(word + t) || !isChords(lines[k], size)) continue;
+        found = {k, base, size, chord:word + t};
+        break;
+      }
+    }
+    if(!found) continue;
+    const {k, base, size, chord} = found, from = lines[i], to = lines[k];
+    it.s = t; it.glued = true; it.chord = chord; it.size = size; it.at = base.at === undefined ? base.y : base.at;
+    if(from !== to){
+      /* the sorted lists are kept in step: sorting a long line again for every piece would take minutes */
+      const was = sorted.get(from), now = byEnd(to);
+      if(was) was.splice(was.indexOf(it), 1);
+      now.splice(firstFrom(now, it.x + it.w), 0, it);
+      from.items.splice(from.items.indexOf(it), 1);
+      to.items.push(it);
+      robbed.add(from);
+    }
+  }
+  if(!robbed.size) return;                                       // what is left of those: nothing (the line goes), or a footnote
+  const kept = lines.filter(L => !robbed.has(L) || L.items.some(it => it.s.trim()));
+  for(const L of robbed) L.fs = L.items.reduce((max, it) => Math.max(max, it.fs), 0);
+  lines.length = 0;
+  for(const L of kept) lines.push(L);
 }
 
 /* How far a gap, a margin or a chord's place may push text: a width or a position in the PDF is never a count to loop on as it is
@@ -75,20 +137,24 @@ const cols = (n, len = 0) => Math.min(len < LINE_MAX ? GAP_MAX : 1, Math.max(0, 
 
 /* One line as text with one x position per character (xs), so a chord's column can be matched to a letter of the words under it. */
 function buildLine(L, cw){
-  let text = '', end = null;
+  let text = '', end = null, written = 0, tail = false;        // written: text up to the last word; tail: that word was glued on
   const xs = [];
   for(const it of L.items){
     if(/^\s+$/.test(it.s)){                                      // pdf.js often folds a run of spaces into one wide space piece
-      let ns = Math.max(1, Math.round((it.w > 0 ? it.w : cw) / cw));
-      if(end !== null && it.x - end > cw * 0.35) ns += Math.round((it.x - end) / cw);
+      let x = it.x, w = it.w;
+      if(tail && x < end){ w = x + w - end; x = end; if(w < cw * 0.35) continue; }   // the glued end of a chord sits on these spaces
+      let ns = Math.max(1, Math.round((w > 0 ? w : cw) / cw));
+      if(end !== null && x - end > cw * 0.35) ns += Math.round((x - end) / cw);
       ns = Math.max(1, cols(ns, text.length));
-      for(let q = 0; q < ns; q++){ text += ' '; xs.push(it.x + q * ((it.w > 0 ? it.w : cw) / ns)); }
-      end = it.x + (it.w > 0 ? it.w : cw);
+      for(let q = 0; q < ns; q++){ text += ' '; xs.push(x + q * ((w > 0 ? w : cw) / ns)); }
+      end = x + (w > 0 ? w : cw);
       continue;
     }
+    tail = !!it.glued;
+    if(tail){ text = text.slice(0, written); xs.length = written; }   // no space between a chord and its end
     if(end !== null){
       const gap = it.x - end;
-      if(gap > cw * 0.35){
+      if(gap > cw * 0.35 && !it.glued){
         const n = Math.max(1, cols(gap / cw, text.length));
         for(let k = 0; k < n; k++){ text += ' '; xs.push(end + k * (gap / n)); }
       }
@@ -97,6 +163,7 @@ function buildLine(L, cw){
     if(!(per > 0)) per = cw;
     for(let j = 0; j < it.s.length; j++){ text += it.s[j]; xs.push(it.x + j * per); }
     end = it.x + (it.w > 0 ? it.w : it.s.length * per);
+    written = text.length;
   }
   L.text = text.trimEnd();
   L.xs = xs.slice(0, L.text.length);
@@ -121,7 +188,7 @@ function pageLines(items, first, head){
   const cws = [];
   for(const L of lines){
     L.items.sort((a, b) => a.x - b.x);
-    for(const it of L.items) if(it.w > 0 && it.s.length >= 2) cws.push(it.w / it.s.length);
+    for(const it of L.items) if(it.w > 0 && it.s.length >= 2 && !it.glued) cws.push(it.w / it.s.length);
   }
   const cw = median(cws) || 6;
   for(const L of lines) buildLine(L, cw);
@@ -194,8 +261,9 @@ function dropLines(all, drop){
   const song = flat(drop[0]), artist = flat(drop[1]);
   const same = t => flat(t) && drop.some(d => flat(d) === flat(t));
   const titleOk = t => {                                         // "Song", "Song (Version)", "Song Artist", "Song by Artist"
-    const f = flat(noTail(t));                                   // "(version)", or one js/chordpdf.js cut short with "..."
-    return !!song && [song, song + artist, song + 'by' + artist].includes(f);
+    const names = [song, song + artist, song + 'by' + artist];
+    /* as it is (the song's own name may end in brackets), and without "(version)", or one js/chordpdf.js cut short with "..." */
+    return !!song && [t, noTail(t)].some(x => names.includes(flat(x)));
   };
   /* Only page 1's heading can repeat the names: its first lines, up to the first chord line (at most 4). A chorus that sings the
      song's name ("Hallelujah") is never left out. A page foot "N / M" is only ever a page's last line. */
@@ -231,6 +299,22 @@ export function itemsToText(pages, {title = true, drop = null} = {}){
 }
 
 /* ---------- reading the PDF with pdf.js ---------- */
+/* Whether a page draws a picture. A pure black-and-white scan is drawn as a mask, but so is a small bullet or ornament on a
+   typed page, so masks count by their pixels (all of them together: a scan can come in thin strips). A repeated mask counts
+   once, and paintSolidColorImageMask (one pixel stretched over a box) is never a scan. */
+const MASK_PIXELS = 4000;
+function drawsPicture({fnArray, argsArray}){
+  const O = pdfjsLib.OPS, area = m => (m && m.width * m.height) || 0;
+  let mask = 0;
+  for(let i = 0; i < fnArray.length; i++){
+    const f = fnArray[i], a = argsArray[i];
+    if(f === O.paintImageXObject || f === O.paintImageXObjectRepeat || f === O.paintInlineImageXObject || f === O.paintInlineImageXObjectGroup) return true;
+    if(f === O.paintImageMaskXObject || f === O.paintImageMaskXObjectRepeat) mask += area(a[0]);
+    else if(f === O.paintImageMaskXObjectGroup) for(const m of a[0]) mask += area(m);
+  }
+  return mask >= MASK_PIXELS;
+}
+
 export async function pdfText(bytes, {drop = null} = {}){
   const task = pdfjsLib.getDocument({data:new Uint8Array(bytes.slice(0))});     // a copy: pdf.js takes its bytes away from the caller
   try{
@@ -254,8 +338,7 @@ export async function pdfText(bytes, {drop = null} = {}){
       }
       /* A page with almost no text is a picture only when it draws an image (a scan); a blank or short typed page is not. */
       if((pageChars[n - 1] || 0) < 20){
-        const ops = await page.getOperatorList(), O = pdfjsLib.OPS;
-        pictures[n - 1] = ops.fnArray.some(f => f === O.paintImageXObject || f === O.paintInlineImageXObject || f === O.paintJpegXObject || f === O.paintImageXObjectRepeat);
+        pictures[n - 1] = drawsPicture(await page.getOperatorList());
       }else pictures[n - 1] = false;
       pages.push(items);
       page.cleanup();
