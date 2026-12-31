@@ -43,13 +43,14 @@ function rawPdf(objs){
   put(Buffer.from(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
   return Buffer.concat(parts);
 }
-/* A chart with one page for each entry: a number of tiny lines (three operations each to pdf.js), or a word. */
-function linesPdf(pages){
+/* A chart with one page for each entry: a number of tiny lines (three operations each to pdf.js), or a word. `line`: another line
+   to repeat (a long one is the same operations and longer to draw). */
+function linesPdf(pages, line = '10 10 m 40 40 l S'){
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((p, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   pages.forEach((p, i) => {
     objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
-    const text = typeof p === 'number' ? '10 10 m 40 40 l S\n'.repeat(p) : `BT /F 40 Tf 60 700 Td (${p}) Tj ET`;
+    const text = typeof p === 'number' ? (line + '\n').repeat(p) : `BT /F 40 Tf 60 700 Td (${p}) Tj ET`;
     objs.push(['/Filter /FlateDecode', zlib.deflateSync(Buffer.from(text), {level: 9})]);
   });
   return rawPdf(objs);
@@ -361,7 +362,8 @@ export const loops = [
   async run(ctx){
     const s = await session(ctx), {page} = s;
     try{
-      const [a, one, two, pics] = await library(page, [['Alpha', await textPdf('Alpha', 1)], ['Steady', linesPdf([SLOW])], ['Second', linesPdf([SLOW + 1])], ['Pictured', scanPdf(1000, 1000, 60000)]]);
+      const long = '10 10 m 600 780 l S';          // about three times as long to draw as the tiny line: a quick machine drew those inside the 300 ms below
+      const [a, one, two, pics] = await library(page, [['Alpha', await textPdf('Alpha', 1)], ['Steady', linesPdf([SLOW], long)], ['Second', linesPdf([SLOW + 1], long)], ['Pictured', scanPdf(1000, 1000, 60000)]]);
       const [dflt, ahead] = await page.evaluate(async () => [(await import('./js/readycheck.js')).CHECK.page, (await import('./js/prerender.js')).TUNE.ahead]);
       assert(dflt === 45000 && ahead === 45000, `the check gives a page ${dflt} ms, the viewer ${ahead} ms`);
       await limits(page, {pixels: 500000, tick: 20});
