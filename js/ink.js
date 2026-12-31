@@ -205,24 +205,28 @@ function noteDialog(note, color){
 /* This page's marks canvas as it is on the stage NOW. A redraw (the tablet turned while a box was open) makes a new one, so a
    canvas taken earlier may be off the screen. A page of the song just left, still on screen, is not the open song's. */
 const onStageNow = pn => [...stage.querySelectorAll(`.ink[data-pn="${pn}"]`)].find(x => x._ink === V.ink);
-/* Change one page's strokes as a single undoable step. */
-function commit(pn, next){
-  const before = (V.ink.get(pn) || []).slice();
-  V.ink.set(pn, next); V.hist.push({id:V.id, pn, before}); saveInk(V.id, pn, next);
+/* Change one page's strokes as a single undoable step. id, ink: the song's and its marks map, which may no longer be the
+   song showing: then only that song's page is saved (no Undo step, nothing painted). */
+function commit(id, ink, pn, next){
+  const before = (ink.get(pn) || []).slice();
+  ink.set(pn, next); undoable({id, pn, before}); saveInk(id, pn, next);
+  if(ink !== V.ink) return;
   const cv = onStageNow(pn); if(cv) paint(cv, next);
 }
 async function noteTap(pn, note, pos){
+  const id = V.id, opened = V.ink;      // the song the box is for, whatever is showing at Save
   const color = PEN_COLORS.includes(V.color) ? V.color : PEN_COLORS[0];
   const r = await noteDialog(note, color);
   if(!r) return;
-  const arr = V.ink.get(pn) || [];
+  const ink = V.id === id ? V.ink : opened;      // the song may have been left and opened again: its marks as read then
+  const arr = ink.get(pn) || [];
   if(note){
     /* an edit or a deletion is stamp()ed over the note as it is now, so it beats that note even when it is dated ahead */
-    if(r === 'delete') commit(pn, arr.map(s => s.id === note.id ? {id:note.id, deleted:true, updated:stamp(s)} : s));
-    else { V.textSize = r.sizeKey; commit(pn, arr.map(s => s.id === note.id ? {...s, text:r.text, size:r.size, c:r.c, updated:stamp(s)} : s)); }
+    if(r === 'delete') commit(id, ink, pn, arr.map(s => s.id === note.id ? {id:note.id, deleted:true, updated:stamp(s)} : s));
+    else { V.textSize = r.sizeKey; commit(id, ink, pn, arr.map(s => s.id === note.id ? {...s, text:r.text, size:r.size, c:r.c, updated:stamp(s)} : s)); }
   } else {
     V.textSize = r.sizeKey; V.color = r.c;
-    commit(pn, arr.concat([{id:uid(), t:'text', x:r4(pos[0]), y:r4(pos[1]), text:r.text, size:r.size, c:r.c, updated:Date.now()}]));   // a new note: now
+    commit(id, ink, pn, arr.concat([{id:uid(), t:'text', x:r4(pos[0]), y:r4(pos[1]), text:r.text, size:r.size, c:r.c, updated:Date.now()}]));   // a new note: now
   }
 }
 
@@ -283,7 +287,7 @@ function endNote(c, cancelled){
   if(c.note && c.moved){            // moved: the note object was edited in place, so save it as one step
     const next = c.arr.map(s => s.id === c.note.id ? {...s, updated:stamp(s)} : s);       // the copy still has the note's old `updated`
     undoable(c); saveInk(c.id, c.pn, next); showArr(c, next);
-  } else if(V.id === c.id && curCv(c).isConnected){   // a tap: the note dialog, only while that page is still shown
+  } else if(V.id === c.id && !V.busy && curCv(c).isConnected){   // a tap: the note dialog, only while that page is shown and no turn is leaving it
     const orig = c.note && c.before.find(s => s.id === c.note.id);
     noteTap(c.pn, orig || null, c.pos);
   }
