@@ -12,7 +12,7 @@
    share-target, so shared PDFs are named in a question first (Add / Cancel), a package has its own confirm, and text only
    fills the Paste chords box. iPad: Safari cannot share to a
    Home Screen app, so there this is never reached (docs/SHARE-AND-PASTE.md has the iPad routes). */
-import {toast, modal, esc} from './util.js';
+import {toast, hideToast, modal, esc} from './util.js';
 import {addFiles, looksPdf} from './library.js';
 import {importPackage} from './shareimport.js';
 import {packageInPdf} from './sharepdf.js';
@@ -64,11 +64,14 @@ async function kindOf(f){
   }
   return await looksPdf(f) ? 'pdf' : 'other';
 }
+const onScreen = () => { const t = document.querySelector('#toast'); return t.classList.contains('on') ? t.textContent : ''; };
+/* Add PDFs said only good news: nothing that must not be covered by the next import's toast. */
+const GOOD_NEWS = /^(?:Added \d+ songs?(?:\. )?)?(?:Skipped \d+ already in your library)?\.?$/;
 /* Said after the imports, and after what the last of them said, so that neither covers the other. */
 function say(notes){
   if(!notes.length) return;
-  const t = document.querySelector('#toast'), last = t.classList.contains('on') ? t.textContent : '';
-  toast([last, ...notes].filter(Boolean).join(' '));
+  const last = onScreen();
+  toast([last, ...notes.filter(n => n !== last)].filter(Boolean).join(' '));
 }
 
 /* Shared PDFs are named and added only on a tap of Add (Cancel and Escape add nothing). */
@@ -98,7 +101,12 @@ export async function handleShared(got){
   if(pdfs.length || zips.length || texts.length){
     const plain = [];
     for(const f of pdfs){ if(await packageInPdf(f)) await importPackage(f); else plain.push(f); }
-    if(plain.length && await askAdd(plain)) await addFiles(plain);
+    if(plain.length && await askAdd(plain)){
+      hideToast();                                       // what is on screen next is what Add PDFs said
+      await addFiles(plain);
+      const said = onScreen();                           // a "Could not read": the packages that follow would cover it
+      if(said && !GOOD_NEWS.test(said)) notes.push(said);
+    }
     for(const f of zips) await importPackage(f);
     if(other.length) notes.push(`Not a PDF or a package: ${other.slice(0, 3).map(f => f.name).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}.`);
     if(texts.length > 1) notes.push('Only the first text file was opened.');

@@ -300,12 +300,20 @@ async function runImport(file){
   const w = modal('<h2>Adding songs</h2><p class="hint" role="status">Saving the package…</p><button data-x hidden></button>');       // the screen behind stays inert until it is written
   let r;
   try{ r = await commit(plan); }
-  catch(err){ w.remove(); await notice('Nothing was added', err && err.name === 'StaleWrite' ? 'A song changed in the meantime. Nothing was changed. Import the package again.'
-    : explainError(err, 'Something went wrong while adding the package. Nothing was changed.')); return; }
+  catch(err){
+    w.remove();
+    /* changed in another window: read it again, or "Import the package again" would meet the same old record for ever */
+    if(err && err.name === 'StaleWrite'){ await load().catch(() => {}); hooks.render(); }
+    await notice('Nothing was added', err && err.name === 'StaleWrite' ? 'A song changed in the meantime. Nothing was changed. Import the package again.'
+      : explainError(err, 'Something went wrong while adding the package. Nothing was changed.'));
+    return;
+  }
   try{ await load(); hooks.render(); }
   catch(err){ w.remove(); toast('The package was added, but the screen did not update. Reload the app to see it.'); return; }
   w.remove();
   const back = r.repaired ? `${r.added ? 'put' : 'Put'} back ${plural(r.repaired, 'missing chart')}` : '';
   const parts = [r.added ? `Added ${plural(r.added, 'song')}` : '', back, plan.matched ? `${plan.matched} already in your library` : '', r.setName ? `the setlist ${r.setName}` : ''].filter(Boolean);
-  toast(parts.join(', ') + '.');
+  /* a chart put back changes no record, so the backup reminder stays off for it: say so here */
+  const again = r.repaired ? ` Back up again to keep ${r.repaired == 1 ? 'it' : 'them'}.` : '';
+  toast(parts.join(', ') + '.' + again);
 }
