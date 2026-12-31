@@ -50,8 +50,8 @@ const forget = (t, id, field) => t.page.evaluate(async ({id, field}) => {
 async function pair(ctx, fn){
   const {A, B} = await startPair(ctx), more = [];
   try{
-    const {a, b} = roles(await libraryOf(A));
-    await fn({A, B, a, b, fresh: async () => { const C = await openTablet(ctx, {name: 'C', share: A}); more.push(C); return C; }});
+    const {a, b, c} = roles(await libraryOf(A));
+    await fn({A, B, a, b, c, fresh: async () => { const C = await openTablet(ctx, {name: 'C', share: A}); more.push(C); return C; }});
     noErrors(A, B, ...more);
   }finally{ for(const t of [A, B, ...more]) await t.close(); }
 }
@@ -275,6 +275,28 @@ const question = ctx => pair(ctx, async ({A, B, a, b}) => {
   assert(r.state === 'finished' && marksOn(await libraryOf(B), a.id, 1).includes('mLate'), 'leaving the question alone must delete nothing');
 });
 
+/* o) the deletion question says when this tablet has a newer chart than the one the other tablet deleted */
+const newerChart = ctx => pair(ctx, async ({A, B, a, b, c}) => {
+  await sleep(50);
+  const pa = await makePdf(1, 'keep-o-a.pdf'), pb = await makePdf(2, 'keep-o-b.pdf');
+  await newVersionUi(B, a.id, pa.file);
+  await newVersionUi(B, b.id, pb.file);
+  await addMark(B, b.id, 1, 'mOne'); await addMark(B, b.id, 2, 'mTwo');
+  await sleep(50);
+  await deleteSongUi(A, a.id); await deleteSongUi(A, b.id); await deleteSongUi(A, c.id);
+  await sync(A);
+  await tapSync(B);
+  await waitBox(B, /^Deleted on your other tablet/);
+  const rows = await B.page.evaluate(() => [...document.querySelectorAll('.modal .syncdel li')].map(li => ({
+    name: li.querySelector('.t').textContent, warn: (li.querySelector('.warnline') || {}).textContent || ''})));
+  const warn = s => (rows.find(r => r.name === s.title) || {warn: 'not listed'}).warn;
+  assert(warn(a) === 'You have a newer chart here. Delete here removes it too.', 'a newer chart is not said: ' + JSON.stringify(rows));
+  assert(warn(b) === 'You have a newer chart here, and newer marks on 2 pages. Delete here removes them too.', 'a newer chart with newer marks is not said: ' + JSON.stringify(rows));
+  assert(warn(c) === '', 'a warning for a song with nothing newer here: ' + JSON.stringify(rows));
+  const r = await finishSync(B, {answers: {}});
+  assert(r.state === 'finished' && (await libraryOf(B)).files[a.id] === pa.hash, 'leaving the question alone must delete nothing');
+});
+
 /* a PDF with a newline before its header, which pdf.js opens and the app takes */
 async function leadPdf(pages, name){
   const p = await makePdf(pages, name), bytes = Buffer.concat([Buffer.from('\n'), p.bytes]);
@@ -457,6 +479,7 @@ export const loops = [
   {name: 'sync keep g: with no chartAt the newer record wins whole and the other chart is kept', run: noChartAt},
   {name: 'sync keep h: pages past a shorter chart and a deleted song\'s files go to the Drive bin, nothing is deleted for good', run: bin},
   {name: 'sync keep i: the deletion question warns of newer marks here, and only then', run: question},
+  {name: 'sync keep o: the deletion question says when this tablet has a newer chart, alone or with newer marks, and only then', run: newerChart},
   {name: 'sync keep j: a PDF with a newline before its header is saved, not written over, and is received by the other tablet', run: leading},
   {name: 'sync keep k: the saved copy\'s upload is refused once: the song waits with Drive\'s chart as it was, the next sync finishes', run: copyRefused},
   {name: 'sync keep l: marks drawn on the old chart that reach Drive after the New version end on its archived copy, then the files go to the bin', run: lateMarks},

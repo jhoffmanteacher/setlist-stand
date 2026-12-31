@@ -4,7 +4,8 @@
    each song's title parts, page count and crop, and for a setlist its order and breaks. When the sender ticks the box it also
    carries pen marks and notes as ink/<id>.json (js/shareink.js), and the song's record says how many (`marks`). It never carries
    archive flags, timestamps or this library's ids (songs are numbered s1, s2... inside the package). */
-import {get, songById, liveItems, sha256, cleanCrop} from './store.js';
+import {songById, liveItems, sha256, cleanCrop} from './store.js';
+import {storedChart} from './print.js';
 import {cutName} from './names.js';
 import {readMarks, pageTooBig, pointCount, marksBytes, markCount} from './shareink.js';
 import {LIMITS} from './backup.js';
@@ -51,19 +52,21 @@ export function songIdsOf(set){
    opts.marks: put the songs' pen marks and notes in too.
    Over one of `limits` nothing is made: resolves to {blob:null, tooMuch:{why, title}}, why 'note' or 'song' (that song's marks),
    'marks' (all of them together) or 'package' (the songs themselves).
-   Else {blob, count, skipped, marked, failed, cropped}: cropped: a song went with a crop that hides part of a page; skipped songs had no stored PDF and are left out (a setlist then lacks them too);
+   Else {blob, count, missing, unread, marked, failed, cropped}: cropped: a song went with a crop that hides part of a page; missing and unread are the titles of songs left out, with no stored PDF
+   or one that will not read (a setlist then lacks them too);
    marked songs went with marks; failed marks could not be sent. */
 export async function makePackage(songIds, set, opts = {}){
   const zip = new JSZip(), songs = [], local = new Map();
   const tooMuch = (why, song) => ({blob:null, tooMuch:{why, title:song ? song.title : ''}});
-  let skipped = 0, marked = 0, failed = 0, cropped = false, pdfRoom = limits.maxPdfBytes, inkRoom = limits.maxInk, points = limits.maxPoints;
+  const missing = [], unread = [];
+  let marked = 0, failed = 0, cropped = false, pdfRoom = limits.maxPdfBytes, inkRoom = limits.maxInk, points = limits.maxPoints;
   if(new Set(songIds).size > limits.maxSongs) return tooMuch('package');
   for(const id of songIds){
     if(opts.cancelled && opts.cancelled()) return {blob:null, cancelled:true};
     const s = songById(id); if(!s || local.has(id)) continue;
-    const f = await get('files', id);
-    if(!f){ skipped++; continue; }
-    const buf = await f.arrayBuffer(), pid = 's' + (songs.length + 1);
+    const c = await storedChart(id);
+    if(!c || c.unreadable){ (c ? unread : missing).push(s.title); continue; }
+    const buf = c.buf, pid = 's' + (songs.length + 1);
     if((pdfRoom -= buf.byteLength) < 0) return tooMuch('package');
     zip.file('files/' + pid + '.pdf', buf, {createFolders:false});       // no "files/" folder entry: the zip holds only share.json and the PDFs
     const rec = {id:pid, song:cutName(s.song), artist:cutName(s.artist), version:cutName(s.version), pages:s.pages, hash:await sha256(buf)};
@@ -94,5 +97,5 @@ export async function makePackage(songIds, set, opts = {}){
   /* the receiver's size rule, on the file as made: marks are compressed, so a very repetitive set could pass it */
   if(limits.maxInk - inkRoom > unpacked(blob.size, limits.maxInk)) return tooMuch('marks');
   if(limits.maxPdfBytes - pdfRoom > unpacked(blob.size, limits.maxPdfBytes)) return tooMuch('package');
-  return {blob, count:songs.length, skipped, marked, failed, cropped};
+  return {blob, count:songs.length, missing, unread, marked, failed, cropped};
 }

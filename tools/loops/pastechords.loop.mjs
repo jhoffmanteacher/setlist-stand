@@ -17,7 +17,7 @@
  *   the name, adds a shared PDF byte for byte through Add PDFs, explains a bare web address, empties the inbox and takes
  *   ?shared off the address. The inbox is never served to a fetch.
  */
-import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, ROOT} from './harness.mjs';
+import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, JSZip, ROOT} from './harness.mjs';
 import {openShareMenu, throwAway} from './harness.mjs';
 import {songAct} from './songrow.mjs';
 import path from 'node:path';
@@ -663,6 +663,44 @@ async function shareLoop(ctx){
     /* ?shared with an empty inbox does nothing */
     await page.goto(base + '?shared=1'); await sleep(800);
     assert(await page.locator('.modal').count() === 0 && (await songs(page)).length === 1, 'an empty inbox opened something');
+
+    /* everything that is shared is taken: PDFs (one with no type and no ending), packages (one with no type either), text files
+       and a file that is none of those */
+    const chart = async word => { const p = await PDFDocument.create(); p.addPage([300, 300]).drawText(word, {x: 20, y: 150, size: 12}); return Buffer.from(await p.save()); };
+    const inPack = [await chart('From the first package'), await chart('From the second package')];
+    const pack = async (i, song) => {
+      const z = new JSZip();
+      z.file('files/s1.pdf', inPack[i], {createFolders: false});
+      z.file('share.json', JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs: [{id: 's1', song, artist: '', version: '', pages: 1, hash: sha256(inPack[i])}], setlist: null}));
+      return (await z.generateAsync({type: 'nodebuffer'})).toString('base64');
+    };
+    const bare = await chart('No ending, no type'), named = await chart('Named');
+    await share(page, {files: [
+      {name: 'Named Chart.pdf', type: 'application/pdf', b64: named.toString('base64')},
+      {name: 'Bare Chart', type: '', b64: bare.toString('base64')},
+      {name: 'songs.zip', type: 'application/zip', b64: await pack(0, 'Packed One')},
+      {name: 'more songs', type: '', b64: await pack(1, 'Packed Two')},
+      {name: 'first.txt', type: 'text/plain', b64: Buffer.from('G      D\nMade up words').toString('base64')},
+      {name: 'second.txt', type: 'text/plain', b64: Buffer.from('C\nOther words').toString('base64')},
+      {name: 'picture.png', type: 'image/png', b64: Buffer.from('not a picture').toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    const ask = page.locator('.modal.shareask'); await ask.waitFor({timeout: 30000});
+    const asked = await ask.textContent();
+    assert(asked.includes('Named Chart.pdf') && asked.includes('Bare Chart') && !/songs|txt|png/.test(asked), 'the question about the plain PDFs: ' + asked);
+    await ask.locator('[data-ok]').click();
+    for(const title of ['Packed One', 'Packed Two']){
+      const dlg = page.locator('.modal [role=dialog]', {hasText: 'Import share package'}); await dlg.waitFor({timeout: 30000});
+      assert((await dlg.textContent()).includes(title), 'the package question for ' + title + ': ' + await dlg.textContent());
+      assert(!(await page.locator('.modal.pastebox').count()), 'the Paste box opened before the packages were handled');
+      await dlg.locator('[data-ok]').click();
+    }
+    await page.locator('.modal.pastebox').waitFor({timeout: 30000});
+    const said = await page.locator('#toast').textContent();
+    assert(said.includes('Not a PDF or a package: picture.png.') && said.includes('Only the first text file was opened.'), 'the toast: ' + said);
+    assert(await page.locator('.pastebox [data-text]').inputValue() === 'G      D\nMade up words', 'the first text file in the box');
+    await page.keyboard.press('Escape');
+    const titles = (await songs(page)).map(x => x.title).sort().join();
+    assert(titles === 'Bare Chart,Named Chart,Packed One,Packed Two,Shared Song - Some Band', 'the songs after the share: ' + titles);
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }
@@ -742,7 +780,118 @@ async function letterLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- wide tab under chords, and section names at the foot of a page (2026-12-31) ---------- */
+/* Every line of a chart PDF, page by page, with the columns it was DRAWN in (Courier: 0.6 of the size a letter, left margin 40).
+   The heading and the "N / M" foot are left out. */
+const drawnPages = (page, bytes) => page.evaluate(async bytes => {
+  const doc = await pdfjsLib.getDocument({data: new Uint8Array(bytes)}).promise, out = [];
+  for(let p = 1; p <= doc.numPages; p++){
+    const tc = await (await doc.getPage(p)).getTextContent(), rows = new Map();
+    for(const it of tc.items){
+      if(!it.str.trim() || (tc.styles[it.fontName] || {}).fontFamily !== 'monospace') continue;
+      const y = Math.round(it.transform[5]), col = Math.round((it.transform[4] - 40) / (it.transform[0] * 0.6));
+      rows.set(y, [...(rows.get(y) || []), {col, s: it.str}]);
+    }
+    out.push([...rows.keys()].sort((a, b) => b - a).map(y => rows.get(y).sort((a, b) => a.col - b.col).reduce((l, i) => l.padEnd(i.col) + i.s, '').trimEnd()));
+  }
+  doc.destroy();
+  return out;
+}, bytes);
+const storedBytes = (page, id) => page.evaluate(async id => {
+  const S = await import(new URL('js/store.js', location.href).href);
+  return [...new Uint8Array(await (await S.get('files', id)).arrayBuffer())];
+}, id);
+
+const STRINGS = ['e', 'B', 'G', 'D', 'A', 'E'];
+/* six bars of 20 columns: "e|-----------------0-|...": bar lines at columns 1, 21, 41, 61, 81, 101 and 121 */
+const TAB_BARS = STRINGS.map((n, i) => n + '|' + Array.from({length: 6}, (_, b) => `---${(i + b) % 4}---2`.padEnd(19, '-') + '|').join(''));
+const at = list => list.reduce((l, [col, s]) => l.padEnd(col) + s, '');
+const BAR_CHORDS = at([[2, 'G'], [22, 'Cadd9'], [42, 'D/F#'], [62, 'Em7'], [82, 'Am7'], [102, 'Dsus4']]);
+const TAB_PLAIN = STRINGS.map(n => n + '|' + '-'.repeat(118));
+const PLAIN_CHORDS = at([[2, 'G'], [40, 'Em'], [85, 'Cmaj7']]);      // Cmaj7 lies across column 88, where the page ends
+const WIDE_TEXT = [BAR_CHORDS, ...TAB_BARS, 'the words under the tab stay', '', PLAIN_CHORDS, ...TAB_PLAIN].join('\n');
+const WIDE_WANT = [
+  BAR_CHORDS.slice(0, 82).trimEnd(), ...TAB_BARS.map(t => t.slice(0, 82)),        // cut after the bar line at column 81
+  BAR_CHORDS.slice(82), ...TAB_BARS.map(t => t.slice(82)),
+  'the words under the tab stay',
+  PLAIN_CHORDS.slice(0, 85).trimEnd(), ...TAB_PLAIN.map(t => t.slice(0, 85)),     // no bar line: before the chord name, not through it
+  'Cmaj7', ...TAB_PLAIN.map(t => t.slice(85)),
+];
+
+async function layoutLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: WIDE_TEXT, song: 'Wide Tab', artist: ''});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page)).find(x => x.song === 'Wide Tab');
+    const got = (await drawnPages(page, await storedBytes(page, made.id))).flat();
+    assert(JSON.stringify(got) === JSON.stringify(WIDE_WANT), 'chords over a wide tab did not wrap with it, column for column:\n  ' + got.join('\n  '));
+
+    /* a section name never stays alone at the foot of a page, at any height on it */
+    const filler = 'Filler line\n', tall = Array.from({length: 60}, (_, i) => `e|---${i % 10}-------|`).join('\n');
+    const CASES = [
+      ['a blank line after the name', '[Chorus]\n\nG   C\nla la la\n' + 'more words\n'.repeat(5), 20, 44],
+      ['two names', '[Verse]\n\n[Chorus]\n\nG   C\nla la la\n' + 'more words\n'.repeat(5), 20, 44],
+      ['a tab taller than a page', '[Solo]\n\n' + tall, 0, 40],
+    ];
+    const bad = [];
+    for(const [what, tail, from, to] of CASES){
+      const made = await page.evaluate(async ([tail, filler, from, to]) => {
+        const {readChart} = await import(new URL('js/chordtext.js', location.href).href), {makeChartPdf} = await import(new URL('js/chordpdf.js', location.href).href);
+        const out = [];
+        for(let n = from; n <= to; n++){
+          const rows = readChart(filler.repeat(n) + '\n' + tail).rows;
+          out.push({n, lines: rows.filter(r => r.kind !== 'blank').length, bytes: [...(await makeChartPdf({song: 'X', rows, size: 16})).bytes]});
+        }
+        return out;
+      }, [tail, filler, from, to]);
+      for(const m of made){
+        const pages = await drawnPages(page, m.bytes), all = pages.flat();
+        if(all.length !== m.lines) bad.push(`${what}, ${m.n} lines above: ${all.length} lines drawn of ${m.lines}`);
+        pages.forEach((p, i) => {
+          if(!p.length) bad.push(`${what}, ${m.n} lines above: page ${i + 1} is empty`);
+          else if(/^\[.*\]$/.test(p.at(-1))) bad.push(`${what}, ${m.n} lines above: page ${i + 1} ends with ${p.at(-1)}`);
+          const solo = p.indexOf('[Solo]');
+          if(solo >= 0 && p.length - solo - 1 < 2) bad.push(`${what}, ${m.n} lines above: only ${p.length - solo - 1} lines of the tab under its name`);
+        });
+      }
+    }
+    assert(!bad.length, bad.slice(0, 12).join('\n  '));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* A chord far to the right of a short tab: the stretches between them draw nothing, so they leave no empty lines either. */
+async function farChordLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: 'G' + ' '.repeat(1899) + 'D\ne|--0--|\nwords after the tab', song: 'Far Chord', artist: ''});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page)).find(x => x.song === 'Far Chord');
+    const at = await page.evaluate(async bytes => {
+      const doc = await pdfjsLib.getDocument({data: new Uint8Array(bytes)}).promise, out = {pages: doc.numPages};
+      for(const it of (await (await doc.getPage(1)).getTextContent()).items) if(['G', 'D', 'e|--0--|'].includes(it.str.trim())) out[it.str.trim()] = it.transform[5];
+      doc.destroy();
+      return out;
+    }, await storedBytes(page, made.id));
+    const line = at.G - at['e|--0--|'];
+    assert(at.pages === 1 && line > 0 && at.D !== undefined, 'the chart does not hold both chords and the tab: ' + JSON.stringify(at));
+    assert(at['e|--0--|'] - at.D < 2.5 * line, `the far chord is ${Math.round((at['e|--0--|'] - at.D) / line)} lines under the tab`);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
+  {name: 'pastechords 12: chords over a wide tab wrap with it at the same columns, at a bar line, never through a chord; a section name is never left alone at the foot of a page', run: layoutLoop},
+  {name: 'pastechords 13: a chord far to the right over a short tab leaves no run of empty lines', run: farChordLoop},
   {name: 'pastechords 5: ♯ ♭ ♮ are read and printed as # b n, never "?"; quick typing draws the pages once, and Add inside that pause saves the current text', run: signsAndPauseLoop},
   {name: 'pastechords 6: chords that end in a bracket and every common spelling are read, moved, listed, simplified and given the right key and capo shapes', run: spellingLoop},
   {name: 'pastechords 7: labels in front and chords written together are read and moved, words stay words, and a line left behind is noticed', run: joinedLoop},

@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {FIX, TMP, assert, sleep, diff, sha256, PDFDocument} from './harness.mjs';
+import {FIX, TMP, assert, sleep, diff, sha256, idbAll, PDFDocument} from './harness.mjs';
 import {openTablet, tapSync, finishSync, syncTap, signIn, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
 import {canon} from './sync-model.mjs';
 import {startA, startPair, roles, live, libOnly, whole, saveSong, saveSet, writeRecords, addCopies, songRecord, putRecordFile, putPdfFile,
@@ -931,6 +931,130 @@ async function loopUnreadable(ctx){
   } finally { await A.close(); await B.close(); }
 }
 
+/* The page count is damaged here, then the other tablet edits one song and deletes another, then this tablet mends both and sends
+   them: what the other tablet did was done after the damaged records, so it wins. */
+async function loopMendLoses(ctx){
+  const {A, B} = await startPair(ctx);
+  try{
+    const two = roles(await libraryOf(A)).b;
+    const [edited, gone] = await addCopies(A, 2, 'm', {from: two.id});
+    finished(await syncTap(A), 'Sync A');
+    finished(await syncTap(B), 'Sync B');
+    const recs = await idbAll(A.page, 'songs');
+    await writeRecords(A, [edited, gone].map(id => ({store: 'songs', key: id, value: {...recs[id], pages: 0, updated: Date.now()}})));
+    await sleep(100);
+    await saveSong(B, edited, {artist: 'Edited on B'});
+    await deleteSongUi(B, gone);
+    await sleep(100);
+    const r1 = await syncTap(A);
+    finished(r1, 'the Sync that mends');
+    assert((r1.text.match(/it is put right now and is sent at the next sync/g) || []).length === 2, 'the two wrong page counts are not said: ' + r1.text);
+    finished(await syncTap(A), 'the Sync that sends');
+    finished(await syncTap(B), 'B\'s first Sync after the mend');
+    const lb = await libraryOf(B);
+    assert(lb.songs[edited].artist === 'Edited on B', `B's edit lost to the mend: the artist is "${lb.songs[edited].artist}"`);
+    assert(lb.songs[gone].deleted === true, 'the song B deleted came back');
+    assert(readDrive(B.google).recs.song.get(gone).deleted === true, 'Drive does not hold B\'s deletion');
+    finished(await syncTap(A, {answers: {[recs[gone].title]: 'delete'}}), 'the Sync that takes B\'s changes');
+    const la = await libraryOf(A);
+    assert(la.songs[edited].artist === 'Edited on B' && la.songs[edited].pages === 2 && la.songs[gone].deleted === true,
+      `A: ${la.songs[edited].artist}, ${la.songs[edited].pages} pages; the other song ${la.songs[gone].deleted ? 'is deleted' : 'is still there'}`);
+    noErrors(A, B);
+  } finally { await A.close(); await B.close(); }
+}
+/* What the version before this one left behind: this tablet and Drive hold the same record with a wrong page count, so nothing is
+   planned for it, and the other tablet refuses it. */
+async function loopMendSent(ctx){
+  const {A, B} = await startPair(ctx);
+  try{
+    const g = A.google, two = roles(await libraryOf(A)).b;
+    const [id] = await addCopies(A, 1, 'o', {from: two.id});
+    finished(await syncTap(A), 'Sync A');
+    const rec = {...(await idbAll(A.page, 'songs'))[id], pages: 0};
+    await writeRecords(A, [{store: 'songs', key: id, value: rec}]);
+    putRecordFile(g, readDrive(g), 'song', rec);
+    const r1 = await syncTap(A);
+    finished(r1, 'the first Sync of the new version');
+    assert(r1.text.includes('it is put right now and is sent at the next sync'), 'the wrong page count on both sides is not said: ' + r1.text);
+    finished(await syncTap(A), 'the next Sync');
+    assert(readDrive(g).recs.song.get(id).pages === 2, 'Drive still holds the wrong page count');
+    finished(await syncTap(B), 'Sync B');
+    const lb = await libraryOf(B);
+    assert(lb.songs[id] && lb.songs[id].pages === 2 && lb.files[id] === two.hash, 'the other tablet does not get the song');
+    noErrors(A, B);
+  } finally { await A.close(); await B.close(); }
+}
+
+/* A record the other tablet would refuse is not sent, nor anything of it. A page count that alone is wrong is put right from the PDF. */
+async function loopDamagedHere(ctx){
+  const {A, B} = await startPair(ctx);
+  try{
+    const g = A.google, two = roles(await libraryOf(A)).b;
+    const [pages, text, junk] = await addCopies(A, 3, 'd', {from: two.id});
+    const long = 'n'.repeat(3000);
+    await A.page.evaluate(async ({pages, text, junk, long}) => {
+      const st = await import('./js/store.js'), now = Date.now(), ops = [];
+      const rec = async id => ({...await st.get('songs', id), updated: now});
+      ops.push({store: 'songs', key: pages, value: {...await rec(pages), pages: 0}});
+      ops.push({store: 'songs', key: text, value: {...await rec(text), version: long}});
+      const bytes = new TextEncoder().encode('not a PDF at all');
+      const hash = await st.sha256(bytes);
+      ops.push({store: 'files', key: junk, value: new Blob([bytes], {type: 'application/pdf'})}, {store: 'songs', key: junk, value: {...await rec(junk), pages: 0, hash}});
+      ops.push({store: 'sets', key: 'slong', value: {id: 'slong', name: long, items: [], colls: [], created: now, updated: now}});
+      ops.push({store: 'colls', key: 'clong', value: {id: 'clong', name: long, created: now, updated: now}});
+      await st.putAll(ops);
+    }, {pages, text, junk, long});
+    await A.page.reload(); await A.page.waitForSelector('#libList [data-open]');
+    assert((await libraryOf(A)).songs[pages].pages === 0, 'load() mends a page count of 0, so this loop tests nothing');
+    const sent = () => [...g.files.values()].filter(f => !f.trashed && [pages, text, junk, 'slong', 'clong'].includes(f.appProperties.id)).map(f => f.appProperties.k + ':' + f.appProperties.id).sort();
+    const r1 = await syncTap(A);
+    finished(r1, 'Sync with damaged records');
+    assert(!sent().length, 'something of a damaged record reached Drive: ' + sent());
+    assert(r1.text.includes('it is put right now and is sent at the next sync'), 'the wrong page count is not said: ' + r1.text);
+    assert((r1.text.match(/something in it is damaged on this tablet, so it was not sent/g) || []).length === 4, 'the four damaged records are not listed: ' + r1.text);
+    const L = await libraryOf(A);
+    assert(L.songs[pages].pages === 2 && L.songs[junk].pages === 0 && L.songs[text].pages === 2, `page counts here: ${L.songs[pages].pages}, ${L.songs[junk].pages}`);
+    await A.page.reload(); await A.page.waitForSelector('#libList [data-open]'); await sleep(700);
+    assert(/your last sync/.test(await A.page.evaluate(() => (document.querySelector('#libNudge') || {}).textContent || '')), 'no sync reminder with records that were not sent');
+    const r2 = await syncTap(A);
+    finished(r2, 'the next Sync');
+    assert(sent().join() === ['pdf:' + pages, 'song:' + pages].join(), 'the mended song, and only it, should be on Drive: ' + sent());
+    const rb = await syncTap(B);
+    finished(rb, 'Sync B');
+    assert(!/not valid/.test(rb.text), 'B was sent a record it refuses: ' + rb.text);
+    assert((await libraryOf(B)).files[pages] === two.hash && (await libraryOf(B)).songs[pages].pages === 2, 'B does not hold the mended song');
+    noErrors(A, B);
+  } finally { await A.close(); await B.close(); }
+}
+
+/* Google saves a new file or folder and then says "busy": there is still one of it. Said busy without saving: it is made next time. */
+async function busyCreate(ctx, saved){
+  const A = await startA(ctx);
+  try{
+    const g = A.google, what = saved ? 'saved, then answered 503' : 'answered 503 without saving';
+    const wanted = ['"name":"ChartShark"', '"name":"Charts"', 'set-sspare.json', '"k":"pdf"', '"k":"ink"', '"name":"Backups"', '"k":"backup"'];
+    for(const text of wanted) g[saved ? 'saveThenFail' : 'failNext'](503, {match: e => e.method === 'POST' && (e.body || '').includes(text)});
+    finished(await syncTap(A), 'Sync, a create ' + what);
+    const left = saved ? g.late : g.faults;
+    assert(!left.length, `${what}: not every create was made to fail (${left.length} left)`);
+    const count = new Map();
+    for(const f of g.files.values()){
+      if(f.trashed) continue;
+      const p = f.appProperties, key = p.k === 'backup' ? 'backup copy' : p.k ? [p.k, p.id, p.p].filter(Boolean).join(' ') : p.setlistStand ? 'folder ' + p.setlistStand : null;
+      if(key) count.set(key, (count.get(key) || 0) + 1);
+    }
+    const twice = [...count].filter(([, n]) => n > 1).map(([k, n]) => `${n} of ${k}`);
+    assert(!twice.length, `${what}: ${twice.join(', ')}`);
+    for(const key of ['folder home', 'folder charts', 'folder data', 'folder ink', 'folder backups', 'set sspare', 'backup copy']) assert(count.get(key) === 1, `${what}: no ${key} on Drive`);
+    assert([...count.keys()].some(k => k.startsWith('pdf ')) && [...count.keys()].some(k => k.startsWith('ink ')), what + ': no PDF or page of marks on Drive');
+    const p = readDrive(g).problems;
+    assert(!p.length, `${what}: Drive is not as laid out: ${p.slice(0, 5).join(' | ')}`);
+    assert(/Everything is up to date/.test((await syncTap(A)).text), what + ': the next sync still had something to do');
+    noErrors(A);
+  } finally { await A.close(); }
+}
+async function loopBusyCreate(ctx){ await busyCreate(ctx, true); await busyCreate(ctx, false); }
+
 export const loops = [
   {name: 'sync 4a: a hostile Drive (bad ids, huge text, a record too big, missing or wrong or fake PDFs, a ghost marker, times that are strings or arrays or out of range, fake deletion flags, a damaged crop) and local records with odd times: skipped by name, the good ones arrive, nothing written, a second run completes', run: loopHostile},
   {name: 'sync 4b: records load() would upgrade settle after one Sync; a setlist row field survives; equal times settle the same on both; a year ahead syncs, is reported, and a later edit still wins', run: loopDates},
@@ -949,5 +1073,9 @@ export const loops = [
   {name: 'sync 4p: a Copy song (live, or archived and deleted on the other tablet) never takes the old chart\'s marks: they go to a new archived copy', run: loopCopyNotHolder},
   {name: 'sync 4q: a damaged record here (a sparse crop list, a crop that is a number) does not stop the sync; the Crop screen repairs it and it then syncs', run: loopDamagedLocal},
   {name: 'sync 4r: a chart here that will not read is named and the rest of the sync goes on, both ways; five or more in a row stop it only when the records do not read either', run: loopUnreadable},
+  {name: 'sync 4s: a record the other tablet would refuse is not sent, nor its PDF, and is listed; a page count alone is put right from the PDF and goes next time', run: loopDamagedHere},
+  {name: 'sync 4u: a page count put right here does not beat an edit or a deletion made on the other tablet meanwhile', run: loopMendLoses},
+  {name: 'sync 4v: a wrong page count that an older version sent to Drive is put right, and the other tablet gets the song', run: loopMendSent},
+  {name: 'sync 4t: Google says busy after it had saved a new file or folder: one of it, not two; busy without saving: made on the next try', run: loopBusyCreate},
   {name: 'sync 4h: a chart is never lost (a download that replaces this tablet\'s chart keeps it in Archived) and New version does not double', run: loopCharts},
 ];

@@ -12,9 +12,15 @@ Most problems. The fix is to undo the push; every tablet then updates as usual (
    **Never revert a commit that raised `DB_VERSION` in `js/store.js` (2026-11-21, Collections: version 2)** and never lower it: a
    tablet that has opened its library with the higher number cannot open it with a lower one, so the app would not see the library.
    Fix forward instead, or revert everything else and keep `DB_VERSION` and its stores. `node tools/checks.mjs` fails if it goes down.
-3. If the revert conflicts ONLY on the `VERSION` line of `sw.js`: keep either side, `git add sw.js`,
-   `git revert --continue`. Any other conflict: stop and ask. Never type a VERSION by hand.
-4. `node tools/checks.mjs --bump`, then `node tools/checks.mjs` (all PASS), then commit the bump.
+3. A conflict is normal when there have been newer updates (it was tried on 2026-12-31). These files may conflict, and for
+   them always keep the newer side: `sw.js` (the `VERSION` line, the `HASHES` table and the file list), `CHANGELOG.md`, and
+   anything in `docs/` or `.claude/`:
+   `git checkout --ours sw.js CHANGELOG.md` (add the docs that conflict), `git add` them, `git revert --continue`.
+   (In a revert, `--ours` is the newer side.) A conflict in any other file (`js/`, `css/`, `index.html`): stop and ask, or undo
+   the newer updates first, newest first. Never type a VERSION or a hash by hand.
+4. `node tools/checks.mjs --bump`, then `node tools/checks.mjs` (all PASS), then commit the bump. If it says "PRECACHE lists
+   ... but ... is not on disk", the undone update had added those files: delete just their lines from the `PRECACHE` list in
+   `sw.js` and run it again. The CHANGELOG then still tells of the undone update: add a line at the top that it was taken back.
 5. `git push origin HEAD:main`.
 6. Confirm the deploy (Pages takes a few minutes):
    `node tools/loops.mjs --only live --live https://jhoffmanteacher.github.io/setlist-stand/ --wait 600`

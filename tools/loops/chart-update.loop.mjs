@@ -522,8 +522,34 @@ async function loopAtomic(ctx){
   } finally { await s2.close(); }
 }
 
+/* ---------- chart update 4: ids are matched first, wherever they are in the file ---------- */
+async function loopIdFirst(ctx){
+  const s = await session(ctx);
+  try{
+    const {page} = s;
+    const o = await oldPdfs();
+    await page.click('#tLib');
+    await page.setInputFiles('#file', named(NAMES.bravo, o.bravo));
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 1, null, {timeout: 30000});
+    const id = Object.values(await idbAll(page, 'songs'))[0].id;
+    const byName = await pdf('matched by name'), byId = await pdf('matched by id');
+    const file = await zipOf({...goodJson(), charts: [{id: 'c1', target: 'gone', song: 'Bravo', artist: 'Band', version: '', hash: sha256(byName)},
+      {id: 'c2', target: id, song: 'Bravo', artist: 'Band', version: '', hash: sha256(byId)}]}, {'files/c1.pdf': byName, 'files/c2.pdf': byId});
+    await sendFile(page, zipFile(file));
+    const rows = await rowsOf(page);
+    assert(rows.length === 2 && rows[0].box === null && /Same song twice in this file/.test(rows[0].text) && rows[1].box === true,
+      'the chart that names the song by id must take it, the one that only shares its name is listed: ' + JSON.stringify(rows));
+    await page.click('.modal [data-ok]');
+    await result(page);
+    const now = Object.values(await idbAll(page, 'songs')).find(x => x.id === id);
+    assert(now.hash === sha256(byId), 'the song took the wrong chart: ' + (now.hash === sha256(byName) ? 'the one matched by name' : now.hash));
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'chart update 1: a file made by the maker tool from a backup is applied as New version to each song; the library matches a hand-written model, after a reload and a backup round trip', run: loopClosed},
   {name: 'chart update 2: hostile files are refused with a plain sentence and change nothing; a share package and a chart update file are named in each other\'s importer', run: loopHostile},
   {name: 'chart update 3: Cancel and a failed write change nothing; a song edited in another tab is skipped and listed; the batch is one write', run: loopAtomic},
+  {name: 'chart update 4: a chart that names a song by id takes it, even when a chart earlier in the file shares only its name', run: loopIdFirst},
 ];

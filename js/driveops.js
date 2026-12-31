@@ -17,7 +17,7 @@
    not make, or one whose properties are not ours, is never touched. Two files for one record (two tablets made it at the same
    moment) are not an error: the one with the larger `u` is used, then the oldest, then the smaller file id, so every tablet
    picks the same one; the others are left alone. */
-import {call, readJson, odd, listAll, okFileId, FOLDER_MIME, ensureFolder, DriveError} from './drive.js';
+import {call, readJson, odd, listAll, okFileId, quote, FOLDER_MIME, ensureFolder, DriveError} from './drive.js';
 import {ID_RE} from './store.js';
 import {parseInkProps, DATE_MAX} from './syncink.js';
 
@@ -40,7 +40,7 @@ async function findSub(home, mark, {signal}){
 async function ensureSub(home, mark, {signal}){
   let found = await findSub(home, mark, {signal});
   if(found.length) return found[0].id;
-  const res = await call('/files', {method:'POST', query:{fields:'id'}, signal,
+  const res = await call('/files', {method:'POST', query:{fields:'id'}, signal, made:async () => (await findSub(home, mark, {signal}))[0] || null,
     json:{name:SUBS[mark], mimeType:FOLDER_MIME, parents:[home], appProperties:{setlistStand:mark}}});
   const made = await readJson(res);
   if(!okFileId(made.id)) throw odd('a new sub-folder with no usable id');
@@ -173,11 +173,19 @@ export async function downloadBlob(fileId, {signal, maxBytes} = {}){
 
 /* ---------- uploads ---------- */
 const boundary = () => 'ss' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+/* The file a create that Google answered with a 5xx may have made all the same: in `parent`, with exactly the properties just sent
+   (and, for a PDF, the size), or null. Google's listing can lag a moment: a miss leaves a second copy, which is harmless (see the top). */
+async function findMade(parent, props, size, {signal}){
+  const has = ['k', 'id', 'p'].filter(k => props[k] !== undefined).map(k => ` and appProperties has { key='${k}' and value='${quote(props[k])}' }`).join('');
+  const found = await listAll({q:`'${parent}' in parents and trashed = false${has}`, fields:LIST_FIELDS, pageSize:'100'}, {signal});
+  return found.find(f => Object.keys(props).every(k => (f.appProperties || {})[k] === props[k]) && (size === null || Number(f.size) === size)) || null;
+}
 /* Makes a file (no fileId) in `parent`, or replaces the content (and name and properties) of fileId. bytes: a Blob, text or
    bytes. Up to MULTIPART_MAX in one request; over it a resumable upload: ask for a session address, then send the bytes
    to it in one request. If the address cannot be read (the browser hides the header) a too-big PDF is refused (kind 'big').
    Only a GET is ever sent again after a lost answer (drive.js), so a lost answer here can leave a second file for one record
-   or PDF: listLibrary() then picks the same one on every tablet. Returns {id, name, appProperties}. */
+   or PDF: listLibrary() then picks the same one on every tablet. A create answered with a 5xx is looked for before it is sent
+   again (findMade). Returns {id, name, appProperties}. */
 export async function putFile({fileId, parent, name, mime, appProperties, bytes}, {signal} = {}){
   const blob = bytes instanceof Blob ? bytes : new Blob([bytes]), size = blob.size;
   const meta = {...(name != null ? {name} : {}), ...(appProperties ? {appProperties} : {}), ...(fileId ? {} : {parents:[parent], mimeType:mime})};
@@ -186,7 +194,8 @@ export async function putFile({fileId, parent, name, mime, appProperties, bytes}
   if(size <= MULTIPART_MAX){
     const b = boundary();
     const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, blob, `\r\n--${b}--`]);
-    res = await call(path, {method, base:'upload', query:{uploadType:'multipart', fields:FILE_FIELDS}, headers:{'Content-Type':`multipart/related; boundary=${b}`}, body, signal});
+    const made = fileId ? null : () => findMade(parent, appProperties, mime === 'application/pdf' ? size : null, {signal});
+    res = await call(path, {method, base:'upload', query:{uploadType:'multipart', fields:FILE_FIELDS}, headers:{'Content-Type':`multipart/related; boundary=${b}`}, body, signal, made});
   }else{
     const init = await call(path, {method, base:'upload', query:{uploadType:'resumable', fields:FILE_FIELDS}, json:meta, signal});
     const where = init.headers.get('location');

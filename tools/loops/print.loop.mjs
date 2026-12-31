@@ -10,6 +10,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {FIX, TMP, ROOT, assert, sha256, sleep, idbAll, fileHashes, download, requireUmd, JSZip, snapshot, diff, openSetMenu, annotSettled, openAppMenu} from './harness.mjs';
 import {songAct, songActIn, songDelete, answerDelete} from './songrow.mjs';
+import {passMarks, readPackage} from './share-lib.mjs';
 
 const PL = requireUmd(path.join(ROOT, 'vendor', 'pdf-lib.min.js'));
 const PW = 612, PH = 792;                                  // fixture page size (letter, points)
@@ -1222,6 +1223,175 @@ export const loops = [
     assert(note.n > 20, 'the note whose colour is a number did not print (black): ' + bb(note));
     const ok = await boxOf(page, 'left', 0, {c: RED, aMin: .5}, [0, .75, 1, .85]);
     assert(ok.n > 50, 'the proper red stroke did not print red: ' + bb(ok));
+    noErrors(s);
+  } finally { await s.close(); }
+}},
+
+{name: 'print: a chart that will not read is named and the others still go (Download all, Share, Download PDF); a row whose song is not on this tablet is said; storage that answers nothing still stops the job', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const files = [];
+    for(const [i, name] of ['Keep', 'Broken', 'Last'].entries()){
+      const doc = await PL.PDFDocument.create(), font = await doc.embedFont(PL.StandardFonts.HelveticaBold);
+      doc.addPage([PW, PH]).drawText(`${name} chart ${'x'.repeat(i * 40)}`, {x: 20, y: 740, size: 10, font, color: PL.rgb(0, 0, 0)});
+      const f = path.join(TMP, `unread-${name}.pdf`);
+      fs.writeFileSync(f, await doc.save());
+      files.push(f);
+    }
+    const ids = await importFiles(page, files), [K, B, L] = ['Keep', 'Broken', 'Last'].map(n => ids[`unread-${n}.pdf`]);
+    const songs = await songsById(page), size = fs.statSync(files[1]).size;
+    assert(files.filter(f => fs.statSync(f).size === size).length === 1, 'test setup: two charts of one size');
+    const setId = await newSetId(page, 'Three');
+    for(const id of [K, B, L]) await addSong(page, songs[id].title);
+    /* a row for a song that has not arrived on this tablet */
+    const st = (await idbAll(page, 'sets'))[setId];
+    await idbPut(page, 'sets', setId, {...st, items: [...st.items, {type: 'song', id: 'not-here-yet'}]});
+    /* reads fail in this page until it is reloaded: the Blob of chart B, and/or records by store/key */
+    const failing = async (blobs, gets = []) => {
+      await s.goto();
+      await page.evaluate(([blobs, gets]) => {
+        const no = () => new DOMException('The requested file could not be read', 'NotReadableError');
+        const read = Blob.prototype.arrayBuffer;
+        Blob.prototype.arrayBuffer = function(){ return blobs.includes(this.size) && !(this instanceof File) ? Promise.reject(no()) : read.call(this); };
+        const get = IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get = function(k){ if(gets.includes(this.name + '/' + k)) throw no(); return get.call(this, k); };
+      }, [blobs, gets]);
+    };
+    const away = '1 song in this setlist is not on this tablet yet and was left out.';
+    const before = await snapshot(page);
+    for(const [what, blobs, gets] of [['the file will not open', [size], []], ['the stored record of the file will not read', [], ['files/' + B]]]){
+      await failing(blobs, gets);
+      const r = await downloadAllRun(page);
+      assert(r.end === 'Zip saved' && r.dls.length === 1, `${what}: Download all ended on "${r.end}" (${r.toast})`);
+      assert(fmt(r.items) === fmt([`Three: ${songs[B].title} could not be read on this tablet`, `Three: ${away}`]), `${what}: the box lists ${fmt(r.items)}`);
+      const z = await readZip(r.dls[0]);
+      assert(fmt(Object.keys(z.files)) === fmt(['Setlists/Three.txt', `Songs/${songs[K].title}.pdf`, `Songs/${songs[L].title}.pdf`].sort()), `${what}: the zip holds ${fmt(Object.keys(z.files))}`);
+      assert(z.files['Setlists/Three.txt'].toString().includes(`2. ${songs[B].title} (could not be read on this tablet)`), `${what}: the list file reads ${z.files['Setlists/Three.txt']}`);
+
+      await failing(blobs, gets);
+      await openSetById(page, setId);
+      await openSetMenu(page, 'share');
+      const dl = await download(page, () => passMarks(page));
+      const box = page.locator('.modal [role=dialog]', {hasText: 'Package saved'});
+      await box.waitFor({timeout: 20000});
+      const said = await box.textContent();
+      assert(said.includes(`1 song could not be read on this tablet and was left out: ${songs[B].title}.`) && said.includes(away) && !/had no PDF/.test(said), `${what}: the share box says ${said}`);
+      await page.click('.modal [data-x]');
+      const pk = await readPackage(dl.file);
+      assert(fmt(pk.share.songs.map(x => x.hash)) === fmt([K, L].map(id => songs[id].hash)) && pk.share.setlist.items.length === 2, `${what}: the package holds ${pk.text}`);
+
+      await failing(blobs, gets);
+      await openSetById(page, setId);
+      await openSetMenu(page, 'print');
+      await page.locator('.modal [data-ok]').click();
+      await page.waitForFunction(() => document.querySelector('.modal #printLocked'), null, {timeout: 30000})
+        .catch(async () => { throw new Error(`${what}: Download PDF did not name the chart. Dialog "${await dialogText(page)}", toast "${await page.locator('#toast').textContent()}"`); });
+      assert(fmt((await page.locator('.modal li').allTextContents()).map(x => x.trim())) === fmt([`${songs[B].title} could not be read, so it can't be printed.`]), `${what}: ${await dialogText(page)}`);
+      const pdf = await download(page, () => page.click('.modal [data-without]'));
+      await page.waitForFunction(() => /PDF saved/.test(document.querySelector('#toast').textContent + document.querySelector('.modal')?.textContent));
+      const shown = (await page.locator('#toast').textContent()) + (await page.locator('.modal').count() ? await dialogText(page) : '');
+      assert(shown.includes(away), `${what}: Download PDF does not say that a song is not here: ${shown}`);
+      const pages = await renderPdf(page, 'unread', await fsp.readFile(pdf.file), 1);
+      assert(pages.length === 2 && pages[0].text.includes('Keep chart') && pages[1].text.includes('Last chart'), `${what}: the PDF holds ${fmt(pages.map(p => p.text))}`);
+    }
+
+    /* the song's own record will not read either: the storage as a whole, so nothing is made */
+    await failing([], ['files/' + B, 'songs/' + B]);
+    const r = await downloadAllRun(page);
+    assert(r.end === 'closed' && !r.dls.length && r.toast, `storage not answering: Download all ended on "${r.end}" with ${r.dls.length} downloads (${r.toast})`);
+    await failing([], ['files/' + B, 'songs/' + B]);
+    await openSetById(page, setId);
+    await openSetMenu(page, 'share');
+    await page.waitForFunction(() => /could not|couldn|storage|reload/i.test(document.querySelector('#toast').textContent) && !document.querySelector('.modal'), null, {timeout: 20000});
+    await failing([], ['files/' + B, 'songs/' + B]);
+    await openSetById(page, setId);
+    await openSetMenu(page, 'print');
+    await page.locator('.modal [data-ok]').click();
+    await page.waitForFunction(() => /Could not make the PDF/.test(document.querySelector('#toast').textContent) && !document.querySelector('.modal'), null, {timeout: 20000});
+    await s.goto();
+    const d = diff(before, await snapshot(page));
+    assert(!d.length, 'the library changed: ' + d.join('; '));
+  } finally { await s.close(); }
+}},
+
+{name: 'print: a note near the right edge keeps every letter: drawn smaller, then further left, inside the page or the crop, rotated pages too; a note that fits is unmoved', async run(ctx){
+  const s = await ctx.session(), page = s.page;
+  try{
+    await s.goto();
+    const files = [];
+    for(const [name, rot] of [['Plain', 0], ['Turned', 90], ['Flipped', 270], ['Cut', 0]]){
+      const doc = await PL.PDFDocument.create(), font = await doc.embedFont(PL.StandardFonts.Helvetica);
+      const pg = doc.addPage([PW, PH]);
+      pg.drawText(`${name} chart`, {x: 60, y: 400, size: 20, font});
+      pg.setRotation(PL.degrees(rot));
+      const f = path.join(TMP, `print-loop-edge-${name}.pdf`);
+      fs.writeFileSync(f, await doc.save());
+      files.push(f);
+    }
+    const ids = await importFiles(page, files), id = n => ids[`print-loop-edge-${n}.pdf`];
+    const M = .018, L = .028, note = (i, x, y, text, size = M) => ({id: 'n' + i, t: 'text', x, y, text, size, c: BLUE, updated: 100 + i});
+    const LONG = 'Watch the drummer for the ending', TWO = 'Repeat the last line twice\nthen stop';
+    const CROP = {x: .1, y: .05, w: .7, h: .9};
+    await page.evaluate(async ([marks, cut, crop]) => {
+      const S = await import(new URL('js/store.js', location.href).href);
+      for(const [id, strokes] of marks) await S.putInk(id, 1, strokes);
+      const song = await S.get('songs', cut); await S.saveSong({...song, crop: {all: crop}});
+    }, [[
+      [id('Plain'), [note(1, .1, .1, 'Fits easily'), note(2, .79, .25, TWO), note(3, .95, .4, LONG), note(4, .5, .6, (LONG + ' ').repeat(5), L)]],
+      [id('Turned'), [note(5, .93, .3, LONG), note(6, .1, .5, 'Fits easily')]],
+      [id('Flipped'), [note(7, .93, .3, LONG)]],
+      [id('Cut'), [note(8, .62, .3, LONG), note(9, .9, .6, LONG), note(10, .2, .8, 'Fits easily')]],
+    ], id('Cut'), CROP]);
+    await s.goto();
+    await setOf(page, 'Edges', files.map((f, i) => ids[path.basename(f)]));
+    const bytes = await printSet(page, true);
+    await ensureKit(page);
+    /* every line of the notes as it is shown: left and right edge, size and baseline in points of the visible page */
+    const pages = await page.evaluate(async b64 => {
+      const u = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const doc = await pdfjsLib.getDocument({data: u}).promise, out = [];
+      for(let p = 1; p <= doc.numPages; p++){
+        const pg = await doc.getPage(p), vp = pg.getViewport({scale: 1}), tc = await pg.getTextContent();
+        const lines = tc.items.filter(i => i.str.trim() && !/ chart$/.test(i.str)).map(i => { const m = pdfjsLib.Util.transform(vp.transform, i.transform);
+          return {s: i.str, x: m[4], right: m[4] + i.width, y: m[5], size: Math.hypot(m[0], m[1])}; });
+        out.push({w: vp.width, h: vp.height, lines});
+      }
+      await doc.destroy();
+      return out;
+    }, Buffer.from(bytes).toString('base64'));
+    assert(pages.length === 4, `printed ${pages.length} pages, expected 4`);
+    const [plain, turned, flipped, cut] = pages, fails = [];
+    const find = (pg, text, size) => pg.lines.filter(l => l.s === text).sort((a, b) => a.y - b.y)[0] || (fails.push(`"${text}" is not on its page: ${fmt(pg.lines.map(l => l.s))}`), {x: -99, right: 1e9, y: 0, size: 0});
+    const inside = (l, pg, what) => { if(l.x < -.5 || l.right > pg.w + .5) fails.push(`${what}: drawn from ${l.x.toFixed(1)} to ${l.right.toFixed(1)}, the page shows 0 to ${pg.w.toFixed(1)}`); };
+    const same = (got, want, what) => { if(!near(got, want, .05)) fails.push(`${what}: ${got.toFixed(2)}, expected ${want.toFixed(2)}`); };
+
+    const px = M * PW;
+    const fits = find(plain, 'Fits easily');
+    same(fits.x, .1 * PW, 'a note that fits: left edge'); same(fits.size, px, 'a note that fits: size'); same(fits.y, .1 * PH + .85 * px, 'a note that fits: baseline');
+    const a = find(plain, 'Repeat the last line twice'), b = find(plain, 'then stop');
+    inside(a, plain, 'a little over the edge'); same(a.x, .79 * PW, 'a little over the edge: left edge stays');
+    if(!(a.size < px - .2 && a.size >= .7 * px - .05)) fails.push(`a little over the edge: size ${a.size.toFixed(2)}, expected under ${px.toFixed(2)} and at least 70% of it`);
+    same(b.size, a.size, 'both lines of one note have one size'); same(b.x, a.x, 'both lines start together'); same(b.y - a.y, 1.2 * a.size, 'the line step follows the size');
+    const far = plain.lines.filter(l => l.s === LONG)[0] || find(plain, LONG);
+    inside(far, plain, 'a long note at .95'); same(far.size, .7 * px, 'a long note at .95: size'); same(far.right, PW, 'a long note at .95 ends at the edge');
+    /* pdf.js leaves out what is off the page: the start of the very wide note is what it shows */
+    const huge = plain.lines.find(l => l.s.startsWith(LONG + ' Watch')) || find(plain, LONG + ' Watch');
+    same(huge.x, 0, 'a note wider than the page starts at its left edge');
+    same(huge.size, .7 * L * PW, 'a note wider than the page: 70%, no smaller');
+    for(const [pg, name] of [[turned, 'turned 90'], [flipped, 'turned 270']]){
+      const l = find(pg, LONG);
+      inside(l, pg, name); same(l.right, pg.w, name + ': the long note ends at the edge'); same(l.size, .7 * M * PH, name + ': size');
+      if(!near(l.y, .3 * pg.h + .85 * l.size, .05)) fails.push(`${name}: baseline ${l.y.toFixed(2)}, expected ${(.3 * pg.h + .85 * l.size).toFixed(2)}`);
+    }
+    same(find(turned, 'Fits easily').size, M * PH, 'turned 90: a note that fits keeps its size');
+    same(cut.w, CROP.w * PW, 'the cropped page is as wide as the crop');
+    /* the note the crop hides (x .9) stays hidden: only the one near the crop's edge is read */
+    const longs = cut.lines.filter(l => l.s.startsWith('Watch'));
+    if(longs.length !== 1 || longs[0].s !== LONG) fails.push(`the cropped page reads ${fmt(longs.map(l => l.s))}, expected the one whole note`);
+    else { inside(longs[0], cut, 'a note near the edge of a crop'); same(longs[0].right, cut.w, 'it ends at the crop\'s edge'); }
+    same(find(cut, 'Fits easily').x, (.2 - CROP.x) * PW, 'a note that fits on the cropped page');
+    assert(!fails.length, fails.join('\n  '));
     noErrors(s);
   } finally { await s.close(); }
 }},

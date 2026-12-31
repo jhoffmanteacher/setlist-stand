@@ -16,6 +16,7 @@ import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {FIX, JSZip, PDFDocument, assert, sleep, sha256, idbAll, fileHashes, snapshot, normalise, diff, download, backupNow, wipe, restoreZip, openShareMenu, openSetMenu} from './harness.mjs';
 import {CROPS, songsOf, importFixtures, buildLibrary, closeDone, passMarks} from './share-lib.mjs';
+import {share} from './pastechords.loop.mjs';
 
 /* Wraps IDBDatabase.prototype.transaction before the app starts: every call is recorded in window.__tx as
    {stores, mode, at, puts} (puts = IDBObjectStore.put calls made on that transaction). Same probe as roundtrip.loop.mjs. */
@@ -433,9 +434,186 @@ async function loopOneAtATime(ctx){
   } finally { await s.close(); }
 }
 
+/* ---------- share 22: a package puts back a chart whose PDF is missing here ---------- */
+async function loopRepair(ctx){
+  const one = fs.readFileSync(path.join(FIX, 'one-page.pdf')), two = fs.readFileSync(path.join(FIX, 'two-page.pdf'));
+  const pack = async (songs, setlist) => {
+    const files = {'files/s1.pdf': one, ...(songs > 1 ? {'files/s2.pdf': two} : {})};
+    const list = [{id: 's1', song: 'Sent Name', artist: 'Sender', version: '', pages: 1, hash: sha256(one)},
+      {id: 's2', song: 'Other', artist: '', version: '', pages: 2, hash: sha256(two)}].slice(0, songs);
+    return named(await zipOf({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs: list, setlist}, files));
+  };
+  const alone = await pack(1, null), inSet = await pack(2, {name: 'Sent set', items: [{type: 'song', id: 's1'}, {type: 'song', id: 's2'}]});
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.context.addInitScript(TX_PROBE);
+    await s.goto();
+    await page.setInputFiles('#file', path.join(FIX, 'one-page.pdf'));
+    await page.waitForFunction(() => document.querySelectorAll('#libList [data-open]').length === 1, null, {timeout: 20000});
+    /* my own details, a crop, marks, a setlist, and a second song on the same PDF */
+    const ids = await page.evaluate(async () => {
+      const st = await import('./js/store.js'), {uid} = await import('./js/util.js');
+      const a = st.state.songs[0];
+      Object.assign(a, {song: 'Mine', artist: 'B Artist', version: '', crop: {all: {x: .2, y: .2, w: .5, h: .5}, pages: {}}});
+      await st.saveSong(a);
+      const twin = {...st.newSong({song: 'Twin', artist: '', version: ''}, a.pages, a.hash, []), id: 'twin'};
+      await st.putAll([{store: 'files', key: 'twin', value: await st.get('files', a.id)}, {store: 'songs', key: 'twin', value: twin}]);
+      await st.putInk(a.id, 1, [{id: uid(), t: 'pen', c: '#1a1a1a', w: .003, p: [[.2, .2], [.6, .6]], updated: Date.now()}]);
+      await st.saveSet({id: uid(), name: 'Mine set', created: Date.now(), items: [{type: 'song', id: a.id}]});
+      await st.load();
+      return [a.id, twin.id];
+    });
+    const lose = () => page.evaluate(ids => new Promise((res, rej) => {
+      const r = indexedDB.open('setlist-stand'); r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const t = r.result.transaction('files', 'readwrite'); for(const id of ids) t.objectStore('files').delete(id);
+        t.oncomplete = () => { r.result.close(); res(); }; t.onerror = () => rej(t.error); };
+    }), ids);
+    const load = async () => { await page.reload(); await page.waitForSelector('#libList [data-open]'); };
+    await load();
+    const whole = normalise(await snapshot(page));
+    await lose(); await load();
+    const broken = normalise(await snapshot(page));
+    assert(!Object.keys(broken.files).length, 'test setup: the PDFs are still there');
+
+    /* the package holds only the chart that is here without its PDF: that is not "nothing new" */
+    await clearToast(page);
+    await sendFile(page, alone);
+    const text = await confirmText(page);
+    assert(/2 charts that were missing on this tablet will be put back/.test(text) && /No new songs/.test(text) && !/stay as they are/.test(text), 'the question: ' + text);
+    await page.click('.modal [data-x]'); await noModal(page);
+    assert(!diff(broken, normalise(await snapshot(page))).length, 'Cancel changed the library');
+
+    await sendFile(page, alone); await confirmText(page);
+    await page.evaluate(() => { window.__tx.length = 0; });
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Put back 2 missing charts\. Back up again to keep them\./);      // the reminder stays off for a chart put back
+    const writers = (await page.evaluate(() => window.__tx.slice())).filter(t => t.mode === 'readwrite' && t.stores.includes('files'));
+    assert(writers.length === 1 && writers[0].stores.join() === 'files,songs' && writers[0].puts === 4, 'one write of 2 PDFs and their 2 unchanged records: ' + JSON.stringify(writers));
+    await load();
+    const back = normalise(await snapshot(page));
+    assert(!diff(whole, back).length, 'after the repair the library is not as it was before the PDFs were lost: ' + diff(whole, back).join(' | '));
+
+    /* inside a setlist, beside a new song; a chart that will not read counts as missing, and the sound one is not written */
+    await page.evaluate(size => {
+      const read = Blob.prototype.arrayBuffer;
+      let left = 2;                                        // tried twice before it counts
+      Blob.prototype.arrayBuffer = function(){ if(this.size === size && !(this instanceof File) && left-- > 0) return Promise.reject(new DOMException('gone', 'NotReadableError')); return read.call(this); };
+    }, one.length);
+    await sendFile(page, inSet);
+    const t2 = await confirmText(page);
+    assert(/1 new song will be added/.test(t2) && /1 chart that was missing on this tablet will be put back/.test(t2) && /1 song already in your library will stay/.test(t2), 'the question with a set: ' + t2);
+    await page.evaluate(() => { window.__tx.length = 0; });
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song, put back 1 missing chart, 1 already in your library, the setlist Sent set\. Back up again to keep it\./);
+    const w2 = (await page.evaluate(() => window.__tx.slice())).filter(t => t.mode === 'readwrite' && t.stores.includes('files'));
+    assert(w2.length === 1 && w2[0].puts === 5, 'one write: a new PDF and record, one PDF put back with its record, the setlist: ' + JSON.stringify(w2));
+
+    /* a song edited, or deleted, while the question is open: refused as a whole */
+    for(const how of ['edited', 'deleted']){
+      await load(); await lose(); await load();
+      await sendFile(page, inSet); await confirmText(page);
+      await page.evaluate(async ([id, how]) => {                                  // as another window would
+        const st = await import('./js/store.js'), cur = await st.get('songs', id);
+        await st.put('songs', id, how === 'deleted' ? {id, deleted: true, updated: cur.updated + 1} : {...cur, song: 'Renamed elsewhere', title: 'Renamed elsewhere', updated: cur.updated + 1});
+      }, [ids[1], how]);
+      const before = normalise(await snapshot(page));
+      await page.click('.modal [data-ok]');
+      const said = await refusal(page, 'Nothing was added');
+      assert(/A song changed in the meantime\. Nothing was changed\./.test(said), how + ': ' + said);
+      assert(!diff(before, normalise(await snapshot(page))).length, how + ': a refused import changed the library');
+
+      /* "Import the package again" works, with no reload in between */
+      await sendFile(page, inSet); await confirmText(page);
+      await clearToast(page);
+      await page.click('.modal [data-ok]');
+      await page.waitForFunction(() => /ut back \d+ missing chart/.test(document.querySelector('#toast').textContent)
+        || [...document.querySelectorAll('.modal h2')].some(h => h.textContent === 'Nothing was added'), null, {timeout: 20000});
+      assert(!(await page.locator('.modal h2', {hasText: 'Nothing was added'}).count()), how + ': the same package imported again is refused again');
+      assert(Object.keys(normalise(await snapshot(page)).files).includes(ids[0]), how + ': the chart was not put back by the second import');
+    }
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
+/* ---------- share 23: what one of several shared things could not do is still said at the end ---------- */
+async function loopSharedUnread(ctx){
+  const good = fs.readFileSync(path.join(FIX, 'one-page.pdf')), two = fs.readFileSync(path.join(FIX, 'two-page.pdf'));
+  const pack = await zipOf({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x',
+    songs: [{id: 's1', song: 'Packed', artist: '', version: '', pages: 2, hash: sha256(two)}], setlist: null}, {'files/s1.pdf': two});
+  const s = await ctx.session();
+  try{
+    const {page, base} = s;
+    await s.goto(); await s.swReady();
+    await page.reload(); await s.swReady();
+    await share(page, {files: [
+      {name: 'Good Chart.pdf', type: 'application/pdf', b64: good.toString('base64')},
+      {name: 'Broken Chart.pdf', type: 'application/pdf', b64: Buffer.from('%PDF-1.4 nothing here').toString('base64')},
+      {name: 'songs.zip', type: 'application/zip', b64: pack.toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    const ask = page.locator('.modal.shareask'); await ask.waitFor({timeout: 30000});
+    await ask.locator('[data-ok]').click();
+    await confirmText(page);
+    const before = await toastText(page);
+    assert(/Broken Chart/.test(before), 'test setup: Add PDFs did not say what it could not read: ' + before);
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song/);
+    await sleep(400);
+    const said = await toastText(page);
+    assert(/Broken Chart/.test(said), 'what could not be read is no longer said after the package: ' + said);
+    assert((await page.evaluate(() => document.querySelectorAll('#libList [data-open]').length)) === 2, 'the good chart and the package song are not both here');
+  } finally { await s.close(); }
+}
+
+/* ---------- share 24: what a package said that must not be missed is still said after the next one ---------- */
+async function loopSharedPutBack(ctx){
+  const one = fs.readFileSync(path.join(FIX, 'one-page.pdf')), two = fs.readFileSync(path.join(FIX, 'two-page.pdf'));
+  const zip = (id, name, buf, pages) => zipOf({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x',
+    songs: [{id, song: name, artist: '', version: '', pages, hash: sha256(buf)}], setlist: null}, {[`files/${id}.pdf`]: buf});
+  const back = await zip('s1', 'Lost', one, 1), fresh = await zip('s2', 'New', two, 2);
+  const s = await ctx.session();
+  try{
+    const {page, base} = s;
+    await s.goto(); await s.swReady();
+    await page.reload(); await s.swReady();
+    /* a song that is here with its PDF gone */
+    await clearToast(page);
+    await sendFile(page, {name: 'back.zip', mimeType: 'application/zip', buffer: back}); await confirmText(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song/);
+    await page.evaluate(() => new Promise((res, rej) => {
+      const r = indexedDB.open('setlist-stand'); r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const t = r.result.transaction('files', 'readwrite'); t.objectStore('files').clear();
+        t.oncomplete = () => { r.result.close(); res(); }; t.onerror = () => rej(t.error); };
+    }));
+    await share(page, {files: [
+      {name: 'back.zip', type: 'application/zip', b64: back.toString('base64')},
+      {name: 'new.zip', type: 'application/zip', b64: fresh.toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    await confirmText(page);
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Back up again/);
+    await confirmText(page);
+    await clearToast(page);
+    await page.click('.modal [data-ok]');
+    await waitToast(page, /Added 1 song/);
+    await sleep(400);
+    const said = await toastText(page);
+    assert(/Back up again to keep it\./.test(said) && /Added 1 song/.test(said), 'the end says: ' + said);
+    assert(said.split('Back up again').length === 2 && said.split('Added 1 song').length === 2, 'something is said twice: ' + said);
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'share 2: a package imported into another library gives the same songs, details, crops, setlist and PDF bytes; nothing already there changes; one write', run: loopRoundTrip},
   {name: 'share 3: hostile packages are refused with a plain message and change nothing; bad crops are dropped; HTML stays text', run: loopHostile},
   {name: 'share 4: a full tablet or a reload in the middle of an import never leaves half a package', run: loopAtomic},
   {name: 'share 5: one import at a time; Cancel adds nothing and frees the next; the question names the setlist as it will be saved', run: loopOneAtATime},
+  {name: 'share 22: a package puts back the PDF of a song that has lost it here, byte for byte, in one write; the record, crop and marks stay; Cancel changes nothing; a song changed meanwhile refuses the whole import', run: loopRepair},
+  {name: 'share 23: several things shared to ChartShark: a PDF that could not be read is still said after the package that follows it', run: loopSharedUnread},
+  {name: 'share 24: two packages shared at once: "Back up again" from the first is still said after the second', run: loopSharedPutBack},
 ];

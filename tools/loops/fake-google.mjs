@@ -60,7 +60,7 @@ function newCore(clientId, appBase){
     auth: {mode: 'ok', errorCode: 'server_error', expiresIn: 3599},
     /* who /about says is signed in (a loop changes it, sets it to null for an answer with no user, or fills it with rubbish) */
     account: {emailAddress: 'teacher@example.com', permissionId: '05124578963214785236'},
-    tokens: new Map(), issued: [], files: new Map(), sessions: new Map(), requests: [], faults: [], lost: [],
+    tokens: new Map(), issued: [], files: new Map(), sessions: new Map(), requests: [], faults: [], lost: [], late: [],
     offline: false, quotaFull: false, apiEnabled: true, maxPage: 0, latency: 0,
     /* Response headers page JavaScript may read across origins. Google's exact list is not known here. `location` (a resumable
        upload's session address) is listed because a resumable upload cannot work without it, but a loop may remove it to test an
@@ -73,6 +73,8 @@ function newCore(clientId, appBase){
     failNext(status, {reason, times = 1, match = () => true, retryAfter, body} = {}){ google.faults.push({status, reason, times, match, retryAfter, body}); },
     /* The request is carried out (a folder IS made, a file IS written) but its answer never arrives: the connection drops on the way back. */
     loseAnswerNext({times = 1, match = () => true} = {}){ google.lost.push({times, match}); },
+    /* The request is carried out the same way, but answered with this error (a busy Google AFTER it had saved the file). */
+    saveThenFail(status, {times = 1, match = () => true} = {}){ google.late.push({status, times, match}); },
     /* Seeding. byApp:false is a file this app did not create: under drive.file it is invisible to the app (404, never listed). */
     addFile({name, mimeType = 'application/octet-stream', parents = [], appProperties = {}, content, byApp = true, trashed = false, createdTime, modifiedTime} = {}){
       const id = newId(), t = now();
@@ -415,6 +417,12 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
       if(!out) throw new NotModelled(`fake-google: ${r.method()} ${u.pathname} is not modelled`);
       const lost = google.lost.find(f => f.times > 0 && f.match(e));
       if(lost){ lost.times--; google.lost = google.lost.filter(f => f.times > 0); finish(e, 'answer lost'); return route.abort('connectionreset'); }
+      const late = google.late.find(f => f.times > 0 && f.match(e));
+      if(late){
+        late.times--; google.late = google.late.filter(f => f.times > 0);
+        const [reason, message, domain] = FAULT[late.status];
+        return send(late.status, gErr(late.status, reason, message, {}, {domain}));
+      }
       return send(out[0], out[1], out[2], out[3]);
     }catch(err){
       if(err instanceof DriveError) return send(err.code, gErr(err.code, err.reason, err.message, err.extra));
@@ -512,6 +520,7 @@ export async function installFakeGoogle(context, {appBase, clientId: clientIdArg
  *    that still reaches the route with no body is answered 501, never read as empty. An empty media upload also arrives with no body
  *    in Chromium, so it is not refused.
  *  - A lost answer (loseAnswerNext) is the request carried out and then the connection reset; nothing else drops an answer part-way.
+ *    saveThenFail carries the request out and answers it with an error status instead.
  *  - Headers page JavaScript can read: content-length, content-type, date, server and location (so a resumable session address
  *    can be read). Retry-After is sent only when failNext asks for it and is not exposed unless a loop adds it to
  *    google.exposeHeaders. Google's real exposed-header list was not checked; a loop may remove `location` to test an app that

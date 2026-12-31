@@ -77,8 +77,12 @@ let newest = 0, newestRec = 0;
 export const newestChange = () => newest;
 /* The same for what a Drive sync carries (songs, setlists, collections and, since Part 3, ink pages), for the sync reminder. What a sync
    itself writes is in step with Drive and does not count (putAll's fromSync); syncPending() is the one way a sync says it left
-   something here that still has to go up. */
-export const newestRecordChange = () => newestRec;
+   something here that still has to go up. Its time is kept in localStorage too (this tablet only): the record it is about can be older
+   than the run's `ss-last-sync`, so after a reload the records alone would say all is sent. Nothing clears it: a later sync's
+   `ss-last-sync` is newer. */
+const PENDING = 'ss-sync-pending';
+const pendingAt = () => { try{ const t = Number(localStorage.getItem(PENDING)); return t > 0 && t <= Date.now() ? t : 0; }catch(e){ return 0; } };
+export const newestRecordChange = () => Math.max(newestRec, pendingAt());
 const RECORD_STORES = new Set(['songs', 'sets', 'colls', 'ink']);
 /* A record dated in the future (it came from a tablet with a wrong clock): READING it (at start, after a reload of the library) says
    nothing about when anything changed here, so it is ignored; WRITING it is a change made now, so any date ahead counts as now.
@@ -120,7 +124,11 @@ const seenRec = (st, v, read, key) => {
 /* A sync wrote here, or kept here, something of this tablet's own that is not on Drive yet (a merged page of marks it could not send,
    or one it sends only later in the run): a change to SYNC made now, so the sync reminder is honest if the run ends before it goes up.
    It is not a change to back up (the backup reminder's time does not move). */
-export const syncPending = () => { const t = Date.now(); if(t > newestRec){ newestRec = t; dispatchEvent(new Event('ss-changed')); } };
+export const syncPending = () => {
+  const t = Date.now();
+  try{ localStorage.setItem(PENDING, String(t)); }catch(e){}
+  if(t > newestRec){ newestRec = t; dispatchEvent(new Event('ss-changed')); }
+};
 export const put = async (st, k, v) => { await (MEM ? (MEM[st].set(k, v), Promise.resolve()) : tx(st, 'readwrite', s => s.put(v, k))); seenRec(st, v); };
 export const get = (st, k) => MEM ? Promise.resolve(MEM[st].get(k)) : tx(st, 'readonly', s => s.get(k));
 export const del = async (st, k) => { await (MEM ? (MEM[st].delete(k), Promise.resolve()) : tx(st, 'readwrite', s => s.delete(k))); if(st !== 'files') seen(Date.now(), RECORD_STORES.has(st)); };

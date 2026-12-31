@@ -124,7 +124,7 @@ export async function addFiles(fileList){
 }
 /* Android's file picker can hand over a PDF with no type and no .pdf in its name: its first bytes say what it is (a zip may hold a
    stored PDF near its start, so a zip is not one). A file that cannot be read counts as a PDF, so it is named "Could not read". */
-async function looksPdf(f){
+export async function looksPdf(f){
   if(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return true;
   try{
     const head = new TextDecoder('latin1').decode(await f.slice(0, 1024).arrayBuffer());

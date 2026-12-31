@@ -54,7 +54,7 @@ async function run(file){
   await apply(rows, ticked);
 }
 
-const noteOf = r => r.kind === 'twice' ? (r.song ? 'Same song twice in this file: only the first one is used' : 'Same PDF twice in this file: only the first one is used')
+const noteOf = r => r.kind === 'twice' ? (r.song ? 'Same song twice in this file: only one of them is used' : 'Same PDF twice in this file: only the first one is used')
   : r.kind === 'current' ? 'Already up to date' : r.kind === 'new' ? 'Not in your library' : r.by === 'name' ? 'Matched by its name only: tick it if it is the right song' : '';
 
 /* The list. Resolves to the set of row numbers ticked, or null for Cancel. */

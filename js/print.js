@@ -1,8 +1,30 @@
 import {esc, toast, modal, fileName, saveBlob, canShareFile, shareBlob} from './util.js';
-import {get, getInk, liveStrokes, songById, cropOf} from './store.js';
+import {get, getInk, liveStrokes, songById, cropOf, setRows, isMissing} from './store.js';
 import {gigOf} from './gigdate.js';
 import {stripActive} from './songpdf.js';
 import {drawn} from './drawguard.js';
+
+/* The stored chart of song `id`, for a job that goes on without one that fails (printing, Download all, Share, share import): null
+   when none is stored, {unreadable:true} when it will not read, else {buf} (no buf with `bytes` false). A tablet's storage can fail
+   once and then answer, so it is tried twice. When the song's own record will not read either, it is the storage as a whole: that
+   error is let out. */
+export async function storedChart(id, bytes = true){
+  for(let again = false;; again = true){
+    try{
+      const blob = await get('files', id);
+      return blob ? {size:blob.size, blob, buf:bytes ? await blob.arrayBuffer() : null} : null;
+    }catch(e){
+      if(!again){ await new Promise(r => setTimeout(r, 300)); continue; }
+      await get('songs', id);
+      return {unreadable:true};
+    }
+  }
+}
+/* A setlist row whose song has not arrived on this tablet is not printed or sent: the sentence that says so, or ''. */
+export function awayLine(st){
+  const n = new Set(setRows(st).filter(isMissing).map(it => it.id)).size;
+  return n ? `${n} song${n == 1 ? '' : 's'} in this setlist ${n == 1 ? 'is' : 'are'} not on this tablet yet and ${n == 1 ? 'was' : 'were'} left out.` : '';
+}
 
 /* A mark's colour for pdf-lib. One that is not #rrggbb (a damaged backup or sync) prints black: it must never fail the whole PDF. */
 const hexRgb = h => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)
@@ -87,6 +109,8 @@ export async function buildSetPdf(ids, withInk, opts = {}){
   /* The built-in PDF font only knows Western letters. Musical signs become their plain look-alikes; anything else it can't draw is dropped. */
   const known = new Set(font.getCharacterSet());
   const printable = str => [...str.replace(/♯/g, '#').replace(/♭/g, 'b').replace(/♮/g, 'n')].filter(ch => known.has(ch.codePointAt(0))).join('');
+  /* A line's width as drawn: letter by letter, because widthOfTextAtSize takes off kerning that drawText does not apply. */
+  const drawnWidth = (str, size) => [...str].reduce((sum, ch) => sum + font.widthOfTextAtSize(ch, size), 0);
   /* Annotations, then the crop, of one output page. box and rot describe the page as pdf-lib sees it. */
   const markPage = async (pg, box, rot, id, song, pn) => {
     /* Marks are stored as fractions of the page AS DISPLAYED (rotation applied), so every point goes through toPdf. */
@@ -95,10 +119,20 @@ export async function buildSetPdf(ids, withInk, opts = {}){
     for(const s of strokes){
       if(s.t === 'text'){
         if(!Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(s.size) || typeof s.text !== 'string') continue;
-        const px = s.size * dispW;
-        s.text.split('\n').map(printable).forEach((ln, k) => {
+        const lines = s.text.split('\n').map(printable);
+        let px = s.size * dispW, u = s.x;
+        /* The screen draws a note in another letter; this one is wider in places. A note that would pass the right edge of
+           what is shown (the page, or its crop) is drawn a little smaller, and if need be further left, never past the left. */
+        const cr = cropOf(song, pn), left = cr ? cr.x : 0, right = cr ? cr.x + cr.w : 1;
+        const wide = lines.reduce((max, ln) => Math.max(max, drawnWidth(ln, px) / dispW), 0);
+        if(u < right && u + wide > right){
+          const k = Math.max(.7, (right - u) / wide);
+          px *= k;
+          u = Math.min(u, Math.max(left, right - wide * k));
+        }
+        lines.forEach((ln, k) => {
           if(!ln) return;
-          const [x, y] = toPdf(box, rot, s.x, s.y + (.85 + 1.2 * k) * px / dispH);   // the baseline of line k
+          const [x, y] = toPdf(box, rot, u, s.y + (.85 + 1.2 * k) * px / dispH);     // the baseline of line k
           pg.drawText(ln, {x, y, size:px, font, color:hexRgb(s.c), rotate:degrees(rot)});
         });
         continue;
@@ -146,12 +180,13 @@ export async function buildSetPdf(ids, withInk, opts = {}){
   const leaveOut = (id, why) => { if(!left.some(x => x.id === id)) left.push({id, why}); };
   for(const id of ids){
     if(opts.cancelled && opts.cancelled()) return {bytes:null, locked, left, lockedPages, cancelled:true};
-    const blob = await get('files', id); if(!blob){ leaveOut(id, 'missing'); continue; }
-    const song = songById(id);
+    const got = await storedChart(id);
+    if(!got || got.unreadable){ leaveOut(id, got ? 'broken' : 'missing'); continue; }
+    const blob = got.blob, song = songById(id);
     /* Detected with isEncrypted, not by catching EncryptedPDFError: pdf-lib's bundled build throws it as a plain Error
        (instanceof and .name do not identify it). ignoreEncryption only lets the check run; the file is not copied. */
     let src;
-    try{ src = await PDFDocument.load(await blob.arrayBuffer(), {ignoreEncryption:true}); }
+    try{ src = await PDFDocument.load(got.buf, {ignoreEncryption:true}); }
     catch(e){ leaveOut(id, 'broken'); continue; }
     if(src.isEncrypted){
       const r = await protectedSong(id, blob);
@@ -189,15 +224,16 @@ export function printDialog(st, ids){
   const box = m.querySelector('.box');
   const name = setFileName(st);
   const save = bytes => {
+    const away = awayLine(st);
     const blob = new Blob([bytes], {type:'application/pdf'});
     saveBlob(blob, name);
     if(canShareFile(blob, name)){
-      box.innerHTML = `<h2 id="printDone">PDF saved</h2><p class="hint">${esc(name)} is in your downloads.</p><div class="btns"><button data-share>Share…</button><button class="pri" data-x>Done</button></div>`;
+      box.innerHTML = `<h2 id="printDone">PDF saved</h2><p class="hint">${esc(name)} is in your downloads.</p>${away ? `<p class="hint">${esc(away)}</p>` : ''}<div class="btns"><button data-share>Share…</button><button class="pri" data-x>Done</button></div>`;
       box.setAttribute('aria-labelledby', 'printDone');
       m.querySelector('[data-x]').onclick = () => m.remove();
       m.querySelector('[data-share]').onclick = () => shareBlob(blob, name);
       box.focus();
-    } else { m.remove(); toast('PDF saved'); }
+    } else { m.remove(); toast(away ? 'PDF saved. ' + away : 'PDF saved'); }
   };
   const titleOf = id => songById(id)?.title || 'A song';
   const WHY = {password:'needs a password, so it can\'t be printed.', broken:'could not be read, so it can\'t be printed.',
