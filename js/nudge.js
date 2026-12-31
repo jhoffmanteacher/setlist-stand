@@ -6,7 +6,8 @@ import {undoButtonHtml, undoLabel} from './undo.js';
 
 /* The backup reminder (Jonathan, 2026-11-21): shown when something has CHANGED since the last backup, and only then (not by days).
    "Changed" is any record in any store but `files` whose `updated` is later than the time of the last backup (`ss-last-backup`):
-   songs, setlists, collections, ink pages and deletion markers; settings in localStorage do not count. js/store.js keeps the
+   songs, setlists, collections, ink pages and deletion markers; settings in localStorage do not count. A record dated ahead of the
+   last backup (another tablet's clock) that was in it does not count either (`ss-backup-ahead`, js/store.js). js/store.js keeps the
    newest `updated` in memory (newestChange) as writes happen, so working this out costs nothing, and fires `ss-changed` when it
    moves, so the line below appears after any save without a reload. With songs and no backup ever it says so. A restore counts
    as a backup (js/backup.js sets `ss-last-backup`), so the restored library is not reported as changed until the next change.

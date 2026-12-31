@@ -80,19 +80,42 @@ export const newestChange = () => newest;
 export const newestRecordChange = () => newestRec;
 const RECORD_STORES = new Set(['songs', 'sets', 'colls', 'ink']);
 /* A record dated in the future (it came from a tablet with a wrong clock): READING it (at start, after a reload of the library) says
-   nothing about when anything changed here, so it is ignored; WRITING it is a change made now, so a date more than a day ahead counts as now.
+   nothing about when anything changed here, so it is ignored; WRITING it is a change made now, so any date ahead counts as now.
    Either way it can never sit above every real change and hide them, and it cannot keep a reminder on. */
-const AHEAD = 864e5;
-function seen(u, isRecord, read){
+function seen(u, isRecord, read, backedUp){
   const now = Date.now();
   u = timeOf(u);
-  if(u > now){ if(read) return; if(u > now + AHEAD) u = now; }       // a date still in the future cannot be a change that already happened: reading it counts for nothing
+  if(u > now){ if(read) return; u = now; }       // a date still in the future cannot be a change that already happened: reading it counts for nothing
   let moved = false;
-  if(u > newest){ newest = u; moved = true; }
+  if(!backedUp && u > newest){ newest = u; moved = true; }
   if(isRecord && u > newestRec){ newestRec = u; moved = true; }
   if(moved) dispatchEvent(new Event('ss-changed'));
 }
-const seenRec = (st, v, read) => { if(st !== 'files' && v && typeof v === 'object') seen(v.updated, RECORD_STORES.has(st), read); };
+/* Records dated ahead of a backup are in it, and their time comes later: without a note of them the reminder would come back then, with
+   nothing changed. `ss-backup-ahead` is {"store:key": updated} for those of the last backup; one read with that very `updated` is no change
+   to back up (the sync reminder is not touched). More than MAX_AHEAD: none are kept. */
+const AHEAD_KEY = 'ss-backup-ahead', MAX_AHEAD = 500;
+let ahead = {};
+function readAhead(){
+  try{ const v = JSON.parse(localStorage.getItem(AHEAD_KEY) || '{}'); ahead = isObj(v) ? v : {}; }catch(e){ ahead = {}; }
+}
+/* The records dated later than `since`, read before (or as) a backup is made. Never throws: at worst none are noted. */
+export async function aheadOf(since){
+  const list = {};
+  try{
+    for(const st of ['songs', 'sets', 'colls']) for(const r of await all(st)) if(r && timeOf(r.updated) > since) list[st + ':' + r.id] = r.updated;
+    for(const [k, v] of await inkEntries()) if(v && timeOf(v.updated) > since) list['ink:' + k] = v.updated;
+  }catch(e){ return {}; }
+  return list;
+}
+/* Kept with the time of a complete backup; replaces what the one before noted. */
+export function saveAhead(list){
+  const n = Object.keys(list).length;
+  try{ if(n && n <= MAX_AHEAD) localStorage.setItem(AHEAD_KEY, JSON.stringify(list)); else localStorage.removeItem(AHEAD_KEY); }catch(e){}
+}
+const seenRec = (st, v, read, key) => {
+  if(st !== 'files' && v && typeof v === 'object') seen(v.updated, RECORD_STORES.has(st), read, read && v.updated !== undefined && ahead[st + ':' + (key === undefined ? v.id : key)] === v.updated);
+};
 /* A sync wrote here, or kept here, something of this tablet's own that is not on Drive yet (a merged page of marks it could not send,
    or one it sends only later in the run): a change to SYNC made now, so the sync reminder is honest if the run ends before it goes up.
    It is not a change to back up (the backup reminder's time does not move). */
@@ -291,12 +314,15 @@ export async function load(){
   state.gone = new Set(okSongs.filter(s => s.deleted).map(s => s.id));   // a record that could not be read is in neither: it counts as not here, not as deleted
   state.sets = okSets.filter(s => !s.deleted).sort((a, b) => timeOf(b.created) - timeOf(a.created));
   state.colls = okColls.filter(c => !c.deleted && typeof c.name === 'string').sort(compareColls);
-  for(const r of [...okSongs, ...okSets, ...okColls]) seenRec('songs', r, true);        // the newest change among the records read here (ink pages: initChanged)
+  readAhead();
+  for(const [st, list] of [['songs', okSongs], ['sets', okSets], ['colls', okColls]]) for(const r of list) seenRec(st, r, true);        // the newest change among the records read here (ink pages: initChanged)
   return unread;
 }
 /* Reads the ink pages' newest `updated` once at start (after the first draw: it must not slow the Library down). */
 export async function initChanged(){
-  for(const r of await all('ink')) seenRec('ink', r, true);
+  const pages = await inkEntries();
+  readAhead();
+  for(const [k, v] of pages) seenRec('ink', v, true, k);
 }
 /* Collections A to Z by name (case and accents ignored, numbers as numbers), the same ties as everywhere: by id. */
 const COLL_COLLATOR = new Intl.Collator(undefined, {sensitivity:'base', numeric:true});

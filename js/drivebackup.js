@@ -15,7 +15,7 @@
    A copy that lacks a chart this tablet could not read is marked `part`. It does not count: the reminder stays, and Drive's newest
    FULL copy is the one that decides, so a healthy tablet makes one at its next sync. This tablet still notes that it sent one. */
 import {makeBackup, backupName, LAST_BACKUP} from './backup.js';
-import {all, get} from './store.js';
+import {all, get, aheadOf, saveAhead} from './store.js';
 import {putFile, trashFile, ensureBackups, findBackups, listBackups} from './driveops.js';
 import {daysAgo, lastBackup} from './nudge.js';
 import {DriveError} from './drive.js';
@@ -75,7 +75,7 @@ export async function driveBackup(ctx, stopped){
     const {bytes, any} = await inventory();
     if(!any) return {state:'notdue'};                               // an empty tablet has nothing to keep (Back up everything says the same); an empty copy must never push a good one out
     if(bytes > limits.maxBytes) return {state:'toobig', mb:mb(bytes)};
-    const began = Date.now();
+    const began = Date.now(), ahead = await aheadOf(began);      // read before packing: an edit made while the copy goes up is not in it
     ctx.say('Making a backup copy…');
     const made = await makeBackup({say:ctx.say, get stopped(){ return stopped(); }});
     if(!made) return {state:'stopped'};
@@ -87,7 +87,7 @@ export async function driveBackup(ctx, stopped){
     /* It is in Drive: only now does this tablet remember it, and count it as a backup (the time packing began, so a change made while
        it was being sent still shows the reminder), unless it lacks a chart. */
     try{ localStorage.setItem(DRIVE_BACKUP, String(began)); }catch(e){}
-    if(!part) try{ if(!(lastBackup() >= began)) localStorage.setItem(LAST_BACKUP, String(began)); }catch(e){}      // lastBackup(): a stored time far in the future counts as never, and is replaced
+    if(!part) try{ if(!(lastBackup() >= began)){ localStorage.setItem(LAST_BACKUP, String(began)); saveAhead(ahead); } }catch(e){}      // lastBackup(): a stored time far in the future counts as never, and is replaced
     let removed = 0;
     try{ removed = await prune(dir, sent.id, signal); }catch(e){ removed = -1; }
     return {state:'saved', name:copyName(began), mb:mb(made.blob.size), skipped:made.skipped, left:made.left, unread:made.unread, removed};

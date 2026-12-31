@@ -1,7 +1,7 @@
 import {esc, toast, saveBlob, hooks, busy, modal, pdfPageCount, MAX_PAGES} from './util.js';
 import {explainError} from './errors.js';
 import {gigOf} from './gigdate.js';
-import {get, all, inkEntries, load, state, upgradeSong, upgradeSet, upgradeColl, upgradeInk, liveStrokes, cleanMark, oldId, ensureHashes, putAll, sha256, ID_RE} from './store.js';
+import {get, all, inkEntries, load, state, upgradeSong, upgradeSet, upgradeColl, upgradeInk, liveStrokes, cleanMark, oldId, ensureHashes, putAll, sha256, ID_RE, aheadOf, saveAhead} from './store.js';
 import {timeOf} from './recdate.js';
 import {crc32, readCapped, directoryProblem, NOT_PACKAGE, TOO_MANY, mb} from './zipread.js';
 import {planRestore, buildKeeps, ifUpdatedOf} from './restoreplan.js';
@@ -145,6 +145,13 @@ function showLeft(others, unread){
   m.querySelector('[data-x]').onclick = () => m.remove();
 }
 
+/* Everything here is in a backup as of now: the time, and the records dated ahead of it (js/store.js saveAhead). */
+async function noteBackup(){
+  const at = Date.now();
+  try{ localStorage.setItem(LAST_BACKUP, String(at)); }catch(e){}      // at once: the download has started
+  saveAhead(await aheadOf(at));
+}
+
 /* Back up: a box says what it is doing ("Packing song 12 of 74…", then the percentage of the file) and has Stop, which
    works at any point and saves nothing (and leaves "last backup" as it was). */
 export async function backupNow(b){
@@ -161,7 +168,7 @@ export async function backupNow(b){
       const {skipped, noPdf, unread, left} = made;
       saved = true;
       toast(skipped ? `Backup saved. ${skipped == 1 ? '1 song had' : skipped + ' songs had'} no PDF and ${skipped == 1 ? 'was' : 'were'} left out.` : 'Backup saved');
-      if(!unread.length) try{ localStorage.setItem(LAST_BACKUP, String(Date.now())); }catch(e){}
+      if(!unread.length) await noteBackup();
       if(left.length || noPdf.length || unread.length) showLeft([...noPdf, ...left], unread);
     }
   }
@@ -342,7 +349,7 @@ export async function restoreFrom(f, render, {drive = false} = {}){
     /* A restored library counts as backed up until the next change: the restored records are not "changes since the last backup".
        Only when the backup holds everything now here: not when copies were kept, nor when songs, setlists or collections that are
        not in the backup stay on this tablet (they are in no backup yet). */
-    if(!keep.charts && !keep.sets && !plan.anyStays) try{ localStorage.setItem(LAST_BACKUP, String(Date.now())); }catch(e){}
+    if(!keep.charts && !keep.sets && !plan.anyStays) await noteBackup();
   }catch(err){
     return stop(err && err.name === 'StaleWrite' ? 'Something on this tablet changed while the restore was waiting. Nothing was changed. Try the restore again.'
       : explainError(err, 'Could not restore that backup. Nothing was changed.'));
