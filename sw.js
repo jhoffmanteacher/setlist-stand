@@ -21,7 +21,7 @@
  *   answer is a redirect to ./?shared=1, where js/sharein.js reads the inbox once and empties it. Limits: SHARE_LIMITS.
  * - All URLs are relative because the app is served from /setlist-stand/.
  */
-const VERSION = '2026-12-31-2';
+const VERSION = '2026-12-31-3';
 const CACHE = `setlist-stand-${VERSION}`;
 
 const PRECACHE = [
@@ -43,6 +43,8 @@ const PRECACHE = [
   'js/dropconfig.js',
   'js/dropsend.js',
   'js/dropui.js',
+  'js/qr.js',
+  'js/scan.js',
   'js/library.js',
   'js/newversion.js',
   'js/chartfile.js',
@@ -123,6 +125,8 @@ const PRECACHE = [
   'vendor/pdf.worker.min.js',
   'vendor/pdf-lib.min.js',
   'vendor/jszip.min.js',
+  'vendor/qr/index.js',
+  'vendor/qr/decode.js',
   'vendor/tesseract/tesseract.min.js',
   'vendor/tesseract/worker.min.js',
   'vendor/tesseract/tesseract-core-lstm.js',
@@ -144,13 +148,13 @@ const PRECACHE = [
    path as written in PRECACHE, so './' and 'index.html' (the same file) are two lines. */
 const HASHES = {
   './': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
-  'css/app.css': '244ce0346c888e87b7c154a2a236c28d75539a576562d4800fe8e98b0eae0c23',
+  'css/app.css': '9c623f74b341fdd8927610b3c0184707a10a8a55d165b9440e3b0edcbc232a9c',
   'icons/apple-touch-icon.png': 'b8e5bdb080ce8ec1117ad06b15ff7b4eb9b0cb6ee03d27de7099c4137466b573',
   'icons/icon-192.png': '09c8de4951894e45244aad76b586f20b3213410b4e8cf721d053d6ae0d405311',
   'icons/icon-512.png': 'f8b571ad44241adf748fef5fd47cc1aeb87bc4a2a08317a7178c819a2d1b106a',
   'icons/icon-maskable-512.png': '5c54bb1736fc0d4941b24b85aed9e9f1729e23f70bf6806903e06b58775ea4be',
   'index.html': '6bf597948d4ac1131ede82803d88aa4b0c8ecdf44696e74c045512e443ad8e90',
-  'js/appmenu.js': '5402d50a0c2fe16f76a1d56a4b1f02e32a73f1b2558b6f4b754bd818e2f9bdb6',
+  'js/appmenu.js': '7d9905280c072d42f52f7f6b0c86e854269b78190a1a9abd22ce1b8a2f2e19cb',
   'js/autocrop.js': '484850d46faa7b4954cb7e12ef3fa850b777e0bb0c29e459d9ceebefdc71af0d',
   'js/awake.js': 'c6cb017db3f202560a0b7a0f89437b3645edaee8883d86934ad15a9d55dc1b7a',
   'js/azstrip.js': '59ed96b60694ab504c163f9aaf8fac0cdee5554b54cb23b1249404c59a0d1e2f',
@@ -180,10 +184,10 @@ const HASHES = {
   'js/driveconfig.js': '40d2d34a011e08376794c6b50996c4ce05df8d379f1432620296e6277347bea0',
   'js/driveops.js': '34566ea8c68d755def91d4decd6146a947281a04e1942357dd58a9cc1272194f',
   'js/drop.js': 'f8de9b606aaae72032bc68feae316a06bd956c40044bb1430ada72aba0f3e5cf',
-  'js/dropcode.js': '88782c3179fe9949097999d923e3400e1363618f7983016ff1dccce865696773',
+  'js/dropcode.js': '557ab6bd6dfaf3826fc42e8ec89b9c815be326feab7c0c5efc3d4af6cf0325c5',
   'js/dropconfig.js': 'd1a972d07148762c7956ea62f7037e9f3c2814bf6bf90f2819f3b1b178f1c69c',
   'js/dropsend.js': '69e6f7b2e5fd25cc76569b8a7d72ac54709e6d3ee3ad3151c65362d3d9145878',
-  'js/dropui.js': '4608f790bd41e25f658c5642dd21273f4cb3091d0ceb14348e6cdb6b844bf664',
+  'js/dropui.js': 'a900a6fa4c96ec069ad48d5cea8576df08b74b35af71cd912c4c3924b7e027eb',
   'js/errors.js': '55ee81614f4a40dbb33e74c8e2c900918b764489e4c27ba375c2c48413b6fd7a',
   'js/gigdate.js': '643caf285e01f169211f68007f0cf97bd6b8a8df6746fe27afa0708dcbb5a4fd',
   'js/gigui.js': '0cbfbe5f492640776327facd541029c4e88cc8b4e19f411c19382e61cb7a8a96',
@@ -205,12 +209,14 @@ const HASHES = {
   'js/pedal.js': 'efdd5dd64abc278da22faa359a183aef91f4e8aff02dddd3c8318b7b1d6c6214',
   'js/prerender.js': '1ce6280869b648377013b5b9a37ab7b80853f6c25b1c4b5e710cc9d5a6947405',
   'js/print.js': 'c9ff3e017d0d8d48f348901696d0c1fd2f1a6acc0ec91238ddd7b5ab981e5346',
+  'js/qr.js': 'f872a5783558ada70ec7540334c0062a887c01cbfef0b80345038df656df0573',
   'js/readycheck.js': 'e1a41046bd27f9f570d5c8ce33630dd8c068c3b8897ce7bbf88ecac0c0874144',
   'js/recdate.js': 'ff05ffb15cbdd1da70f482f3c1d98de5b391723fa383363e5a602bd098758e2a',
   'js/reformat.js': '2c3fa8c2c76604a16410d34fb4839212aa55b34b3f7fd105f4fb32e5ecc0dac0',
   'js/restoreask.js': '5a455f521fb06481df08a1ac328eddb0d5f07a7cb32d26023a64ebcd23407fe6',
   'js/restoreplan.js': '326672ed948d5165cab38b30f576902549e51d046732e74bf58f00f81f070715',
   'js/saving.js': '2b9234b085063277e2b9b6884ce61bcba263223301f2bfaf5907a45d30297eea',
+  'js/scan.js': '74a561004cef9d603163a71bfa36e5ab8b8b822a4fdee97805dc6e0450751583',
   'js/setlistpdf.js': '24f339a5a4bbdfb6166b22998a4cdc30d120bda7cadc607efd6c661f02144b34',
   'js/setlists.js': '21c627d3c9ed4d67f3cc14c3c3be89beaef93fa6b841712bd75835a99fea8dc9',
   'js/setlisttext.js': 'd995782e16611e124f37c39648de459e7a6982c4fc3fd5f7b288e9b12fb79c84',
@@ -236,7 +242,7 @@ const HASHES = {
   'js/syncplan.js': '2f3700099636d75e7635f5191f91c9e265be3c1f8b146cae1a98a8cbef67fea5',
   'js/syncui.js': '31678532cbd02bc16c1871a6e33feaf343fce114a79c69e506a27cc411f4c2f7',
   'js/undo.js': '10bcc5c27a5dd4ac91532ae92abfdb3b1e18828e004a532879672630b0b368a8',
-  'js/util.js': '585934dc503ed73a0e385a938c8c772239b7685c26ba5df14dfdf1fc88e3159a',
+  'js/util.js': '7e5f6ad901cc73273ef3fae654948ac196e81a49c5e60bb0152ecaa891dd699e',
   'js/viewer.js': 'b65e659d393200e79a3791e0923296613c2da02b7459c9ec3c7f06ef3a574385',
   'js/zipread.js': 'f44b61033558a06d8b1f55ec50bcf4d33641d31722c689a4e551c2c1c4c1afd9',
   'js/zoom.js': '5d379fb316befc2a6c00a646f8b071a20e48ac4951fdcacd6d37083b6e1e03c7',
@@ -250,6 +256,8 @@ const HASHES = {
   'vendor/pdf-lib.min.js': '0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f',
   'vendor/pdf.min.js': '5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946',
   'vendor/pdf.worker.min.js': 'feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b',
+  'vendor/qr/decode.js': '9d7c0bb9a53cf58db5499b437a92512847d560d2ac20eebfb17b1e3820552f29',
+  'vendor/qr/index.js': '3e3d38c37ecc5691b1edcc5b0dd6882b78280dc7f2130168bd7df074d1b21e47',
   'vendor/tesseract/eng.traineddata': '5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747',
   'vendor/tesseract/tesseract-core-lstm.js': '48a3ee8e00924cb8c7f0cc0d099b1318fea120af56b3ee8fb3a70dd2311806c2',
   'vendor/tesseract/tesseract-core-lstm.wasm': '220e2e87551edccb85519796a170469f8ab2a8055216789e3b8b1ada18b7bc2b',

@@ -12,6 +12,14 @@ export const PLAIN = 1000000 - 28, MAX_PARTS = 100, MAX_DROP = PLAIN * MAX_PARTS
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => ALPHABET[b & 31]).join('');
 export const showCode = code => code.slice(0, 4) + '-' + code.slice(4);
 
+/* What the QR code beside a code says, and the only thing Scan takes. A made-up address on purpose: a camera app finds nothing
+   to search for or visit, so the code is not handed to a search engine. Capitals and a colon only, which QR codes store compactly. */
+const QR_HEAD = 'CHARTSHARK:';
+const QR = new RegExp(`^${QR_HEAD}([${ALPHABET}]{8})$`);
+export const qrText = code => QR_HEAD + code;
+/* -> the 8 characters, or null for anything that is not exactly qrText() of a code. */
+export const readQr = text => { const m = typeof text === 'string' && QR.exec(text); return m ? m[1] : null; };
+
 const swap = s => s.replace(/O/g, '0').replace(/[IL]/g, '1');
 const DASH = '\\u002D\\u2010-\\u2015';
 const EDGE = `\\p{L}\\p{N}${DASH}`;      // what a code inside a message must not touch

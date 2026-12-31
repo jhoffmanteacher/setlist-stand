@@ -25,9 +25,10 @@ export const SENTENCE = {
 export const SHARING_STOPPED = 'Sharing stopped. That code no longer works.', SEND_STOPPED = 'Stopped. No code was made.';
 export const HOUR = 3600e3;
 
-/* A tablet on the drop-off. share: the tablet whose server this one also talks to. init: scripts run before the app. */
-export async function tablet(ctx, {share = null, name = share ? 'B' : 'A', fixtures = false, init = []} = {}){
-  const s = await ctx.session({serviceWorkers: process.env.SS_BROWSER === 'webkit' ? 'block' : 'allow'});
+/* A tablet on the drop-off. share: the tablet whose server this one also talks to. init: scripts run before the app.
+   opts: more for the session (a browser of its own with a pretend camera, a phone's window). */
+export async function tablet(ctx, {share = null, name = share ? 'B' : 'A', fixtures = false, init = [], opts = {}} = {}){
+  const s = await ctx.session({serviceWorkers: process.env.SS_BROWSER === 'webkit' ? 'block' : 'allow', ...opts});
   const drop = await installFakeFirestore(s.context, {name, ...(share ? {share: share.drop} : {})});
   for(const [fn, arg] of init) await s.context.addInitScript(fn, arg);
   await s.goto('');

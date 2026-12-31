@@ -22,6 +22,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {FIX, TMP, assert, sleep, sha256, snapshot, diff, restoreZip, JSZip, WEBKIT, openAppMenu, openImport, menuSettled} from './harness.mjs';
 import {installFakeFirestore} from './fake-firestore.mjs';
+import {SPY, live, camError, CAM} from './scan-kit.mjs';
 import {openTablet, syncTap, libraryOf, readDrive, reportCounts} from './sync-two.mjs';
 import {openOn, closeViewer, uiLine, pageOf, entriesOf, PEN} from './sync-ink-kit.mjs';
 
@@ -163,8 +164,9 @@ async function dialogScreen(page, rec, def){
     let open = await modalCount(page), closed = true;
     for(let i = 0; i < open + 1 && await modalCount(page); i++){
       const before = await modalCount(page);
+      const scan = await topModal(page).evaluate(m => m.classList.contains('scanbox')).catch(() => false);
       await topModal(page).locator('.btns [data-x]').first().tap({timeout: 3000}).catch(() => {});
-      await sleep(250);
+      await sleep(scan ? 450 : 250);       // for 400 ms after the scan box's Cancel, a tap in the box under it is a double tap's second
       if(await modalCount(page) >= before){ closed = false; break; }
     }
     rec.ok(`${tag}: closes by a tap on its Cancel`, closed && !(await modalCount(page)), `${await modalCount(page)} dialog(s) still open`);
@@ -198,14 +200,22 @@ const SCREENS = [
     last: null},
   {name: 'Your code', open: async p => {
       await toLib(p); await p.locator('#libList [data-songmenu="ph-long"]').tap(); await p.locator('[data-item="share"]').tap();
-      await p.locator('.modal [data-getcode]').tap(); await p.locator('.modal.codebox [data-code]').waitFor({timeout: 30000}); },
-    last: null},
+      await p.locator('.modal [data-getcode]').tap(); await p.locator('.modal.codebox [data-code]').waitFor({timeout: 30000});
+      await p.locator('.modal.codebox [data-qr] svg').waitFor(); },
+    last: '[data-qr] svg', lastAct: 'none', lastOk: async p => topModal(p).evaluate(m => { const q = m.querySelector('[data-qr] svg').getBoundingClientRect(), b = m.querySelector('.box').getBoundingClientRect();
+      return q.width >= 150 && Math.abs(q.width - q.height) < 1 && q.left >= b.left && q.right <= b.right; }), lastWhy: 'the QR code is small, not square or wider than its box'},
   {name: 'Get charts with a code', open: async p => {
       await p.evaluate(until => localStorage.setItem('ss-codes', JSON.stringify([
         {code: 'KX4P7MTR', id: '0123456789abcdef0123456789abcdef', parts: 1, label: 'The Extremely Long Song Name That Goes On and On for a Very Long Time', until},
         {code: 'WWWWMMMM', id: 'fedcba9876543210fedcba9876543210', parts: 1, label: 'Thursday Jazz Trio at the Harbor Summer Series Opening Night', until}])), Date.now() + 20 * 3600e3);
-      await toLib(p); await openAppMenu(p, 'getcode', {tap: true}); await p.locator('.modal.getcode .codes').waitFor(); },
+      await toLib(p); await openAppMenu(p, 'getcode', {tap: true}); await p.locator('.modal.getcode .codes').waitFor();
+      assert(await p.locator('.modal.getcode [data-showcode]').count() === 2, 'no Show button on each code sent'); },
     last: '[data-stopcode]', lastOk: async p => /Tap again/.test(await topModal(p).locator('[data-stopcode]').last().innerText()), lastWhy: 'Stop sharing did not ask for its second tap'},
+  {name: 'Scan box, camera refused', open: async p => { await scanBox(p, 'reject:NotAllowedError'); await camError(p, CAM.refused, 'phone'); },
+    last: '[data-err]', lastAct: 'none', lastOk: async () => true},
+  {name: 'Scan box, with a picture', open: async p => { await scanBox(p, 'canvas'); await live(p); },
+    last: 'video[data-cam]', lastAct: 'none', lastOk: async p => topModal(p).evaluate(m => { const v = m.querySelector('video'), r = v.getBoundingClientRect();
+      return getComputedStyle(v).objectFit === 'cover' && r.height <= innerHeight * .6 && r.height >= 60; }), lastWhy: 'the camera picture is not "cover", or takes more than about half the height'},
   {name: 'Google Drive box', open: async p => { await toLib(p); await openAppMenu(p, 'drive', {tap: true}); await p.locator('.modal.drivebox').waitFor(); },
     last: '#driveCtl button, #driveCtl p', lastAct: 'none', lastOk: async () => true},
   {name: 'Restore this backup? question', open: async p => { await toLib(p); await p.setInputFiles('#restoreFile', await backupFile()); await p.locator('.modal.restoreask').waitFor({timeout: 120000}); },
@@ -241,6 +251,16 @@ const SCREENS = [
       await toLib(p); await p.locator('#tSets').tap(); await p.locator('.modal fieldset.checks').waitFor({timeout: 6000}); },
     last: 'fieldset.checks input[type=checkbox]', lastOk: async (p, was) => (await topModal(p).locator('fieldset.checks input').last().isChecked()) !== was, lastWhy: 'the last box did not change'},
 ];
+
+/* "Get charts with a code" -> Scan, with the pretend camera of scan-kit.mjs doing `kind`; Cancel and Scan reach 44 px */
+async function scanBox(p, kind){
+  await toLib(p); await openAppMenu(p, 'getcode', {tap: true}); await p.locator('.modal.getcode [data-scan]').waitFor();
+  await p.evaluate(k => { window.__gum = k; }, kind);
+  await p.locator('.modal.getcode [data-scan]').tap(); await p.locator('.modal.scanbox [data-say]').waitFor({state: 'attached'});
+  await sleep(300);
+  const low = await p.evaluate(() => [...document.querySelectorAll('.modal.scanbox .btns button, .modal.scanbox .againrow button, .modal.getcode [data-scan]')].filter(b => b.getBoundingClientRect().width && b.getBoundingClientRect().height < 43.5).map(b => b.textContent));
+  assert(!low.length, 'buttons under 44 px: ' + low.join(', '));
+}
 
 /* the strip: every letter drawn at least 14 px high and clear of its neighbours, at the top, the middle and the foot of the page */
 async function stripState(page){
@@ -296,6 +316,7 @@ async function runSize(ctx, [W, H], out){
   /* "Your code" needs a send: the drop-off is the stand-in. (WebKit cannot intercept a request from a page a service worker controls.) */
   const rec = recorder(), session = await ctx.session({viewport: {width: W, height: H}, screen: {width: W, height: H}, hasTouch: true, isMobile: true, deviceScaleFactor: 2, serviceWorkers: WEBKIT ? 'block' : 'allow'});
   await installFakeFirestore(session.context);
+  await session.context.addInitScript(SPY);
   const info = {};
   try{
     const {page} = session;

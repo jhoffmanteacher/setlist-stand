@@ -677,7 +677,7 @@ const IMPORT_BOX = [
   ['paste', 'Paste chords', 'Make a clean chart from chords copied off a web page'],
   ['web', 'From a website or another app', 'Share chords or PDFs from a browser: Android, and iPad Shortcuts'],
   ['split', 'Split a songbook', 'Cut one big PDF into separate songs'],
-  ['getcode', 'Get charts with a code', 'Someone sent you a code from their ChartShark'],
+  ['getcode', 'Get charts with a code', 'Type or scan a code from another ChartShark'],
   ['import', 'Import a share package', 'Add songs from a file someone sent you'],
   ['chartupdate', 'Import chart updates', 'Replace charts with cleaned-up versions from one file'],
   ['setlist', 'Setlist from a file', 'Make a setlist from a text file or PDF list']];
@@ -685,7 +685,7 @@ const IMPORT_BOX = [
 const APP_ITEMS = (hintSync, coll = '') => [
   ['import', 'Import', 'PDFs, pasted chords, a songbook, a share package, a setlist'],
   ['share', 'Share songs', 'Send charts to another ChartShark user'],
-  ['getcode', 'Get charts with a code', 'Someone sent you a code from their ChartShark'],
+  ['getcode', 'Get charts with a code', 'Type or scan a code from another ChartShark'],
   ['sync', 'Sync with Google Drive', hintSync],
   ['backup', 'Back up everything', 'Save one file with every PDF, setlist and note'],
   ['restore', 'Restore from backup', 'Bring your library back from a backup file'],
