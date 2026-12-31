@@ -865,8 +865,33 @@ async function layoutLoop(ctx){
   } finally { await s.close(); }
 }
 
+/* A chord far to the right of a short tab: the stretches between them draw nothing, so they leave no empty lines either. */
+async function farChordLoop(ctx){
+  const s = await ctx.session();
+  try{
+    const {page} = s;
+    await s.goto();
+    await openBox(page);
+    await fill(page, {text: 'G' + ' '.repeat(1899) + 'D\ne|--0--|\nwords after the tab', song: 'Far Chord', artist: ''});
+    await page.click('.pastebox [data-ok]');
+    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+    const made = (await songs(page)).find(x => x.song === 'Far Chord');
+    const at = await page.evaluate(async bytes => {
+      const doc = await pdfjsLib.getDocument({data: new Uint8Array(bytes)}).promise, out = {pages: doc.numPages};
+      for(const it of (await (await doc.getPage(1)).getTextContent()).items) if(['G', 'D', 'e|--0--|'].includes(it.str.trim())) out[it.str.trim()] = it.transform[5];
+      doc.destroy();
+      return out;
+    }, await storedBytes(page, made.id));
+    const line = at.G - at['e|--0--|'];
+    assert(at.pages === 1 && line > 0 && at.D !== undefined, 'the chart does not hold both chords and the tab: ' + JSON.stringify(at));
+    assert(at['e|--0--|'] - at.D < 2.5 * line, `the far chord is ${Math.round((at['e|--0--|'] - at.D) / line)} lines under the tab`);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}
+
 export const loops = [
   {name: 'pastechords 12: chords over a wide tab wrap with it at the same columns, at a bar line, never through a chord; a section name is never left alone at the foot of a page', run: layoutLoop},
+  {name: 'pastechords 13: a chord far to the right over a short tab leaves no run of empty lines', run: farChordLoop},
   {name: 'pastechords 5: ♯ ♭ ♮ are read and printed as # b n, never "?"; quick typing draws the pages once, and Add inside that pause saves the current text', run: signsAndPauseLoop},
   {name: 'pastechords 6: chords that end in a bracket and every common spelling are read, moved, listed, simplified and given the right key and capo shapes', run: spellingLoop},
   {name: 'pastechords 7: labels in front and chords written together are read and moved, words stay words, and a line left behind is noticed', run: joinedLoop},

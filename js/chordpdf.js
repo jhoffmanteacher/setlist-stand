@@ -81,11 +81,11 @@ function blocks(rows, w){
       while(rows[i + 1] && rows[i + 1].kind === 'tab') run.push(rows[++i].text);
       const lines = [], more = () => chords.trim() || run.some(t => t.length);
       while(more()){
-        const b = above && (chords.length > w || run.some(t => t.length > w)) ? tabCut(chords, run, w) : w;
+        const b = above && (chords.length > w || run.some(t => t.length > w)) ? tabCut(chords, run, w) : w, had = lines.length;
         if(chords.slice(0, b).trim()) lines.push({kind:'chords', text:chords.slice(0, b).trimEnd()});
         if(run.some(t => t.length)) lines.push(...run.map(t => ({kind:'tab', text:t.slice(0, b)})));
         chords = chords.slice(b); run = run.map(t => t.slice(b));
-        if(more()) lines.push({kind:'blank', text:''});
+        if(lines.length > had && more()) lines.push({kind:'blank', text:''});      // no run of empty lines before a chord far to the right
       }
       out.push({lines}); continue;
     }

@@ -603,6 +603,8 @@ const FAULTS = [
     loop: 'pastechords 12', why: 'chords over a wide tab wrap on their own and stand over the wrong bar'},
   {id: 'chart-name-left-at-foot', file: 'js/chordpdf.js', find: 'while(j < bl.length && above <= full && (bl[j].keep || blank(bl[j]))) above += height(bl[j++]);', replace: '',
     loop: 'pastechords 12', why: '"[Chorus]" with a blank line under it is left alone at the foot of a page'},
+  {id: 'chart-far-chord-empty-lines', file: 'js/chordpdf.js', find: 'if(lines.length > had && more())', replace: 'if(more())',
+    loop: 'pastechords 13', why: 'a chord far to the right over a short tab leaves a page of empty lines'},
   {id: 'pdf-text-raised-7-loose', file: 'js/pdftext.js', find: '  glueTails(lines);\n  return lines;', replace: '  return lines;',
     loop: 'reformat 9', why: 'a small raised 7 or sus4 becomes a line of its own, away from its chord'},
   {id: 'pdf-text-words-under-glued', file: 'js/pdftext.js', find: '        if(at - it.y > 1.5 && hasWords(lines[i])) continue;\n', replace: '',
