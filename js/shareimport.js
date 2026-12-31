@@ -5,11 +5,12 @@
    names songs in the package), every PDF (present, its SHA-256 equal to the one recorded, opens in pdf.js, counted as it is
    read so a small file that inflates huge is stopped at a cap), every crop (bad parts are dropped, the rest kept). Songs the
    library already has (same SHA-256) are matched and left exactly as they are; nothing in this library is ever changed or
-   replaced. A song that comes with pen marks and notes (ink/<id>.json, js/shareink.js; every mark rebuilt and checked) is matched
+   replaced. The one exception: a song here whose PDF is missing or will not read gets the package's copy of that very PDF back
+   (same SHA-256); its record is written back as it is. A song that comes with pen marks and notes (ink/<id>.json, js/shareink.js; every mark rebuilt and checked) is matched
    only when the song here has the same marks too; otherwise it is added as a song of its own. Then ONE putAll() writes the new
    songs, their PDFs, their marks and the setlist: all or nothing. */
 import {esc, toast, modal, unique, hooks, pdfPageCount} from './util.js';
-import {state, putAll, load, newSong, sha256, ensureHashes, cleanCrop, inkRecord} from './store.js';
+import {state, get, putAll, load, newSong, sha256, ensureHashes, cleanCrop, inkRecord} from './store.js';
 import {displayName, cutName, compareSongs, markedNamer, MARKED_TAIL} from './names.js';
 import {readMarks, checkMarks, marksPrint} from './shareink.js';
 import {explainError} from './errors.js';
@@ -19,6 +20,7 @@ import {SHARE_VERSION, limits, unpacked} from './sharepack.js';
 import {crc32, readCapped, mb, declaredSize, directoryProblem as zipDirectoryProblem, willNotRead, cannotRead, NOT_PACKAGE, TOO_MANY} from './zipread.js';
 import {clearUndo} from './undo.js';
 import {packageInPdf} from './sharepdf.js';
+import {storedChart} from './print.js';
 export {crc32, readCapped, mb, NOT_PACKAGE, TOO_MANY};         // chartfile.js and the tests read them from here
 export {limits};                                               // one list for both sides (js/sharepack.js)
 
@@ -60,7 +62,8 @@ function checkShare(d){
 }
 
 /* Reads and checks a package. Resolves to {error} (a plain sentence; nothing was changed) or a plan:
-   {fresh:[{ps, bytes, hash, pages, crop, title, version, marks, second}], matched, dropped, droppedMarks, setlist, target}
+   {fresh:[{ps, bytes, hash, pages, crop, title, version, marks, second}], repairs:[{id, hash, updated, bytes}], matched, dropped, droppedMarks, setlist, target}
+   repairs: songs here whose PDF is missing or will not read, with the package's copy of it;
    fresh: songs to add (marks: Map page -> marks, or null; second: this library has the chart, so it goes in as another version);
    matched: how many of the package's songs it already has; dropped, droppedMarks: crops and marks thrown away; target: package
    song id -> {id} (a song already here) or {fresh: index into `fresh`}. */
@@ -69,7 +72,7 @@ export async function readPackage(file, isStopped = () => false){
   const damaged = err => /crc|corrupt/i.test(String(err && err.message));
   /* A file bigger than the PDFs and share.json may be together is refused before it is read at all. */
   if(file.size > limits.maxPdfBytes + limits.maxJson + limits.maxInk) return bad(`That package is too big: more than ${mb(limits.maxPdfBytes)}.`);
-  let zip;
+  let zip, storage = null;                              // storage: the error of a tablet whose storage is not answering, let out as it is
   /* No checkCRC32: with it JSZip inflates every entry completely just to open the zip, which would defeat the cap in readCapped.
      A damaged PDF is caught anyway: every song's recorded SHA-256 is required and compared below. */
   try{
@@ -110,6 +113,7 @@ export async function readPackage(file, isStopped = () => false){
     const printOf = async s => { if(!prints.has(s.id)) prints.set(s.id, await marksPrint((await readMarks(s)).pages)); return prints.get(s.id); };
     const markedHashes = new Set(data.songs.filter(s => s.marks).map(s => s.hash.toLowerCase()));
     const fresh = [], byKey = new Map(), target = new Map(), matchedIds = new Set();
+    const repairs = [], looked = new Set();              // looked: the charts (by hash) whose stored PDFs have been tried
     let room = pdfMax, inkRoom = inkMax, dropped = 0, droppedMarks = 0;
     const markRoom = {points:limits.maxPoints}, namer = markedNamer(state.songs);
     for(const ps of data.songs){
@@ -151,6 +155,14 @@ export async function readPackage(file, isStopped = () => false){
          marks" copy; an archived one. When the package also sends a marked version of the chart, a copy here without marks of
          its own wins among equals. */
       let here = known.get(hash) || [], match = null;
+      /* Every song here that holds this chart and has lost its PDF gets it back (same hash, same bytes). */
+      if(!looked.has(hash)){
+        looked.add(hash);
+        for(const s of here){
+          const c = await storedChart(s.id).catch(e => { storage = e; throw e; });
+          if(!c || c.unreadable) repairs.push({id:s.id, hash, updated:s.updated, bytes});
+        }
+      }
       const alike = (s, version) => compareSongs({...s, version, id:''}, {song:ps.song, artist:ps.artist || '', version:ps.version || '', id:''}) === 0;
       const likeness = s => alike(s, s.version);
       if(marks){
@@ -177,8 +189,9 @@ export async function readPackage(file, isStopped = () => false){
       fresh.push({ps, bytes, hash, pages, crop, marks, second, version, size:bytes.length + (marks ? inkSize : 0),
         title:second ? displayName({song, artist, version}) : label});
     }
-    return {fresh, matched:matchedIds.size, dropped, droppedMarks, setlist:data.setlist || null, target};
-  }catch(err){ return bad(damaged(err) ? 'That package is damaged.' : 'That package could not be read.'); }
+    for(const r of repairs) matchedIds.delete(r.id);      // not "left as it is"
+    return {fresh, repairs, matched:matchedIds.size, dropped, droppedMarks, setlist:data.setlist || null, target};
+  }catch(err){ if(storage && err === storage) throw err; return bad(damaged(err) ? 'That package is damaged.' : 'That package could not be read.'); }
 }
 
 /* The name the imported setlist will get: its own, or "<name> (2)", "(3)" when a setlist here already has that name.
@@ -196,6 +209,7 @@ function confirmDialog(plan){
     const shown = plan.fresh.slice(0, 8).map(f => `<li>${esc(f.title)}</li>`).join('') + (plan.fresh.length > 8 ? `<li>and ${plan.fresh.length - 8} more</li>` : '');
     const size = plan.fresh.reduce((n, f) => n + f.size, 0);
     const lines = [plan.fresh.length ? `${plural(plan.fresh.length, 'new song')} will be added (${mb(Math.max(1000, size))})` : 'No new songs',
+      plan.repairs.length ? `${plural(plan.repairs.length, 'chart')} that ${plan.repairs.length == 1 ? 'was' : 'were'} missing on this tablet will be put back` : '',
       plan.matched ? `${plural(plan.matched, 'song')} already in your library will stay as they are` : ''].filter(Boolean);
     const set = plan.setlist ? `<p>It also adds the setlist <b>${esc(freeSetName(plan.setlist))}</b>, as a new setlist.</p>` : '';
     const crops = plan.dropped ? `<p class="hint">${plural(plan.dropped, 'crop')} in the package could not be used and ${plan.dropped == 1 ? 'was' : 'were'} left out.</p>` : '';
@@ -209,9 +223,12 @@ function confirmDialog(plan){
     m.querySelector('[data-ok]').onclick = () => { m.remove(); res(true); };
   });
 }
+/* Resolves at OK: with several things shared to ChartShark, the next one's box must not open over this one (js/sharein.js). */
 function notice(title, text){
-  const m = modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="btns"><button class="pri" data-x>OK</button></div>`);
-  m.querySelector('[data-x]').onclick = () => m.remove();
+  return new Promise(res => {
+    const m = modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="btns"><button class="pri" data-x>OK</button></div>`);
+    m.querySelector('[data-x]').onclick = () => { m.remove(); res(); };
+  });
 }
 
 /* Writes the plan in ONE transaction: every new song's PDF, record (fresh ids) and marks (fresh mark ids, stamped now) and the setlist (a fresh id, fresh break
@@ -242,8 +259,16 @@ async function commit(plan){
     const id = unique(taken);
     ops.push({store:'sets', key:id, value:{id, name:setName, items, colls:joinColls(), created:t, updated:t}});
   }
+  /* A PDF put back goes in only if its song is still the one that was read: the record is written back unchanged with `ifUpdated`,
+     so a song edited or deleted since (in another window) refuses the whole write. */
+  for(const r of plan.repairs){
+    const cur = await get('songs', r.id);
+    if(!cur || cur.deleted || cur.hash !== r.hash || cur.updated !== r.updated) throw Object.assign(new Error('a song changed'), {name:'StaleWrite'});
+    ops.push({store:'files', key:r.id, value:new Blob([r.bytes], {type:'application/pdf'})}, {store:'songs', key:r.id, value:cur, ifUpdated:r.updated});
+    r.bytes = null;
+  }
   await putAll(ops); clearUndo();       // not on the Undo list (js/undo.js)
-  return {added:plan.fresh.length, setName};
+  return {added:plan.fresh.length, repaired:plan.repairs.length, setName};
 }
 
 /* One import at a time, from the moment a file is picked until the screen shows the result. A second one started while the
@@ -265,20 +290,22 @@ async function runImport(file){
   m.querySelector('[data-x]').onclick = () => { stopped = true; m.remove(); };
   let plan;
   try{ plan = await readPackage((await packageInPdf(file)) || file, () => stopped); }       // a package may come inside a PDF (js/sharepdf.js)
-  catch(err){ m.remove(); if(!stopped) notice("Can't import that package", explainError(err, 'That package could not be read. Nothing was changed.')); return; }
+  catch(err){ m.remove(); if(!stopped) await notice("Can't import that package", explainError(err, 'That package could not be read. Nothing was changed.')); return; }
   if(stopped) return;
   m.remove();
-  if(plan.error){ notice("Can't import that package", plan.error); return; }
-  if(!plan.fresh.length && !plan.setlist){ toast(`Nothing new: ${plural(plan.matched, 'song')} ${plan.matched == 1 ? 'is' : 'are'} already in your library.`); return; }
+  if(plan.error){ await notice("Can't import that package", plan.error); return; }
+  if(!plan.fresh.length && !plan.setlist && !plan.repairs.length){ toast(`Nothing new: ${plural(plan.matched, 'song')} ${plan.matched == 1 ? 'is' : 'are'} already in your library.`); return; }
   if(!(await confirmDialog(plan))) return;
   /* the hidden [data-x] is what Escape clicks (modal() would otherwise close the box mid-write and the screen behind would come alive) */
   const w = modal('<h2>Adding songs</h2><p class="hint" role="status">Saving the package…</p><button data-x hidden></button>');       // the screen behind stays inert until it is written
   let r;
   try{ r = await commit(plan); }
-  catch(err){ w.remove(); notice('Nothing was added', explainError(err, 'Something went wrong while adding the package. Nothing was changed.')); return; }
+  catch(err){ w.remove(); await notice('Nothing was added', err && err.name === 'StaleWrite' ? 'A song changed in the meantime. Nothing was changed. Import the package again.'
+    : explainError(err, 'Something went wrong while adding the package. Nothing was changed.')); return; }
   try{ await load(); hooks.render(); }
   catch(err){ w.remove(); toast('The package was added, but the screen did not update. Reload the app to see it.'); return; }
   w.remove();
-  const parts = [r.added ? `Added ${plural(r.added, 'song')}` : '', plan.matched ? `${plan.matched} already in your library` : '', r.setName ? `the setlist ${r.setName}` : ''].filter(Boolean);
+  const back = r.repaired ? `${r.added ? 'put' : 'Put'} back ${plural(r.repaired, 'missing chart')}` : '';
+  const parts = [r.added ? `Added ${plural(r.added, 'song')}` : '', back, plan.matched ? `${plan.matched} already in your library` : '', r.setName ? `the setlist ${r.setName}` : ''].filter(Boolean);
   toast(parts.join(', ') + '.');
 }
