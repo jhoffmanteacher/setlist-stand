@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-31: The last fixes from the whole-app review
+- **Chords over a wide tab stay over their bars** when the tab has to be split. A section name is never left alone at the foot of a page.
+- **Reformat keeps a small raised or lowered 7 or sus4 with its chord**, prints a title in brackets once, and reads black-and-white scans.
+- **A note near the right edge keeps its last letters** in Download PDF.
+- **A chart that will not read is named, and the rest still downloads, prints and shares.** One bad chart used to stop everything. A song that is not on this tablet yet is said too.
+- **A package or a code puts back a chart that is missing on this tablet**, when it is the same PDF. The box says so first.
+- **Share to ChartShark on Android takes everything you shared**, not only the first kind of file, and names what it can't take.
+- **Chart updates give each chart to the song it names**, even when an earlier chart in the file only has the same name.
+- **Drive sync tells you what it could not send**, and "Changes since your last sync" stays on until it is sent, also after you reopen the app.
+- **"Deleted on your other tablet" says when you have a newer chart here**, before you choose.
+- **Drive sync no longer makes a second copy of a file** when Google says it is busy just after saving it.
+
 ## 2026-12-31: The second fixes from the whole-app review
 - **If the tablet closes ChartShark while a chart is open, it opens again on that chart**, on the same page of the same setlist. A chart you closed stays closed.
 - **Tonight's gig is still tonight after midnight.** Until 4 in the morning the setlist keeps its place and its Tonight line.

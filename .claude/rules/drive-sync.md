@@ -82,3 +82,9 @@ Backup copy in Drive (`js/drivebackup.js`): after a FINISHED sync (after `ss-las
 - Not yet proven on real Google: the resumable upload (every copy over 5 MB). Jonathan tests it on a tablet.
 
 Sync reminder (`syncStale()` in `js/nudge.js`): "Last synced N days ago." after 7 days on a tablet that has synced, from the clock alone. The automatic "your other tablet has changes" check (playtest-2 Part 2) was NOT built: the sign-in lasts an hour and lives in memory, so it would rarely run. Nothing talks to Google without a tap. Loops: `--only "sync reminder"`.
+
+Nothing unsent is ever silent (2026-12-31, whole-app review items 40 to 43):
+- Whatever of this tablet's OWN a run could not send (a per-file refusal, a 404, Drive full, a missing or damaged PDF, a mixed song whose download was skipped) calls `syncPending()`, so the line "Changes since your last sync" stays on, also after a reload (`ss-sync-pending`). Something of Drive's that did not come down does not.
+- `heldBack()` runs the receiver's own check (`PROBLEM[kind]` in `js/syncplan.js`) before anything of a record is sent, so before its PDF too. Only a wrong page count is mended, from the stored PDF and never below a page with marks (`mendPages`), stamped `updated + 1` and never "now": an edit or deletion on the other tablet still wins, and two tablets that mend it make the same record. It goes up at the next sync. `repairPdfs()` does the same for a record that is damaged alike on both sides.
+- A create (POST) that Google answered with a 5xx may have been done: `call()`'s `made` looks for exactly what was sent before it is sent again (`findMade` in `js/driveops.js`, `ensureFolder`, `ensureSub`). A 429 or a rate-limit 403 means not done. Not finding it leaves a second copy, which is harmless.
+- "Deleted on your other tablet" names newer marks AND a newer chart here (`chartTime()` against the same `since`).
