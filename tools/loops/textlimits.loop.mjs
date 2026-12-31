@@ -37,6 +37,7 @@ const CASES = [
   ['PDF text: brackets in the title', 'pdftext', `m.itemsToText([[{s, x:0, y:100, w:600, fs:10}]], {drop:['a', 'b']})`, `'('.repeat(N)`],
   ['PDF text: 20,000 pieces with raised sevens', 'pdftext', `m.itemsToText([Array.from({length:20000}, (_, i) => ({s:i % 2 ? '7' : 'G', x:(i % 100) * 6, y:3000 - Math.floor(i / 200) * 14 + (i % 2) * 5, w:5, fs:i % 2 ? 7 : 12}))])`, `''`],
   ['PDF text: 20,000 pieces on one spot', 'pdftext', `m.itemsToText([Array.from({length:20000}, (_, i) => ({s:i % 2 ? '7' : 'G', x:10, y:i * 1e-4, w:5, fs:i % 2 ? 7 : 1e9}))])`, `''`],
+  ['PDF text: 60,000 pieces, one line of them small under a line of chords, with words at its end', 'pdftext', `m.itemsToText([s])`, `Array.from({length:30000}, (_, i) => [{s:'G', x:i * 30, y:100, w:6, fs:14}, {s:'7', x:i * 30 + 6, y:88, w:5, fs:10}]).flat().concat([{s:'words', x:9e5, y:88, w:30, fs:10}])`],
   ['file names: spaces', 'names', 'm.splitName(s)', `'C' + ' '.repeat(N) + 'z'`],
   ['search: a long pile of accents', 'names', `m.songMatches({title:s}, 'a b')`, `'a' + '\\u0301\\u0316'.repeat(N / 2)`],
   ['search: long runs of marks typed', 'names', `m.songMatches({title:'a'}, s)`, `"' -.(".repeat(N / 5) + 'é' + ' '.repeat(N) + 'z'`],

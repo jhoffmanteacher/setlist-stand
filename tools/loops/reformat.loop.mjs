@@ -26,6 +26,8 @@
  *  reformat 8  Try a capo on a picture chart (Jonathan, 2026-12-20): the question is titled Try a capo (Cancel and Escape change nothing), Cancel
  *              while reading changes nothing, then the capo box opens with most of the chords, no capo picked until Easiest capo is pressed, and the "check the
  *              chords" note; Cancel writes nothing; Add makes ONE new song and the scan's song, PDF bytes and marks are unchanged
+ *  reformat 12 words set smaller and close under the chords (14/11/13, 14/10/12, 16/12/14 points): a hyphen, a "7", the "m" of
+ *              "I'm" and a comma that start where a chord ends stay in the words
  * (An archived song has no Reformat item: `--only "song menu"` reads the menu of a live and of an archived song.)
  */
 import fs from 'node:fs';
@@ -958,6 +960,36 @@ export const loops = [
     const missed = words.filter(w => !low.includes(w));
     assert(missed.length <= Math.floor(words.length * 0.15), `the scanned page's words are missing (${missed.join(', ')}); the box says:\n${low}`);
     assert(low.includes('walking down the quiet road'), 'the typed page was lost:\n' + low);
+    assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
+  } finally { await s.close(); }
+}},
+
+/* words set smaller and close under the chords: their marks and letters that start where a chord ends stay words */
+{name: 'reformat 12: a hyphen, "7", the "m" of "I\'m" and a comma in small words close under the chords stay with the words, not the chords', async run(ctx){
+  const s = await session(ctx), page = s.page;
+  try{
+    const doc = await PDFDocument.create(), f = await doc.embedFont(StandardFonts.Helvetica), b = await doc.embedFont(StandardFonts.HelveticaBold),
+      slant = await doc.embedFont(StandardFonts.HelveticaOblique), p = doc.addPage([612, 792]);
+    let y = 700;
+    for(const [chordSize, size, lead] of [[14, 11, 13], [14, 10, 12], [16, 12, 14]]){
+      const put = (t, x, dy, font = f) => p.drawText(t, {x, y: y - dy, size: font === b ? chordSize : size, font});
+      const end = (t, x) => x + b.widthOfTextAtSize(t, chordSize);
+      for(const [c, x] of [['G', 60], ['D', 170], ['A', 290], ['C', 400]]) put(c, x, 0, b);
+      /* (a piece in another face stays a piece of its own when pdf.js reads the page) */
+      put('silver', 16, lead); put('-', end('G', 60), lead, slant);
+      put('tin', 128, lead); put('7', end('D', 170), lead, slant);
+      put("I'", end('A', 290) - f.widthOfTextAtSize("I'", size), lead); put('m', end('A', 290), lead, slant);
+      put('marble', 340, lead);
+      put('oh', end('C', 400) - f.widthOfTextAtSize('oh', size), lead); put(',', end('C', 400), lead, slant);
+      y -= 60;
+    }
+    const [A] = await addPdfs(page, [{name: 'Close Words.pdf', buf: Buffer.from(await doc.save())}]);
+    await s.goto();
+    await startReformat(page, A);
+    await boxUp(page);
+    const text = await boxText(page), lines = nonBlank(text).map(l => l.trim().replace(/ +/g, ' '));
+    const want = [0, 1, 2].flatMap(() => ['G D A C', "silver - tin 7 I'm marble oh,"]);
+    assert(JSON.stringify(lines) === JSON.stringify(want), 'the box reads:\n' + text);
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }},

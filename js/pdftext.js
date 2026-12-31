@@ -72,7 +72,9 @@ function groupLines(items){
 
 /* A small raised (or lowered) "7" or "sus4" is the end of the chord it starts after, but a baseline of its own makes it a line
    of its own. Such a piece moves into that chord's line with no space (glue). Only beside a chord in a line of chords, so a
-   footnote, page number or finger number stays put. Looks at a few lines and pieces each, so a page full of pieces is fast. */
+   footnote, page number or finger number stays put. In a line that also holds words, a piece clearly below the chord is a
+   letter or mark of those words (lyrics set smaller and close under the chords), never a tail.
+   Looks at a few lines and pieces each, so a page full of pieces is fast. */
 const TAIL_MAX = 12, NEAR_LINES = 6, NEAR_PIECES = 8;
 function glueTails(lines){
   const sorted = new Map();                                      // line -> its pieces by right edge
@@ -91,6 +93,11 @@ function glueTails(lines){
       .sort((a, b) => a.x - b.x).map(it => it.s.trim()).join(' ').replace(/ \//g, '/')));
     return chordLine.get(L);
   };
+  const wordLine = new Map();                                    // line -> does it hold words (asked once: a line can be very long)
+  const hasWords = L => {
+    if(!wordLine.has(L)) wordLine.set(L, L.items.some(o => !o.glued && /\p{L}{2}/u.test(o.s) && !splitChord('C' + o.s.trim())));
+    return wordLine.get(L);
+  };
   const tails = [], robbed = new Set();                          // robbed: lines a piece moved out of
   lines.forEach((L, i) => { for(const it of L.items){ const t = it.s.trim(); if(t && t.length <= TAIL_MAX) tails.push({it, t, i}); } });
   tails.sort((a, b) => a.it.x - b.it.x);                         // left to right: "maj" is on its chord before the "7" after it
@@ -103,7 +110,9 @@ function glueTails(lines){
         const base = list[q], size = base.size || base.fs;
         const end = base.x + base.w, half = (base.w / base.s.length || size * 0.5) * 0.5;
         if(end > it.x + it.fs) break;
-        if(base === it || it.fs >= size * 0.8 || Math.abs(it.y - (base.at === undefined ? base.y : base.at)) >= size || Math.abs(it.x - end) > half) continue;
+        const at = base.at === undefined ? base.y : base.at;     // the chord's own baseline (a tail that is a base has moved)
+        if(base === it || it.fs >= size * 0.8 || Math.abs(it.y - at) >= size || Math.abs(it.x - end) > half) continue;
+        if(at - it.y > 1.5 && hasWords(lines[i])) continue;
         const word = base.chord || (/\S*$/.exec(base.s.slice(-40)) || [''])[0];
         if(!word || !splitChord(word + t) || !isChords(lines[k], size)) continue;
         found = {k, base, size, chord:word + t};
