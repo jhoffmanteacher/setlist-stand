@@ -3,8 +3,9 @@
    this file reads that inbox ONCE, empties it, takes `?shared` off the address and hands each thing to the screen that
    already deals with it:
    - PDFs: Add PDFs (the same duplicate question and saving); a PDF that holds a share package (js/sharepdf.js): Import a share package;
-   - a .zip: Import a share package (its own checks; anything else is refused there in one sentence);
-   - a text file (.txt, ChordPro) or shared text: the Paste chords box, filled in, the page's title as the song name;
+   - each .zip: Import a share package (its own checks; anything else is refused there in one sentence);
+   - a text file (.txt, ChordPro) or shared text: the Paste chords box, filled in, the page's title as the song name (one text file
+     only, after the others); files of any other kind are named;
    - only a web address: the Paste chords box with a note, because ChartShark cannot read a web page by itself.
    Everything in the inbox is treated as untrusted (another site on this address can write into Cache Storage): names and
    types are checked, sizes capped, and nothing is added without the person's own tap: any web page can send a form to
@@ -12,7 +13,7 @@
    fills the Paste chords box. iPad: Safari cannot share to a
    Home Screen app, so there this is never reached (docs/SHARE-AND-PASTE.md has the iPad routes). */
 import {toast, modal, esc} from './util.js';
-import {addFiles} from './library.js';
+import {addFiles, looksPdf} from './library.js';
 import {importPackage} from './shareimport.js';
 import {packageInPdf} from './sharepdf.js';
 import {openPaste, MAX_TEXT} from './pasteimport.js';
@@ -53,6 +54,22 @@ export async function takeShared(){
 const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isZip = f => /zip/i.test(f.type) || /\.zip$/i.test(f.name);
 const isText = f => /^text\//i.test(f.type) || /\.(txt|cho|chopro|chordpro|crd)$/i.test(f.name);
+/* What a shared file is: its name and type first; a file they say nothing about, by its first bytes (a zip starts with PK). */
+async function kindOf(f){
+  if(isPdf(f)) return 'pdf';
+  if(isZip(f)) return 'zip';
+  if(isText(f)) return 'text';
+  if(!f.type || f.type === 'application/octet-stream'){
+    try{ if(await f.slice(0, 2).text() === 'PK') return 'zip'; }catch(e){}
+  }
+  return await looksPdf(f) ? 'pdf' : 'other';
+}
+/* Said after the imports, and after what the last of them said, so that neither covers the other. */
+function say(notes){
+  if(!notes.length) return;
+  const t = document.querySelector('#toast'), last = t.classList.contains('on') ? t.textContent : '';
+  toast([last, ...notes].filter(Boolean).join(' '));
+}
 
 /* Shared PDFs are named and added only on a tap of Add (Cancel and Escape add nothing). */
 function askAdd(files){
@@ -72,24 +89,30 @@ function askAdd(files){
 export async function handleShared(got){
   if(!got) return;
   if(got.failed){ toast('Something was shared to ChartShark, but it could not be read. Try sharing it again.'); return; }
-  if(got.left) toast(`${got.left} shared ${got.left == 1 ? 'file was' : 'files were'} too many or too big and ${got.left == 1 ? 'was' : 'were'} left out.`);
-  const pdfs = got.files.filter(isPdf), zips = got.files.filter(f => !isPdf(f) && isZip(f)), texts = got.files.filter(f => !isPdf(f) && !isZip(f) && isText(f));
-  const other = got.files.length - pdfs.length - zips.length - texts.length;
-  if(pdfs.length){
+  const notes = [];
+  if(got.left) notes.push(`${got.left} shared ${got.left == 1 ? 'file was' : 'files were'} too many or too big and ${got.left == 1 ? 'was' : 'were'} left out.`);
+  const by = {pdf:[], zip:[], text:[], other:[]};
+  for(const f of got.files) by[await kindOf(f)].push(f);
+  const {pdf:pdfs, zip:zips, text:texts, other} = by;
+  /* Everything that was shared is taken, one after the other, each with its own question. */
+  if(pdfs.length || zips.length || texts.length){
     const plain = [];
     for(const f of pdfs){ if(await packageInPdf(f)) await importPackage(f); else plain.push(f); }
     if(plain.length && await askAdd(plain)) await addFiles(plain);
-    return;
-  }
-  if(zips.length){ await importPackage(zips[0]); return; }
-  if(texts.length){
+    for(const f of zips) await importPackage(f);
+    if(other.length) notes.push(`Not a PDF or a package: ${other.slice(0, 3).map(f => f.name).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}.`);
+    if(texts.length > 1) notes.push('Only the first text file was opened.');
     const f = texts[0];
-    if(f.size > LIMITS.textFile){ toast('That text file is too big for one chart.'); return; }
-    const text = await f.text();
-    await openPaste({text:text.slice(0, MAX_TEXT), title:got.title || f.name.replace(/\.[^.]+$/, '')});
+    if(f && f.size > LIMITS.textFile) notes.push('That text file is too big for one chart.');
+    say(notes);
+    if(f && f.size <= LIMITS.textFile){
+      const text = await f.text();
+      await openPaste({text:text.slice(0, MAX_TEXT), title:got.title || f.name.replace(/\.[^.]+$/, '')});
+    }
     return;
   }
-  if(other){ toast('ChartShark takes PDFs, share packages and chord text. What was shared is none of those.'); return; }
+  if(other.length){ toast('ChartShark takes PDFs, share packages and chord text. What was shared is none of those.'); return; }
+  say(notes);
   const text = sharedText(got.text), addr = got.url || (isOnlyAddress(got.text) ? got.text.trim() : '');
   if(!text || isOnlyAddress(text)){
     if(!addr && !got.title) return;

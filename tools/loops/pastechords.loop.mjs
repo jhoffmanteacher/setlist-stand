@@ -17,7 +17,7 @@
  *   the name, adds a shared PDF byte for byte through Add PDFs, explains a bare web address, empties the inbox and takes
  *   ?shared off the address. The inbox is never served to a fetch.
  */
-import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, ROOT} from './harness.mjs';
+import {assert, sleep, idbAll, fileHashes, sha256, snapshot, diff, PDFDocument, JSZip, ROOT} from './harness.mjs';
 import {openShareMenu, throwAway} from './harness.mjs';
 import {songAct} from './songrow.mjs';
 import path from 'node:path';
@@ -663,6 +663,44 @@ async function shareLoop(ctx){
     /* ?shared with an empty inbox does nothing */
     await page.goto(base + '?shared=1'); await sleep(800);
     assert(await page.locator('.modal').count() === 0 && (await songs(page)).length === 1, 'an empty inbox opened something');
+
+    /* everything that is shared is taken: PDFs (one with no type and no ending), packages (one with no type either), text files
+       and a file that is none of those */
+    const chart = async word => { const p = await PDFDocument.create(); p.addPage([300, 300]).drawText(word, {x: 20, y: 150, size: 12}); return Buffer.from(await p.save()); };
+    const inPack = [await chart('From the first package'), await chart('From the second package')];
+    const pack = async (i, song) => {
+      const z = new JSZip();
+      z.file('files/s1.pdf', inPack[i], {createFolders: false});
+      z.file('share.json', JSON.stringify({app: 'setlist-stand', kind: 'share', version: 1, saved: 'x', songs: [{id: 's1', song, artist: '', version: '', pages: 1, hash: sha256(inPack[i])}], setlist: null}));
+      return (await z.generateAsync({type: 'nodebuffer'})).toString('base64');
+    };
+    const bare = await chart('No ending, no type'), named = await chart('Named');
+    await share(page, {files: [
+      {name: 'Named Chart.pdf', type: 'application/pdf', b64: named.toString('base64')},
+      {name: 'Bare Chart', type: '', b64: bare.toString('base64')},
+      {name: 'songs.zip', type: 'application/zip', b64: await pack(0, 'Packed One')},
+      {name: 'more songs', type: '', b64: await pack(1, 'Packed Two')},
+      {name: 'first.txt', type: 'text/plain', b64: Buffer.from('G      D\nMade up words').toString('base64')},
+      {name: 'second.txt', type: 'text/plain', b64: Buffer.from('C\nOther words').toString('base64')},
+      {name: 'picture.png', type: 'image/png', b64: Buffer.from('not a picture').toString('base64')}]});
+    await page.goto(base + '?shared=1');
+    const ask = page.locator('.modal.shareask'); await ask.waitFor({timeout: 30000});
+    const asked = await ask.textContent();
+    assert(asked.includes('Named Chart.pdf') && asked.includes('Bare Chart') && !/songs|txt|png/.test(asked), 'the question about the plain PDFs: ' + asked);
+    await ask.locator('[data-ok]').click();
+    for(const title of ['Packed One', 'Packed Two']){
+      const dlg = page.locator('.modal [role=dialog]', {hasText: 'Import share package'}); await dlg.waitFor({timeout: 30000});
+      assert((await dlg.textContent()).includes(title), 'the package question for ' + title + ': ' + await dlg.textContent());
+      assert(!(await page.locator('.modal.pastebox').count()), 'the Paste box opened before the packages were handled');
+      await dlg.locator('[data-ok]').click();
+    }
+    await page.locator('.modal.pastebox').waitFor({timeout: 30000});
+    const said = await page.locator('#toast').textContent();
+    assert(said.includes('Not a PDF or a package: picture.png.') && said.includes('Only the first text file was opened.'), 'the toast: ' + said);
+    assert(await page.locator('.pastebox [data-text]').inputValue() === 'G      D\nMade up words', 'the first text file in the box');
+    await page.keyboard.press('Escape');
+    const titles = (await songs(page)).map(x => x.title).sort().join();
+    assert(titles === 'Bare Chart,Named Chart,Packed One,Packed Two,Shared Song - Some Band', 'the songs after the share: ' + titles);
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }
