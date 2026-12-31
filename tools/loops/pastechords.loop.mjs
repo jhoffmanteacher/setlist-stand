@@ -126,8 +126,8 @@ const SPELLINGS = [
   ['Comit3', 'Domit3'], ['Cno5', 'Dno5'], ['C6/9', 'D6/9'], ['G/B', 'A/C#'],
 ];
 /* minor or major by the suffix, seen as the key read from a chart's first chord */
-const MINORS = ['m', 'm7', 'mi7', 'min', 'Min7', 'MIN', '-7', 'ø7', 'Ø7', 'madd9', 'mMaj7', 'm(Maj7)', 'm7b5'];
-const MAJORS = ['', '7', 'maj7', 'Maj7', 'MAJ7', 'M7', 'ma7', 'Ma7', 'sus4', 'Dim', 'Add9'];
+const MINORS = ['-', 'm', 'm7', 'mi7', 'min', 'Min7', 'MIN', '-7', 'ø7', 'Ø7', 'madd9', 'mMaj7', 'm(Maj7)', 'm7b5'];
+const MAJORS = ['--', '---', '', '7', 'maj7', 'Maj7', 'MAJ7', 'M7', 'ma7', 'Ma7', 'sus4', 'Dim', 'Add9'];
 async function spellingLoop(ctx){
   const {C, SW} = await from(ctx.root);
   const bad = [];
@@ -138,7 +138,7 @@ async function spellingLoop(ctx){
   }
   for(const w of ['Emma', 'Ama', 'Gma', 'Cmaz7', 'C7()', 'G(no4)', 'Dino']) if(C.isChordLine(w)) bad.push(`${w} was taken for a chord`);
   for(const [list, end] of [[MINORS, 'm'], [MAJORS, '']]) for(const x of list){ const k = C.readChart(`C${x}  G`).key; if(k !== 'C' + end) bad.push(`the key of C${x} is ${k || 'nothing'}, not C${end}`); }
-  for(const [ch, want] of [['ADim', 3], ['EAug', 3], ['CDIM', 3], ['Gº', 3], ['AMin7', 0], ['CMin7', 3], ['CMaj7', 0]]) if(C.shapeCost(ch) !== want) bad.push(`shapeCost ${ch} -> ${C.shapeCost(ch)}, not ${want}`);
+  for(const [ch, want] of [['ADim', 3], ['EAug', 3], ['CDIM', 3], ['Gº', 3], ['AMin7', 0], ['CMin7', 3], ['CMaj7', 0], ['G---', 0], ['C-', 3]]) if(C.shapeCost(ch) !== want) bad.push(`shapeCost ${ch} -> ${C.shapeCost(ch)}, not ${want}`);
   for(const [ch, want] of [['CDim', null], ['CAUG', null], ['C°7', null], ['Cº', null], ['G(no3)', null], ['CMin7', 'Cm'], ['CMaj7', 'C'], ['Fma7', 'F'], ['CmMaj7', 'Cm'], ['C(add9)', 'C'], ['Am7(b5)', 'Am']]){
     const got = SW.simplifyChord(ch); if(got !== want) bad.push(`simplify ${ch} -> ${got}, not ${want}`);
   }
@@ -165,20 +165,30 @@ const JOINED = [
   /* a riff is no tuning (and only a line that is nothing but a tuning is one), "x2" is no fret, open strings with spaces are as they were, and these labels do hold one chord */
   ['G-D-C-G-D-G', 'A-E-D-A-E-A'], ['G-D-Em-C-x2', 'A-E-F#m-D-x2'], ['E A D G B E', 'F# B E A C# F#'],
   ['G  D-A-D-G-B-E', 'A  E-B-E-A-C#-F#'], ['Intro Em7', 'Intro F#m7'], ['Solo F#m', 'Solo G#m'], ['Coda C#m', 'Coda D#m'], ['Intro: G', 'Intro: A'], ['[Intro] G', '[Intro] A'],
+  /* a long run with no space, a bracketed list, commas, long dashes, arrows, single slashes, a repeat mark at the end */
+  ['|G|G|C|C|D|D|G|G|Em|Em|C|C|D|D|G|G7|C|C|G|', '|A|A|D|D|E|E|A|A|F#m|F#m|D|D|E|E|A|A7|D|D|A|'],
+  ['[G D Em C]', '[A E F#m D]'], ['[G-D-Em-C]', '[A-E-F#m-D]'], ['[G, D]', '[A, E]'], ['G,D,Em,C', 'A,E,F#m,D'], ['G–D–Em–C', 'A–E–F#m–D'], ['G—D', 'A—E'],
+  ['G – D – Em', 'A – E – F#m'], ['G→D', 'A→E'], ['G/D/Em/C', 'A/E/F#m/D'], ['(G-D-Em-C)x2', '(A-E-F#m-D)x2'], ['G-D-Em-C(x2)', 'A-E-F#m-D(x2)'], ['(G D Em C)x2', '(A E F#m D)x2'],
+  ['G7(b9,#11)-C7(b9,#11)', 'A7(b9,#11)-D7(b9,#11)'], ['G---  D---', 'A---  E---'],
 ];
 /* a lone letter after a section's name (no colon) names the section; guitar tab with muted or silent strings; the usual tunings */
 const LETTER_SECTIONS = ['Verse A', 'Chorus B', 'Bridge D', 'Solo A', 'Verse (B)', 'Verse 2 B'];
 const TAB_LINES = ['B|--X--X--|--X--X--|', 'E|---------|  repeat', 'E|----|', 'D||--------|--------||x2 times', 'G---X---X---', 'B|X-X-X-X|', 'G|--X--5--|', '|--X--|--X--| G'];
 const TUNINGS = ['E-A-D-G-B-E', 'D-A-D-G-A-D', 'D-A-D-G-B-E', 'D-G-D-G-B-D', 'D-A-D-F#-A-D', 'E-B-E-G#-B-E', 'E-A-E-A-C#-E', 'C-G-C-G-C-E', 'Eb-Ab-Db-Gb-Bb-Eb'];
 const TUNING_LINES = TUNINGS.flatMap(t => [t, 'Tuning: ' + t]);
-const WORD_LINES = ['A man', 'Am I', 'Emma', 'Be a Dad', 'Add a bag', 'Go', 'Ama', 'A man walks down the street', 'Do-do', 'Ding-a-ling', 'C-C-Come on', 'Bad-a-boom',
+const NUMBERED_SECTIONS = ['Verse A1', 'Chorus B2', 'Bridge (A1)'];
+/* a string with no bar line (a fret, or a very long empty one), and the form of a song */
+const BARE_TAB = ['G---3---3---', 'B-----2--3-', 'E-----0--3--', 'E' + '-'.repeat(44) + '|'];
+const FORMS = ['Form: A-B-A-C', 'Structure: A B A', 'Arrangement: A-A-B'];
+const WORD_LINES = ['C7,9', 'G–7', 'E–A–D–G–B–E', 'E/A/D/G/B/E', ...NUMBERED_SECTIONS, ...BARE_TAB, ...FORMS, 'A man', 'Am I', 'Emma', 'Be a Dad', 'Add a bag', 'Go', 'Ama', 'A man walks down the street', 'Do-do', 'Ding-a-ling', 'C-C-Come on', 'Bad-a-boom',
   'Tag a', 'Solo e', 'Verse 1', 'Intro to the night', 'Chorus of angels', '[Intro] play softly', '[G]Walking home', 'e|-0-|', 'E|-3-|', '1-2-3', 'D.S. al Coda',
   ...LETTER_SECTIONS, ...TAB_LINES, ...TUNING_LINES];
 /* left behind by a move, and said so; and ordinary words, which are not */
 const MIXED = ['G (hold)', 'G D Em C etc.', 'G  D  then C', 'G  D  (repeat 2x)', '1. G D Em', 'Am  G  *hold*', 'Cmaj13x9 (?)', 'Riff G-D-Em then stop', 'G   D   |   repeat chorus'];
 const PLAIN = ['A man walks down the street', 'Am I wrong', 'Am   *hold*', 'I was a fool', 'A day in A life', 'Emma said hello', 'Add a bag', 'B4 you go home', 'Plan A',
   'Today is gonna be the day', 'Go now', 'Oh say can you see', 'Be a Dad', 'Capo 3',
-  'Part B', 'Section C', '(Verse B)', 'Vitamin C', 'Drop D', 'Plan B', 'Tuning: E-A-D-G-B-E'];
+  'Part B', 'Section C', '(Verse B)', 'Vitamin C', 'Drop D', 'Plan B', 'Tuning: E-A-D-G-B-E',
+  'Part B1', 'Section A2', 'Vitamin B12', 'A4 paper', 'Tuning: E A D G B E', 'Tuning E A D G B E', 'E |--X--X--|', 'B |--X--X--| x2', ...NUMBERED_SECTIONS];
 async function joinedLoop(ctx){
   const {C, SW} = await from(ctx.root);
   const bad = [];
@@ -189,14 +199,15 @@ async function joinedLoop(ctx){
   }
   for(const l of WORD_LINES) if(C.isChordLine(l)) bad.push('words taken for chords: ' + l);
   /* above a G D line each of these keeps its kind, names no key, moves nothing, adds no shape and says nothing */
-  for(const [lines, kinds] of [[LETTER_SECTIONS, ['words']], [TAB_LINES.slice(0, -1), ['words', 'tab']], [TUNING_LINES, ['words']]]) for(const l of lines){
+  for(const [lines, kinds] of [[LETTER_SECTIONS, ['words']], [NUMBERED_SECTIONS, ['words']], [BARE_TAB, ['words']], [FORMS, ['words']], [TAB_LINES.slice(0, -1), ['words', 'tab']], [TUNING_LINES, ['words']]]) for(const l of lines){
     const c = C.readChart(l + '\nG  D'), moved = C.transposeRows(c.rows, 2, false).map(r => r.text), shapes = C.bestCapo(c.rows, c.key, 0).shapes.join(' ');
     if(!kinds.includes(c.rows[0].kind)) bad.push(`${l} is ${c.rows[0].kind}, not ${kinds.join(' or ')}`);
     if(c.key !== 'G' || moved[0] !== l || moved[1] !== 'A  E' || shapes !== 'G D') bad.push(`${l}: key ${c.key}, up two ${JSON.stringify(moved)}, shapes ${shapes}`);
     if(C.looksLikeChords && C.looksLikeChords(l)) bad.push('"not moved" said for: ' + l);
-    if(lines !== LETTER_SECTIONS && C.chordNames && C.chordNames(l).length) bad.push(`chords named in ${l}: ${C.chordNames(l)}`);
+    if(![LETTER_SECTIONS, NUMBERED_SECTIONS, FORMS].includes(lines) && C.chordNames && C.chordNames(l).length) bad.push(`chords named in ${l}: ${C.chordNames(l)}`);
   }
-  for(const [l, want] of [['A', 'chords'], ['e|--3--|', 'tab'], ['G|--0--2--3--|', 'tab'], ['[Chorus]', 'section'], ['Solo', 'section'], ['Verse 2:', 'section']]){
+  for(const [l, want] of [['A', 'chords'], ['e|--3--|', 'tab'], ['G|--0--2--3--|', 'tab'], ['[Chorus]', 'section'], ['Solo', 'section'], ['Verse 2:', 'section'],
+    ['[G D Em C]', 'chords'], ['[Verse A]', 'section'], ['[Intro: G D]', 'section'], ['[D-A-D-G-A-D]', 'section'], ['[x2]', 'section']]){
     const got = C.readChart(l).rows[0].kind; if(got !== want) bad.push(`${l} is ${got}, not ${want}`);
   }
   const names = SW.chordsIn(C.readChart('[Verse A] G-D\n|Em|C|').rows).join(' ');
@@ -267,6 +278,19 @@ const CHANGES = [
   ['{capo: 2}\nG\n{key: G}\nC', 'G', ['chords:G', 'chords:C']],
   ['Capo 2\nG\n{key: A}\nC', 'G', ['chords:G', 'key:B', 'chords:C']],
   ['[G]made [D]up\n{key: A}\nE', 'G', ['chords:G    D', 'words:made up', 'key:A', 'chords:E']],
+  /* a list of the chords, a tuning or an intro above the "Key:" line is not the first chords of the song */
+  ['Chords: Am F C G\nKey: C\nC', 'C', ['chords:Chords: Am F C G', 'chords:C']],
+  ['Chords used:\nAm F C G\n\nKey: C\nC', 'C', ['words:Chords used:', 'chords:Am F C G', 'blank:', 'chords:C']],
+  ['Tuning:\nE A D G B E\nKey: G\nG', 'G', ['words:Tuning:', 'chords:E A D G B E', 'chords:G']],
+  ['INTRO (x2):\n\nAm F\nDm G\nKey: C\nC', 'C', ['words:INTRO (x2):', 'blank:', 'chords:Am F', 'chords:Dm G', 'chords:C']],
+  ['[Intro]\nAm F\nKey: C\nC', 'C', ['section:[Intro]', 'chords:Am F', 'chords:C']],
+  ['[Intro] Am F\nKey: C\nC', 'C', ['chords:[Intro] Am F', 'chords:C']],
+  /* ...and after the song's own chords it is a change of key */
+  ['Intro: Am F\nC G\nKey: D\nD', 'Am', ['chords:Intro: Am F', 'chords:C G', 'key:D', 'chords:D']],
+  ['Intro:\nAm F\n[Verse]\nC G\nKey: D\nD', 'Am', ['section:Intro:', 'chords:Am F', 'section:[Verse]', 'chords:C G', 'key:D', 'chords:D']],
+  ['Intro:\nAm F\nVerse: C G\nKey: D\nD', 'Am', ['section:Intro:', 'chords:Am F', 'chords:Verse: C G', 'key:D', 'chords:D']],
+  ['Chords:\nAm\nmade up words\nC\nKey: D\nD', 'Am', ['words:Chords:', 'chords:Am', 'words:made up words', 'chords:C', 'key:D', 'chords:D']],
+  ['Intro:\n[Am]made [F]up\nKey: D\nD', 'Am', ['section:Intro:', 'chords:Am   F', 'words:made up', 'key:D', 'chords:D']],
 ];
 /* [a title, song, artist, what a {title:} line gives when that differs] */
 const BY_TITLES = [
@@ -685,22 +709,35 @@ async function signsAndPauseLoop(ctx){
 
 /* ---------- a section named with a letter is never the key (2026-12-30) ---------- */
 const LETTER_TEXT = 'Verse A\nG  D\nwalking home again\n\nChorus B\nC  G\nthe lamps are lit';
+/* [song, the pasted text, the key shown, taps up, the key then, the stored page under the title] */
+const BOXED = [
+  ['Letter Test', LETTER_TEXT, 'G', 2, 'A (+2)', ['Verse A', 'A E', 'walking home again', 'Chorus B', 'D A', 'the lamps are lit']],
+  ['Numbered Test', 'Verse A1\nG  D\nwalking home again\nChorus B2\nC  G\nthe lamps are lit\nBridge (A1)\nD', 'G', 2, 'A (+2)',
+    ['Verse A1', 'A E', 'walking home again', 'Chorus B2', 'D A', 'the lamps are lit', 'Bridge (A1)', 'E']],
+  ['Listed Test', 'Chords: Am F C G\nKey: C\nC  G\nwalking home again', 'C', 2, 'D (+2)', ['Chords: Bm G D A', 'D A', 'walking home again']],
+  ['Tuned Test', 'Tuning:\nE A D G B E\nKey: G\nG  D\nwalking home again', 'G', 0, 'G', ['Tuning:', 'E A D G B E', 'G D', 'walking home again']],
+  ['Intro Test', 'Intro:\nAm F\n\nKey: C\n[Verse]\nC  G\nwalking home again', 'C', 2, 'D (+2)', ['Intro:', 'Bm G', '[Verse]', 'D A', 'walking home again']],
+  ['Joined Test', 'G  D\nwalking home again\n|G|G|C|C|D|D|G|G|Em|Em|C|C|D|D|G|G7|C|C|G|\n[G D Em C]\n[G-D-Em-C]\nG,D,Em,C\nG–D–Em–C\nG/D/Em/C\n(G D Em C)x2', 'G', 2, 'A (+2)',
+    ['A E', 'walking home again', '|A|A|D|D|E|E|A|A|F#m|F#m|D|D|E|E|A|A7|D|D|A|', '[A E F#m D]', '[A-E-F#m-D]', 'A,E,F#m,D', 'A–E–F#m–D', 'A/E/F#m/D', '(A E F#m D)x2']],
+];
 async function letterLoop(ctx){
   const s = await ctx.session();
   try{
     const {page} = s;
     await s.goto();
-    await openBox(page);
-    await fill(page, {text: LETTER_TEXT, song: 'Letter Test', artist: ''});
     const key = () => page.locator('.pastebox [data-key]').textContent();
-    assert(await key() === 'G', 'the key of the pasted chart reads ' + await key());
-    for(let i = 0; i < 2; i++) await page.click('.pastebox [data-up]');
-    assert(await key() === 'A (+2)', 'two up the key reads ' + await key());
-    await page.click('.pastebox [data-ok]');
-    await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
-    const made = (await songs(page)).find(x => x.song === 'Letter Test');
-    const lines = await storedText(page, made.id), want = ['Letter Test Key: A', 'Verse A', 'A E', 'walking home again', 'Chorus B', 'D A', 'the lamps are lit'];
-    assert(JSON.stringify(lines) === JSON.stringify(want), 'the stored chart reads:\n  ' + lines.join('\n  '));
+    for(const [song, text, at, up, then, want] of BOXED){
+      await openBox(page);
+      await fill(page, {text, song, artist: ''});
+      assert(await key() === at, `${song}: the key of the pasted chart reads ${await key()}, not ${at}`);
+      for(let i = 0; i < up; i++) await page.click('.pastebox [data-up]');
+      assert(await key() === then, `${song}: ${up} up the key reads ${await key()}, not ${then}`);
+      await page.click('.pastebox [data-ok]');
+      await page.locator('.modal').waitFor({state: 'detached', timeout: 15000});
+      const made = (await songs(page)).find(x => x.song === song);
+      const lines = await storedText(page, made.id), all = [`${song} Key: ${then.split(' ')[0]}`, ...want];
+      assert(JSON.stringify(lines) === JSON.stringify(all), `${song}: the stored chart reads:\n  ${lines.join('\n  ')}`);
+    }
     assert(!s.errors.length, 'page errors: ' + s.errors.join(' | '));
   } finally { await s.close(); }
 }
@@ -712,7 +749,7 @@ export const loops = [
   {name: 'pastechords 8: moved chords are named by their place in the new key, in every key and every move at the right pitch', run: namingLoop},
   {name: 'pastechords 9: "Key:" lines in words, key changes, a second capo and {chorus} are kept; "by" in a title does not cut the name', run: keyLineLoop},
   {name: 'pastechords 10: a chart with brackets, labels, chords written together and a key change is moved on the stored PDF, and the line left behind is said', run: movedLoop},
-  {name: 'pastechords 11: "Verse A" and "Chorus B" keep their letters on the stored PDF, and the key is the first chord\'s, moved', run: letterLoop},
+  {name: 'pastechords 11: on the stored PDF "Verse A" and "Chorus B2" keep their names, a list of chords, a tuning or an intro does not take the "Key:" line\'s place, and bracketed, comma, dash and long unspaced runs of chords all move', run: letterLoop},
   {name: 'pastechords 1: the chord reader and transposer agree with a table written by hand (chord lines, chords moved, keys, names from page titles, ChordPro, Ultimate Guitar markup, capo notes, the key beside a capo, shape costs, the easiest capo)', run: unitLoop},
   {name: 'pastechords 2: Paste chords stores a chart PDF that reads back as the hand-written transposed chart, in one write; the same paste again asks about the duplicate; Cancel, Escape and no name write nothing', run: pasteLoop},
   {name: 'pastechords 3: Share to ChartShark: the worker keeps a share in its inbox and the app shows shared text in Paste chords, explains a web address, adds a shared PDF byte for byte, and empties the inbox', run: shareLoop},
