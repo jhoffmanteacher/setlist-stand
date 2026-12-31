@@ -12,10 +12,14 @@
    - Text above the first heading is the title. A heading "Alternates", "Extras", "Spares", "Legend", "Key" or "Notes" that
      sits below every set heading ends the setlist: nothing under it is read. A line starting with "=" (a legend entry) is
      never a song.
+   - On page 2 and later, the lines above that page's first heading (all of them, when it has none) go on with the sets of
+     the page before, each with the set whose column is nearest. If that page ended in such a block, the block goes on: nothing
+     is read until a set heading.
    - A bracketed note with a digit in it at the end of a line is the tempo or feel, and is taken off ("Pam (116)" -> "Pam").
      A note without a digit stays, so a version such as "Yesterday (for duo)" still matches. So does a note with a digit that says
      WHICH song it is (2026-12-21): a word such as Part, Vol, No, Take, Ver, Mix or Chapter, a year (1900 to 2099), or one digit
-     alone ("(Part 2)", "(1999 mix)", "(2)"). A line that is only a bracket is still never a song.
+     alone ("(Part 2)", "(1999 mix)", "(2)"), or "capo" ("(Capo 2)": js/setlisttext.js looks again without it when nothing
+     matches). A line that is only a bracket is still never a song.
    - Without any set heading, every line is read top to bottom (left to right on one line): a single column of songs.
 
    The first half (pieceLines, layout) is plain data in, plain data out, so the loop tests it without the screen. */
@@ -43,15 +47,21 @@ const PAGE_NO = /^(?:page\s*\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?|\d{1,3}\s*(?:of|\
 const BRACKETED = /^[([][^()[\]]*[)\]]$/;
 const noteOnly = t => BRACKETED.test(t) && /\d/.test(t);
 /* "Pam (116)", "Vancouver (6/8 175)", "Miracles (116, faster solo)", "Song [104]" -> the name alone. "Song (Part 2)" stays whole. */
-const WHICH = /\b(?:parts?|pts?|take|vol|volume|no\.?\s*\d+|number\s*\d+|act|movement|mvt|version|ver|v\d+|mix|chapter|(?:19|20)\d\d)\b|^\s*\d\s*$/i;
+const WHICH = /\b(?:parts?|pts?|take|vol|volume|no\.?\s*\d+|number\s*\d+|act|movement|mvt|version|ver|v\d+|mix|chapter|capo|(?:19|20)\d\d)\b|^\s*\d\s*$/i;
 /* By hand, not one pattern: the pattern takes seconds on a long line. */
-export const stripNote = s => {
-  const u = s.trimEnd();
+function endNote(u){                                             // {at, note} for the bracketed note that ends a line, or null
   let i = u.length - 2;
   while(i >= 0 && !'()[]'.includes(u[i])) i--;                   // the bracket that opens the note at the end
-  const note = u.slice(i + 1, -1);
-  const cut = i >= 0 && '(['.includes(u[i]) && ')]'.includes(u[u.length - 1]) && /\d/.test(note) && !WHICH.test(note);
-  return (cut ? u.slice(0, i) : s).trim() || s;
+  return i >= 0 && '(['.includes(u[i]) && ')]'.includes(u[u.length - 1]) ? {at:i, note:u.slice(i + 1, -1)} : null;
+}
+export const stripNote = s => {
+  const u = s.trimEnd(), n = endNote(u);
+  return (n && /\d/.test(n.note) && !WHICH.test(n.note) ? u.slice(0, n.at) : s).trim() || s;
+};
+/* "Pam (capo 2)" -> "Pam": the capo note off the end of a line, for a Library that has only the plain song. */
+export const capoOff = s => {
+  const u = s.trimEnd(), n = endNote(u);
+  return (n && /\bcapo\b/i.test(n.note) ? u.slice(0, n.at).trim() : '') || s;
 };
 
 /* The pieces of one page ({str, x, y, w, size}: x and y of the baseline's start, y DOWN the page) as lines ({text, x, y, w, size}),
@@ -82,48 +92,73 @@ export function pieceLines(pieces){
 }
 
 /* The pages' lines (from pieceLines) as {title, lines (strings, ready for planText)} or {error:'no text'}. */
+const mid = l => l.x + l.w / 2;
+/* The set a line belongs to: of those in the nearest column (by the headings' middles), the one whose heading is lowest. */
+function nearest(sets, l){
+  const d = s => Math.abs(s.mid - mid(l)), best = Math.min(...sets.map(d));
+  return sets.filter(s => d(s) <= best + 40).sort((a, b) => b.y - a.y)[0];
+}
+const byPlace = (a, b) => a.y - b.y || a.x - b.x;
+const cutAt = ends => ends.length ? Math.min(...ends.map(e => e.y - e.size * 0.5)) : Infinity;
 export function layout(pages){
   let title = null;
-  const out = [];
-  let sections = 0;
+  const all = [];                                  // the sections in the order they are played
+  let before = [];                                 // the sets a later page's lines can go on with: {mid, y, lines}
+  let ended = false;                               // the page before ended in Alternates, Notes...: that block goes on
   for(const [pi, page] of pages.entries()){
     /* a page number, and on a later page the title printed again, are never songs (Jonathan, 2026-12-13) */
     const lines = page.filter(l => l.text && !PAGE_NO.test(l.text) && l.text !== String(pi + 1) && !(pi && title !== null && l.text.toLowerCase() === title.toLowerCase()));
     const heads = lines.filter(l => SET_HEAD.test(l.text));
-    const mid = l => l.x + l.w / 2;
-    let body;
+    /* lines that go on with the page before: each to the end of its set, top to bottom */
+    const goOn = ls => {
+      const got = new Set();
+      for(const l of ls.filter(l => !SET_HEAD.test(l.text) && !END_HEAD.test(l.text)).sort(byPlace)){
+        const s = nearest(before, l); s.lines.push(l.text); got.add(s);
+      }
+      return [...got];
+    };
     if(!heads.length){
-      body = [{lines:lines.filter(l => !END_HEAD.test(l.text))}];          // no headings: every line is a song (no title)
-    } else {
-      const top = Math.min(...heads.map(h => h.y - h.size)), lowest = Math.max(...heads.map(h => h.y));
-      if(title === null){
-        const above = lines.filter(l => l.y < top && !SET_HEAD.test(l.text));
-        if(above.length) title = above[0].text;
-      }
-      const ends = lines.filter(l => END_HEAD.test(l.text) && l.y > lowest);
-      const cut = ends.length ? Math.min(...ends.map(e => e.y - e.size * 0.5)) : Infinity;
-      const secs = heads.slice().sort((a, b) => a.x - b.x || a.y - b.y).map(h => ({h, lines:[]}));
-      for(const l of lines){
-        if(SET_HEAD.test(l.text) || END_HEAD.test(l.text) || l.y < top || l.y >= cut) continue;
-        const over = secs.filter(s => s.h.y < l.y);
-        if(!over.length) continue;
-        const d = s => Math.abs(mid(s.h) - mid(l)), best = Math.min(...over.map(d));
-        const col = over.filter(s => d(s) <= best + 40);                       // the same column: the heading nearest above
-        col.sort((a, b) => b.h.y - a.h.y)[0].lines.push(l);
-      }
-      /* Sets read in their own order when every heading has a number (Set 1 | Set 2 above Set 3 | Encore), else left to right,
-         sets stacked in one column top to bottom */
-      const nums = secs.map(x => setNumber(x.h.text));
-      if(nums.every(n => n !== null)) secs.sort((a, b) => (setNumber(a.h.text) - setNumber(b.h.text)) || a.h.y - b.h.y || a.h.x - b.h.x);
-      else secs.sort((a, b) => Math.abs(mid(a.h) - mid(b.h)) < 40 ? a.h.y - b.h.y : mid(a.h) - mid(b.h));
-      body = secs;
+      if(before.length){
+        const ends = lines.filter(l => END_HEAD.test(l.text));             // a block that starts here ends the reading too
+        if(!ended) goOn(lines.filter(l => l.y < cutAt(ends)));
+        ended = ended || ends.length > 0;
+      } else all.push({lines:lines.filter(l => !END_HEAD.test(l.text)).sort(byPlace).map(l => l.text)});        // no headings: every line is a song (no title)
+      continue;
     }
-    for(const s of body){
-      const names = s.lines.sort((a, b) => a.y - b.y || a.x - b.x).map(l => l.text).filter(t => !t.startsWith('=') && !noteOnly(t)).map(stripNote);
-      if(!s.h && !names.length) continue;
-      if(s.h && sections++) out.push('Set break');
-      out.push(...names);
+    const top = Math.min(...heads.map(h => h.y - h.size)), lowest = Math.max(...heads.map(h => h.y));
+    let carried = [];
+    if(before.length){
+      const above = lines.filter(l => l.y < top);
+      if(!ended) carried = goOn(above.filter(l => l.y < cutAt(above.filter(e => END_HEAD.test(e.text)))));
+    } else if(title === null){
+      const above = lines.filter(l => l.y < top && !SET_HEAD.test(l.text));
+      if(above.length) title = above[0].text;
     }
+    const ends = lines.filter(l => END_HEAD.test(l.text) && l.y > lowest), cut = cutAt(ends);
+    ended = ends.length > 0;
+    const secs = heads.slice().sort((a, b) => a.x - b.x || a.y - b.y).map(h => ({h, mid:mid(h), y:h.y, got:[], lines:[]}));
+    for(const l of lines){
+      if(SET_HEAD.test(l.text) || END_HEAD.test(l.text) || l.y < top || l.y >= cut) continue;
+      const over = secs.filter(s => s.y < l.y);
+      if(over.length) nearest(over, l).got.push(l);                  // the same column: the heading nearest above
+    }
+    for(const s of secs) s.lines = s.got.sort(byPlace).map(l => l.text);
+    /* Sets read in their own order when every heading has a number (Set 1 | Set 2 above Set 3 | Encore), else left to right,
+       sets stacked in one column top to bottom */
+    const nums = secs.map(x => setNumber(x.h.text));
+    if(nums.every(n => n !== null)) secs.sort((a, b) => (setNumber(a.h.text) - setNumber(b.h.text)) || a.h.y - b.h.y || a.h.x - b.h.x);
+    else secs.sort((a, b) => Math.abs(a.mid - b.mid) < 40 ? a.h.y - b.h.y : a.mid - b.mid);
+    all.push(...secs);
+    /* a heading of this page comes after any set carried over in the same column */
+    before = [...carried.map(s => Object.assign(s, {y:-1})), ...secs];
+  }
+  const out = [];
+  let sections = 0;
+  for(const s of all){
+    const names = s.lines.filter(t => !t.startsWith('=') && !noteOnly(t)).map(stripNote);
+    if(!s.h && !names.length) continue;
+    if(s.h && sections++) out.push('Set break');
+    out.push(...names);
   }
   if(!out.some(t => t !== 'Set break')) return {error:'no text'};
   while(out[out.length - 1] === 'Set break') out.pop();

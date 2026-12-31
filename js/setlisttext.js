@@ -17,7 +17,7 @@ import {joinColls} from './collections.js';
 import {freeSetName, unique} from './shareimport.js';
 import {explainError} from './errors.js';
 import {track} from './undo.js';
-import {readSetlistPdf, PDF_LIMITS} from './setlistpdf.js';
+import {readSetlistPdf, PDF_LIMITS, capoOff} from './setlistpdf.js';
 import {importDate, gigLong} from './gigdate.js';
 import {packageInPdf} from './sharepdf.js';
 
@@ -52,6 +52,13 @@ export const cleanLine = s => String(s).replace(INVISIBLE, '').replace(/\s+/g, '
 /* A bullet, or a number such as "1.", "1)", "(1)", "1:", "1 -", "#1" or a plain "1 " at the start. */
 const BULLET = /^(?:[-*•·‣◦▪●○■□–—+>]+\s*|\(?#?\d{1,3}(?:[.):\]]|\s+[-–—]|\s)\s*)/u;
 const stripBullet = s => s.replace(BULLET, '').trim();
+const SIGN = /^[-*•·‣◦▪●○■□–—+>]+\s*/u;                        // a bullet with no number
+/* "#" begins a comment, except "#1 ", "#2." and the like: a number in front of a song. */
+const COMMENT = /^#(?!\d{1,3}[\s.):])/;
+/* The number a line starts with, in any of the forms above, and whether only a space follows it ("7 Years", "#9 Dream"):
+   that one may be part of the name. "7.", "7)", "7:" and "7 -" are always numbering. */
+const NUMBER = /^\(?#?(\d{1,3})(?:[.):\]]| )/;
+const SPACE_ONLY = /^(#?)\d{1,3} (?![-–—])/;
 /* A break: only dashes, equals signs or asterisks (three or more), or "break", "set break" or "intermission" (any case,
    optionally a number), with any brackets or dashes around it taken off. */
 const RULE = /^[-–—=*_~\s]{3,}$/u;
@@ -95,28 +102,49 @@ export function matchLine(line, songs){
 /* ---------- the whole file ----------
    Each line becomes {n (line number), text (cleaned, shortened for the screen), kind, ids?, name?}:
    'song' (one song: ids[0]), 'choice' (several: ids), 'break' (name), 'ph' (no match: a placeholder named `name`), 'none'
-   (a line too long for a song name: left out). Empty lines and lines that begin with '#' are left out. Resolves to
-   {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song). */
+   (a line too long for a song name: left out). Empty lines and comments ('#') are left out. Resolves to
+   {lines, counts} or {error}. A song beats a break ("Break" in the Library is a song).
+   A number with only a space after it is numbering only when the file counts: the numbered line before it is one lower, or
+   the one after it one higher. Counting, it comes off, and a whole line that also names another song is a choice of both.
+   Not counting, the whole line is the name ("7 Years" is never the song "Years"). */
 export function planText(text, allSongs){
   const songs = allSongs.filter(s => !s.archived);       // an archived song is never used (Jonathan, 2026-12-12): its line matches the live copy, or becomes a placeholder
   const raw = String(text).split(/\r\n|\r|\n/);
-  const lines = [];
+  const rows = [];
   for(let i = 0; i < raw.length; i++){
     const t = cleanLine(raw[i]);
-    if(!t || t.startsWith('#')) continue;
-    if(lines.length >= LIMITS.maxLines) return {error:'too many'};
+    if(!t || COMMENT.test(t)) continue;
+    if(rows.length >= LIMITS.maxLines) return {error:'too many'};
+    rows.push({n:i + 1, t});
+  }
+  /* which lines count with their neighbours (breaks are not counted) */
+  const numbered = rows.filter(r => NUMBER.test(r.t) && !breakName(stripBullet(r.t)));
+  numbered.forEach((r, k) => {
+    const num = x => x ? +NUMBER.exec(x.t)[1] : NaN, me = num(r);
+    r.counts = num(numbered[k - 1]) === me - 1 || num(numbered[k + 1]) === me + 1;
+  });
+  const lines = [];
+  for(const {n, t, counts} of rows){
     const shown = [...t].length > LIMITS.maxLine ? [...t].slice(0, 60).join('') + '…' : t;
-    const ln = {n:i + 1, text:shown};
+    const ln = {n, text:shown};
     lines.push(ln);
     if(shown !== t){ ln.kind = 'none'; continue; }            // longer than any song name: shown shortened, never matched
-    const bare = stripBullet(t);
-    let hit = bare ? matchLine(bare, songs) : [];
-    if(!hit.length && bare !== t) hit = matchLine(t.replace(/^[-*•·‣◦▪●○■□–—+>]+\s*/u, ''), songs);   // "99 Luftballons": the number is the name
+    const bare = stripBullet(t), spaced = SPACE_ONLY.exec(t);
+    /* the songs one spelling of the line names; without its number first, unless the number may be part of the name */
+    const find = (whole, stripped) => {
+      const all = () => matchLine(whole.replace(SIGN, ''), songs), cut = () => stripped ? matchLine(stripped, songs) : [];
+      if(!spaced){ const h = cut(); return h.length || stripped === whole ? h : all(); }       // "99 Luftballons" after a bullet
+      if(counts){ const h = cut(), w = all(); return [...h, ...w.filter(s => !h.includes(s))]; }
+      const w = all();
+      return w.length || !spaced[1] ? w : cut();                  // "#1 Superstition" alone: the "#" says it is a number
+    };
+    let hit = find(t, bare);
+    if(!hit.length && capoOff(t) !== t) hit = find(capoOff(t), capoOff(bare));
     const brk = hit.length ? null : breakName(bare || t);
     if(hit.length === 1){ ln.kind = 'song'; ln.ids = [hit[0].id]; }
     else if(hit.length > 1){ ln.kind = 'choice'; ln.ids = hit.map(s => s.id); }
     else if(brk){ ln.kind = 'break'; ln.name = brk; }
-    else { ln.kind = 'ph'; ln.name = /^\d{1,3}\s/.test(t) && !/^\d{1,3}\s+[-–—]/.test(t) ? t : bare || t; }    // "7 Nation Army": a number with only a space after it is part of the name (Jonathan, 2026-12-13); "1." and "1)" are numbering
+    else { ln.kind = 'ph'; ln.name = spaced && !counts ? t : bare || t; }    // "7 Nation Army" in a file that does not count
   }
   if(!lines.length) return {error:'empty'};
   const c = k => lines.filter(l => l.kind === k).length;
